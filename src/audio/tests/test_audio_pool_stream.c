@@ -21,18 +21,17 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "audio_pool_stream"
+#include "hxtests.h"
 #include "audio/audio_pool_stream.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, msg) do {                                   \
-    if (cond) { g_pass++; }                                     \
-    else { g_fail++; printf("  FAIL  %s  (%s:%d)\n",            \
-                            msg, __FILE__, __LINE__); }         \
-} while (0)
+/* CHECK(cond, why): a check that keeps going; why shows in its failure. */
+#define CHECK(cond, why) HXCHECK((cond) && (why))
 
 #define REGION_BYTES (32 * AUDIO_POOL_BLOCK_SIZE)
 
@@ -50,7 +49,7 @@ static AudioObjHandle make_object(AudioPool *p, uint32_t nbytes) {
 }
 
 /* ---- frame<->byte conversion per format ---- */
-static void test_frame_byte_conversion(void) {
+HXTEST(frame_byte_conversion) {
     AudioPool pool;
     uint8_t *region = malloc(REGION_BYTES);
     audio_pool_init(&pool, region, REGION_BYTES);
@@ -89,7 +88,7 @@ static void test_frame_byte_conversion(void) {
 }
 
 /* ---- mono8 (1 byte/frame) conversion ---- */
-static void test_mono8_conversion(void) {
+HXTEST(mono8_conversion) {
     AudioPool pool;
     uint8_t *region = malloc(REGION_BYTES);
     audio_pool_init(&pool, region, REGION_BYTES);
@@ -116,7 +115,7 @@ static void test_mono8_conversion(void) {
 }
 
 /* ---- multi-block chain read through the adapter ---- */
-static void test_chain_read_through_adapter(void) {
+HXTEST(chain_read_through_adapter) {
     AudioPool pool;
     uint8_t *region = malloc(REGION_BYTES);
     audio_pool_init(&pool, region, REGION_BYTES);
@@ -148,7 +147,7 @@ static void test_chain_read_through_adapter(void) {
 }
 
 /* ---- clamp at object end ---- */
-static void test_clamp_at_end(void) {
+HXTEST(clamp_at_end) {
     AudioPool pool;
     uint8_t *region = malloc(REGION_BYTES);
     audio_pool_init(&pool, region, REGION_BYTES);
@@ -175,7 +174,7 @@ static void test_clamp_at_end(void) {
 }
 
 /* ---- two streams (intro + loop) routed by id ---- */
-static void test_two_streams_routing(void) {
+HXTEST(two_streams_routing) {
     AudioPool pool;
     uint8_t *region = malloc(REGION_BYTES);
     audio_pool_init(&pool, region, REGION_BYTES);
@@ -215,7 +214,7 @@ static void test_two_streams_routing(void) {
 }
 
 /* ---- rebind / clear ---- */
-static void test_rebind_and_clear(void) {
+HXTEST(rebind_and_clear) {
     AudioPool pool;
     uint8_t *region = malloc(REGION_BYTES);
     audio_pool_init(&pool, region, REGION_BYTES);
@@ -247,13 +246,5 @@ static void test_rebind_and_clear(void) {
     free(region);
 }
 
-int main(void) {
-    test_frame_byte_conversion();
-    test_mono8_conversion();
-    test_chain_read_through_adapter();
-    test_clamp_at_end();
-    test_two_streams_routing();
-    test_rebind_and_clear();
-    printf("%d passed, %d failed\n", g_pass, g_fail);
-    return g_fail ? 1 : 0;
-}
+HXTESTS_MAIN()
+

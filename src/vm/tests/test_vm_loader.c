@@ -6,7 +6,9 @@
  * path with exactly the malformed shape we want.
  * Public domain (CC0). No warranty. */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "vm_loader"
+#include "hxtests.h"
 #include "vm/vm_loader.h"
 #include "vm/vm_core.h"
 #include "memory/slab_stack.h"
@@ -249,7 +251,7 @@ static void build_simple_elf(uint8_t *buf, size_t capacity,
  *  Happy paths
  * ============================================================ */
 
-static void test_load_simple_copy_ram(void) {
+HXTEST(load_simple_copy_ram) {
     uint8_t elf_buf[1024];
     size_t elf_size;
     build_simple_elf(elf_buf, sizeof(elf_buf), &elf_size);
@@ -274,46 +276,44 @@ static void test_load_simple_copy_ram(void) {
     };
 
     VmLoadResult r = vm_load(&cpu, elf_buf, elf_size, &cfg);
-    ASSERT_EQ_INT(VM_LOAD_OK, r);
+    HXREQUIRE_EQ_INT(VM_LOAD_OK, r);
 
     /* Regions populated */
-    ASSERT_NOT_NULL(cpu.regions[VM_REGION_CODE].base);
-    ASSERT_EQ_INT((int)sizeof(SIMPLE_CODE),
-                  (int)cpu.regions[VM_REGION_CODE].length);
-    ASSERT(!cpu.regions[VM_REGION_CODE].writable);
+    HXREQUIRE((cpu.regions[VM_REGION_CODE].base) != NULL);
+    HXREQUIRE_EQ_INT((int)sizeof(SIMPLE_CODE), (int)cpu.regions[VM_REGION_CODE].length);
+    HXREQUIRE(!cpu.regions[VM_REGION_CODE].writable);
 
-    ASSERT_NOT_NULL(cpu.regions[VM_REGION_RODATA].base);
-    ASSERT_EQ_INT((int)sizeof(SIMPLE_RODATA),
-                  (int)cpu.regions[VM_REGION_RODATA].length);
-    ASSERT(!cpu.regions[VM_REGION_RODATA].writable);
+    HXREQUIRE((cpu.regions[VM_REGION_RODATA].base) != NULL);
+    HXREQUIRE_EQ_INT((int)sizeof(SIMPLE_RODATA), (int)cpu.regions[VM_REGION_RODATA].length);
+    HXREQUIRE(!cpu.regions[VM_REGION_RODATA].writable);
 
-    ASSERT_NOT_NULL(cpu.regions[VM_REGION_DATA].base);
-    ASSERT_EQ_INT(2048, (int)cpu.regions[VM_REGION_DATA].length);
-    ASSERT(cpu.regions[VM_REGION_DATA].writable);
+    HXREQUIRE((cpu.regions[VM_REGION_DATA].base) != NULL);
+    HXREQUIRE_EQ_INT(2048, (int)cpu.regions[VM_REGION_DATA].length);
+    HXREQUIRE(cpu.regions[VM_REGION_DATA].writable);
 
     /* Shared region passthrough */
-    ASSERT_EQ_PTR(shared_storage, cpu.regions[VM_REGION_SHARED].base);
-    ASSERT_EQ_INT(256, (int)cpu.regions[VM_REGION_SHARED].length);
+    HXREQUIRE((const void *)(shared_storage) == (const void *)(cpu.regions[VM_REGION_SHARED].base));
+    HXREQUIRE_EQ_INT(256, (int)cpu.regions[VM_REGION_SHARED].length);
 
     /* PC and SP */
-    ASSERT_EQ_INT(0, (int)cpu.pc);
-    ASSERT_EQ_INT((int)(0x80000000u + 2048), (int)cpu.regs[VM_REG_SP]);
+    HXREQUIRE_EQ_INT(0, (int)cpu.pc);
+    HXREQUIRE_EQ_INT((int)(0x80000000u + 2048), (int)cpu.regs[VM_REG_SP]);
 
     /* Code copied — first instruction is the nop we put in */
-    ASSERT_EQ_INT(0x13, cpu.regions[VM_REGION_CODE].base[0]);
+    HXREQUIRE_EQ_INT(0x13, cpu.regions[VM_REGION_CODE].base[0]);
 
     /* Rodata copied */
-    ASSERT_EQ_INT('H', cpu.regions[VM_REGION_RODATA].base[0]);
-    ASSERT_EQ_INT('i', cpu.regions[VM_REGION_RODATA].base[1]);
+    HXREQUIRE_EQ_INT('H', cpu.regions[VM_REGION_RODATA].base[0]);
+    HXREQUIRE_EQ_INT('i', cpu.regions[VM_REGION_RODATA].base[1]);
 
     /* Data: filesz bytes copied, BSS zeroed */
-    ASSERT_EQ_INT(0xDE, cpu.regions[VM_REGION_DATA].base[0]);
-    ASSERT_EQ_INT(0xEF, cpu.regions[VM_REGION_DATA].base[3]);
-    ASSERT_EQ_INT(0, cpu.regions[VM_REGION_DATA].base[4]);    /* BSS */
-    ASSERT_EQ_INT(0, cpu.regions[VM_REGION_DATA].base[35]);   /* BSS end */
+    HXREQUIRE_EQ_INT(0xDE, cpu.regions[VM_REGION_DATA].base[0]);
+    HXREQUIRE_EQ_INT(0xEF, cpu.regions[VM_REGION_DATA].base[3]);
+    HXREQUIRE_EQ_INT(0, cpu.regions[VM_REGION_DATA].base[4]);    /* BSS */
+    HXREQUIRE_EQ_INT(0, cpu.regions[VM_REGION_DATA].base[35]);   /* BSS end */
 }
 
-static void test_load_simple_xip(void) {
+HXTEST(load_simple_xip) {
     uint8_t elf_buf[1024];
     size_t elf_size;
     build_simple_elf(elf_buf, sizeof(elf_buf), &elf_size);
@@ -335,25 +335,25 @@ static void test_load_simple_xip(void) {
     };
 
     VmLoadResult r = vm_load(&cpu, elf_buf, elf_size, &cfg);
-    ASSERT_EQ_INT(VM_LOAD_OK, r);
+    HXREQUIRE_EQ_INT(VM_LOAD_OK, r);
 
     /* In XIP, code/rodata bases point INTO the ELF buffer, not
      * into the arena. So they should be within elf_buf's range. */
     uint8_t *code_base = cpu.regions[VM_REGION_CODE].base;
     uint8_t *rodata_base = cpu.regions[VM_REGION_RODATA].base;
-    ASSERT(code_base >= elf_buf && code_base < elf_buf + elf_size);
-    ASSERT(rodata_base >= elf_buf && rodata_base < elf_buf + elf_size);
+    HXREQUIRE(code_base >= elf_buf && code_base < elf_buf + elf_size);
+    HXREQUIRE(rodata_base >= elf_buf && rodata_base < elf_buf + elf_size);
 
     /* Data is still RAM-backed even in XIP mode */
     uint8_t *data_base = cpu.regions[VM_REGION_DATA].base;
-    ASSERT(data_base >= vm_ram && data_base < vm_ram + sizeof(vm_ram));
+    HXREQUIRE(data_base >= vm_ram && data_base < vm_ram + sizeof(vm_ram));
 
     /* Shared region absent when shared_base is NULL */
-    ASSERT_NULL(cpu.regions[VM_REGION_SHARED].base);
-    ASSERT(!cpu.regions[VM_REGION_SHARED].writable);
+    HXREQUIRE((cpu.regions[VM_REGION_SHARED].base) == NULL);
+    HXREQUIRE(!cpu.regions[VM_REGION_SHARED].writable);
 }
 
-static void test_load_accepts_pt_note(void) {
+HXTEST(load_accepts_pt_note) {
     /* Non-LOAD program headers should be ignored. */
     uint8_t elf_buf[1024];
     ElfBuilder b;
@@ -379,14 +379,14 @@ static void test_load_accepts_pt_note(void) {
         .ram_arena      = &arena,
         .region_data_size = 1024,
     };
-    ASSERT_EQ_INT(VM_LOAD_OK, vm_load(&cpu, elf_buf, b.total_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_OK, vm_load(&cpu, elf_buf, b.total_size, &cfg));
 }
 
 /* ============================================================
  *  Validation rejections
  * ============================================================ */
 
-static void test_reject_truncated(void) {
+HXTEST(reject_truncated) {
     uint8_t elf_buf[10] = {0};
     SlabAllocator arena;
     uint8_t ram[32768];
@@ -397,11 +397,10 @@ static void test_reject_truncated(void) {
     VmLoaderConfig cfg = {
         .ram_arena = &arena, .region_data_size = 64,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_TRUNCATED,
-                  vm_load(&cpu, elf_buf, sizeof(elf_buf), &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_TRUNCATED, vm_load(&cpu, elf_buf, sizeof(elf_buf), &cfg));
 }
 
-static void test_reject_bad_magic(void) {
+HXTEST(reject_bad_magic) {
     uint8_t elf_buf[1024];
     size_t elf_size;
     build_simple_elf(elf_buf, sizeof(elf_buf), &elf_size);
@@ -419,11 +418,10 @@ static void test_reject_bad_magic(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_BAD_MAGIC,
-                  vm_load(&cpu, elf_buf, elf_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_BAD_MAGIC, vm_load(&cpu, elf_buf, elf_size, &cfg));
 }
 
-static void test_reject_wrong_class(void) {
+HXTEST(reject_wrong_class) {
     uint8_t elf_buf[1024];
     size_t elf_size;
     build_simple_elf(elf_buf, sizeof(elf_buf), &elf_size);
@@ -440,11 +438,10 @@ static void test_reject_wrong_class(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_NOT_RV32,
-                  vm_load(&cpu, elf_buf, elf_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_NOT_RV32, vm_load(&cpu, elf_buf, elf_size, &cfg));
 }
 
-static void test_reject_wrong_endian(void) {
+HXTEST(reject_wrong_endian) {
     uint8_t elf_buf[1024];
     size_t elf_size;
     build_simple_elf(elf_buf, sizeof(elf_buf), &elf_size);
@@ -461,11 +458,10 @@ static void test_reject_wrong_endian(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_NOT_LITTLE_ENDIAN,
-                  vm_load(&cpu, elf_buf, elf_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_NOT_LITTLE_ENDIAN, vm_load(&cpu, elf_buf, elf_size, &cfg));
 }
 
-static void test_reject_wrong_machine(void) {
+HXTEST(reject_wrong_machine) {
     uint8_t elf_buf[1024];
     ElfBuilder b;
     elf_init(&b, elf_buf, sizeof(elf_buf), 0, 1);
@@ -485,11 +481,10 @@ static void test_reject_wrong_machine(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_NOT_RISCV,
-                  vm_load(&cpu, elf_buf, b.total_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_NOT_RISCV, vm_load(&cpu, elf_buf, b.total_size, &cfg));
 }
 
-static void test_reject_not_executable(void) {
+HXTEST(reject_not_executable) {
     uint8_t elf_buf[1024];
     ElfBuilder b;
     elf_init(&b, elf_buf, sizeof(elf_buf), 0, 1);
@@ -509,11 +504,10 @@ static void test_reject_not_executable(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_NOT_EXECUTABLE,
-                  vm_load(&cpu, elf_buf, b.total_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_NOT_EXECUTABLE, vm_load(&cpu, elf_buf, b.total_size, &cfg));
 }
 
-static void test_reject_pt_dynamic(void) {
+HXTEST(reject_pt_dynamic) {
     uint8_t elf_buf[1024];
     ElfBuilder b;
     elf_init(&b, elf_buf, sizeof(elf_buf), 0, 2);
@@ -533,11 +527,10 @@ static void test_reject_pt_dynamic(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_DYNAMIC_FORBIDDEN,
-                  vm_load(&cpu, elf_buf, b.total_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_DYNAMIC_FORBIDDEN, vm_load(&cpu, elf_buf, b.total_size, &cfg));
 }
 
-static void test_reject_pt_interp(void) {
+HXTEST(reject_pt_interp) {
     uint8_t elf_buf[1024];
     ElfBuilder b;
     elf_init(&b, elf_buf, sizeof(elf_buf), 0, 2);
@@ -557,11 +550,10 @@ static void test_reject_pt_interp(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_INTERP_FORBIDDEN,
-                  vm_load(&cpu, elf_buf, b.total_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_INTERP_FORBIDDEN, vm_load(&cpu, elf_buf, b.total_size, &cfg));
 }
 
-static void test_reject_writable_code(void) {
+HXTEST(reject_writable_code) {
     uint8_t elf_buf[1024];
     ElfBuilder b;
     elf_init(&b, elf_buf, sizeof(elf_buf), 0, 1);
@@ -581,11 +573,10 @@ static void test_reject_writable_code(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_SEG_REGION_MISMATCH,
-                  vm_load(&cpu, elf_buf, b.total_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_SEG_REGION_MISMATCH, vm_load(&cpu, elf_buf, b.total_size, &cfg));
 }
 
-static void test_reject_entry_not_in_code(void) {
+HXTEST(reject_entry_not_in_code) {
     uint8_t elf_buf[1024];
     ElfBuilder b;
     elf_init(&b, elf_buf, sizeof(elf_buf),
@@ -606,11 +597,10 @@ static void test_reject_entry_not_in_code(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_BAD_ENTRY,
-                  vm_load(&cpu, elf_buf, b.total_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_BAD_ENTRY, vm_load(&cpu, elf_buf, b.total_size, &cfg));
 }
 
-static void test_reject_entry_misaligned(void) {
+HXTEST(reject_entry_misaligned) {
     uint8_t elf_buf[1024];
     ElfBuilder b;
     elf_init(&b, elf_buf, sizeof(elf_buf),
@@ -631,11 +621,10 @@ static void test_reject_entry_misaligned(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_BAD_ENTRY,
-                  vm_load(&cpu, elf_buf, b.total_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_BAD_ENTRY, vm_load(&cpu, elf_buf, b.total_size, &cfg));
 }
 
-static void test_reject_bss_in_rodata(void) {
+HXTEST(reject_bss_in_rodata) {
     /* rodata with memsz > filesz — would imply zero-init RO data */
     uint8_t elf_buf[1024];
     ElfBuilder b;
@@ -657,11 +646,10 @@ static void test_reject_bss_in_rodata(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_SEG_BSS_IN_RO,
-                  vm_load(&cpu, elf_buf, b.total_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_SEG_BSS_IN_RO, vm_load(&cpu, elf_buf, b.total_size, &cfg));
 }
 
-static void test_reject_data_size_too_small(void) {
+HXTEST(reject_data_size_too_small) {
     uint8_t elf_buf[1024];
     size_t elf_size;
     build_simple_elf(elf_buf, sizeof(elf_buf), &elf_size);
@@ -679,11 +667,10 @@ static void test_reject_data_size_too_small(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_DATA_SIZE_TOO_SMALL,
-                  vm_load(&cpu, elf_buf, elf_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_DATA_SIZE_TOO_SMALL, vm_load(&cpu, elf_buf, elf_size, &cfg));
 }
 
-static void test_reject_arena_exhausted(void) {
+HXTEST(reject_arena_exhausted) {
     uint8_t elf_buf[1024];
     size_t elf_size;
     build_simple_elf(elf_buf, sizeof(elf_buf), &elf_size);
@@ -700,15 +687,14 @@ static void test_reject_arena_exhausted(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_ERR_OUT_OF_RAM,
-                  vm_load(&cpu, elf_buf, elf_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_OUT_OF_RAM, vm_load(&cpu, elf_buf, elf_size, &cfg));
 }
 
 /* ============================================================
  *  Sanity / API checks
  * ============================================================ */
 
-static void test_reject_null_args(void) {
+HXTEST(reject_null_args) {
     uint8_t buf[4096];
     SlabAllocator arena;
     test_slab_init(&arena, buf, sizeof(buf));
@@ -719,17 +705,17 @@ static void test_reject_null_args(void) {
         .ram_arena = &arena, .region_data_size = 32,
     };
 
-    ASSERT_EQ_INT(VM_LOAD_ERR_INVALID_ARG, vm_load(NULL, buf, 64, &cfg));
-    ASSERT_EQ_INT(VM_LOAD_ERR_INVALID_ARG, vm_load(&cpu, NULL, 64, &cfg));
-    ASSERT_EQ_INT(VM_LOAD_ERR_INVALID_ARG, vm_load(&cpu, buf, 64, NULL));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_INVALID_ARG, vm_load(NULL, buf, 64, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_INVALID_ARG, vm_load(&cpu, NULL, 64, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_ERR_INVALID_ARG, vm_load(&cpu, buf, 64, NULL));
 }
 
-static void test_result_strings_exist(void) {
+HXTEST(result_strings_exist) {
     /* Every result code should have a non-NULL string. */
-    ASSERT_NOT_NULL(vm_load_result_string(VM_LOAD_OK));
-    ASSERT_NOT_NULL(vm_load_result_string(VM_LOAD_ERR_BAD_MAGIC));
-    ASSERT_NOT_NULL(vm_load_result_string(VM_LOAD_ERR_OUT_OF_RAM));
-    ASSERT_NOT_NULL(vm_load_result_string((VmLoadResult)999));  /* unknown */
+    HXREQUIRE((vm_load_result_string(VM_LOAD_OK)) != NULL);
+    HXREQUIRE((vm_load_result_string(VM_LOAD_ERR_BAD_MAGIC)) != NULL);
+    HXREQUIRE((vm_load_result_string(VM_LOAD_ERR_OUT_OF_RAM)) != NULL);
+    HXREQUIRE((vm_load_result_string((VmLoadResult)999)) != NULL);  /* unknown */
 }
 
 /* ============================================================
@@ -743,7 +729,7 @@ static void test_result_strings_exist(void) {
  *  level after the second load.
  * ============================================================ */
 
-static void test_reload_after_slab_free(void) {
+HXTEST(reload_after_slab_free) {
     uint8_t elf_buf[1024];
     size_t elf_size;
     build_simple_elf(elf_buf, sizeof(elf_buf), &elf_size);
@@ -760,9 +746,9 @@ static void test_reload_after_slab_free(void) {
         .code_backing = VM_BACKING_COPY_RAM,
         .rodata_backing = VM_BACKING_COPY_RAM,
     };
-    ASSERT_EQ_INT(VM_LOAD_OK, vm_load(&cpu, elf_buf, elf_size, &cfg));
+    HXREQUIRE_EQ_INT(VM_LOAD_OK, vm_load(&cpu, elf_buf, elf_size, &cfg));
     size_t used_after_first = arena.total_bytes_in_use;
-    ASSERT(used_after_first > 0);
+    HXREQUIRE(used_after_first > 0);
 
     /* Free everything the loader allocated. slab_free handles
      * NULL and foreign pointers gracefully, so the loop just
@@ -779,48 +765,12 @@ static void test_reload_after_slab_free(void) {
      * freed bins to their freelists, the second load should
      * consume the same bytes. */
     vm_init(&cpu, 0);
-    ASSERT_EQ_INT(VM_LOAD_OK, vm_load(&cpu, elf_buf, elf_size, &cfg));
-    ASSERT_EQ_INT((int)used_after_first, (int)arena.total_bytes_in_use);
+    HXREQUIRE_EQ_INT(VM_LOAD_OK, vm_load(&cpu, elf_buf, elf_size, &cfg));
+    HXREQUIRE_EQ_INT((int)used_after_first, (int)arena.total_bytes_in_use);
 }
 
 /* ============================================================
  *  Test runner
  * ============================================================ */
 
-int main(void) {
-    TEST_SUITE("vm_loader");
-
-    /* Happy paths */
-    RUN(test_load_simple_copy_ram);
-    RUN(test_load_simple_xip);
-    RUN(test_load_accepts_pt_note);
-
-    /* Header rejections */
-    RUN(test_reject_truncated);
-    RUN(test_reject_bad_magic);
-    RUN(test_reject_wrong_class);
-    RUN(test_reject_wrong_endian);
-    RUN(test_reject_wrong_machine);
-    RUN(test_reject_not_executable);
-
-    /* Segment rejections */
-    RUN(test_reject_pt_dynamic);
-    RUN(test_reject_pt_interp);
-    RUN(test_reject_writable_code);
-    RUN(test_reject_entry_not_in_code);
-    RUN(test_reject_entry_misaligned);
-    RUN(test_reject_bss_in_rodata);
-
-    /* Resource rejections */
-    RUN(test_reject_data_size_too_small);
-    RUN(test_reject_arena_exhausted);
-
-    /* API */
-    RUN(test_reject_null_args);
-    RUN(test_result_strings_exist);
-
-    /* Lifecycle */
-    RUN(test_reload_after_slab_free);
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

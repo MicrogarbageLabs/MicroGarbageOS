@@ -9,7 +9,9 @@
 
 #define _POSIX_C_SOURCE 200809L
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "vm_host_tui"
+#include "hxtests.h"
 #include "test_portable.h"
 #include "vm/vm_system.h"
 #include "vm/vm_host_stdio.h"
@@ -114,42 +116,42 @@ static char *cap_end(Capture *c, size_t *out_len) {
  *  Tests
  * ============================================================ */
 
-static void test_init_shutdown(void) {
-    ASSERT(fixture_init());
+HXTEST(init_shutdown) {
+    HXREQUIRE(fixture_init());
     Capture cap;
-    ASSERT(cap_begin(&cap));
+    HXREQUIRE(cap_begin(&cap));
 
     /* Default flags: no alt-screen, no mouse, no cursor hide.
      * Output should be empty (just the canvas init has no writes). */
     int32_t r = invoke_syscall(SYS_TUI_INIT, 10, 40, 0);
-    ASSERT_EQ_INT(0, r);
+    HXREQUIRE_EQ_INT(0, r);
 
     /* GET_DIMS returns rows<<16 | cols. */
     int32_t d = invoke_syscall(SYS_TUI_GET_DIMS, 0, 0, 0);
-    ASSERT_EQ_INT((10 << 16) | 40, d);
+    HXREQUIRE_EQ_INT((10 << 16) | 40, d);
 
     r = invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
-    ASSERT_EQ_INT(0, r);
+    HXREQUIRE_EQ_INT(0, r);
 
     size_t n = 0;
     char *out = cap_end(&cap, &n);
     /* Shutdown without alt-screen writes "\x1b[0m\r\n" (6 bytes). */
-    ASSERT(n >= 4);
-    ASSERT(strstr(out, "\x1b[0m") != NULL);
+    HXREQUIRE(n >= 4);
+    HXREQUIRE(strstr(out, "\x1b[0m") != NULL);
     free(out);
     fixture_teardown();
 }
 
-static void test_init_busy_when_another_owns(void) {
-    ASSERT(fixture_init());
+HXTEST(init_busy_when_another_owns) {
+    HXREQUIRE(fixture_init());
 
     /* VM 0 inits. */
     g_cpu.vm_id = 0;
-    ASSERT_EQ_INT(0, invoke_syscall(SYS_TUI_INIT, 10, 40, 0));
+    HXREQUIRE_EQ_INT(0, invoke_syscall(SYS_TUI_INIT, 10, 40, 0));
 
     /* VM 1 tries to init. Should get -EBUSY. */
     g_cpu.vm_id = 1;
-    ASSERT_EQ_INT(-(int32_t)VM_EBUSY, invoke_syscall(SYS_TUI_INIT, 10, 40, 0));
+    HXREQUIRE_EQ_INT(-(int32_t)VM_EBUSY, invoke_syscall(SYS_TUI_INIT, 10, 40, 0));
 
     /* VM 0 shuts down. */
     g_cpu.vm_id = 0;
@@ -157,16 +159,16 @@ static void test_init_busy_when_another_owns(void) {
 
     /* Now VM 1 can init. */
     g_cpu.vm_id = 1;
-    ASSERT_EQ_INT(0, invoke_syscall(SYS_TUI_INIT, 10, 40, 0));
+    HXREQUIRE_EQ_INT(0, invoke_syscall(SYS_TUI_INIT, 10, 40, 0));
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
 
     fixture_teardown();
 }
 
-static void test_flush_draw_set_cell(void) {
-    ASSERT(fixture_init());
+HXTEST(flush_draw_set_cell) {
+    HXREQUIRE(fixture_init());
     Capture cap;
-    ASSERT(cap_begin(&cap));
+    HXREQUIRE(cap_begin(&cap));
 
     invoke_syscall(SYS_TUI_INIT, 5, 10, 0);
 
@@ -186,24 +188,24 @@ static void test_flush_draw_set_cell(void) {
     db[o++] = VM_TUI_OP_END;
 
     int32_t r = invoke_syscall(SYS_TUI_FLUSH_DRAW, 0x80000000u, (uint32_t)o, 0);
-    ASSERT_EQ_INT(0, r);
+    HXREQUIRE_EQ_INT(0, r);
 
     /* Now PRESENT. Should emit at least one escape sequence and an 'X'. */
     r = invoke_syscall(SYS_TUI_PRESENT, 0, 0, 0);
-    ASSERT_EQ_INT(0, r);
+    HXREQUIRE_EQ_INT(0, r);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
 
     size_t n = 0;
     char *out = cap_end(&cap, &n);
-    ASSERT(strstr(out, "\x1b[1;1H") != NULL);    /* cursor home at row 1 */
-    ASSERT(strchr(out, 'X') != NULL);
+    HXREQUIRE(strstr(out, "\x1b[1;1H") != NULL);    /* cursor home at row 1 */
+    HXREQUIRE(strchr(out, 'X') != NULL);
     free(out);
     fixture_teardown();
 }
 
-static void test_flush_draw_clear(void) {
-    ASSERT(fixture_init());
+HXTEST(flush_draw_clear) {
+    HXREQUIRE(fixture_init());
 
     invoke_syscall(SYS_TUI_INIT, 5, 10, 0);
 
@@ -214,15 +216,15 @@ static void test_flush_draw_clear(void) {
     db[o++] = VM_TUI_OP_END;
 
     int32_t r = invoke_syscall(SYS_TUI_FLUSH_DRAW, 0x80000000u, (uint32_t)o, 0);
-    ASSERT_EQ_INT(0, r);
+    HXREQUIRE_EQ_INT(0, r);
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_flush_draw_print(void) {
-    ASSERT(fixture_init());
+HXTEST(flush_draw_print) {
+    HXREQUIRE(fixture_init());
     Capture cap;
-    ASSERT(cap_begin(&cap));
+    HXREQUIRE(cap_begin(&cap));
 
     invoke_syscall(SYS_TUI_INIT, 5, 20, 0);
 
@@ -241,7 +243,7 @@ static void test_flush_draw_print(void) {
     db[o++] = VM_TUI_OP_END;
 
     int32_t r = invoke_syscall(SYS_TUI_FLUSH_DRAW, 0x80000000u, (uint32_t)o, 0);
-    ASSERT_EQ_INT(0, r);
+    HXREQUIRE_EQ_INT(0, r);
 
     invoke_syscall(SYS_TUI_PRESENT, 0, 0, 0);
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
@@ -249,13 +251,13 @@ static void test_flush_draw_print(void) {
     size_t n = 0;
     char *out = cap_end(&cap, &n);
     /* The output should contain "Hi" somewhere. */
-    ASSERT(strstr(out, "Hi") != NULL);
+    HXREQUIRE(strstr(out, "Hi") != NULL);
     free(out);
     fixture_teardown();
 }
 
-static void test_flush_draw_rejects_bad_op(void) {
-    ASSERT(fixture_init());
+HXTEST(flush_draw_rejects_bad_op) {
+    HXREQUIRE(fixture_init());
 
     invoke_syscall(SYS_TUI_INIT, 5, 10, 0);
 
@@ -263,48 +265,48 @@ static void test_flush_draw_rejects_bad_op(void) {
     db[0] = 99;        /* not a real op */
     db[1] = VM_TUI_OP_END;
     int32_t r = invoke_syscall(SYS_TUI_FLUSH_DRAW, 0x80000000u, 2, 0);
-    ASSERT_EQ_INT(-(int32_t)VM_EINVAL, r);
+    HXREQUIRE_EQ_INT(-(int32_t)VM_EINVAL, r);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_flush_draw_rejects_oversize(void) {
-    ASSERT(fixture_init());
+HXTEST(flush_draw_rejects_oversize) {
+    HXREQUIRE(fixture_init());
 
     invoke_syscall(SYS_TUI_INIT, 5, 10, 0);
 
     /* Send a flush with len > VM_TUI_MAX_FLUSH_BYTES. */
     int32_t r = invoke_syscall(SYS_TUI_FLUSH_DRAW, 0x80000000u,
                                 VM_TUI_MAX_FLUSH_BYTES + 1, 0);
-    ASSERT_EQ_INT(-(int32_t)VM_EINVAL, r);
+    HXREQUIRE_EQ_INT(-(int32_t)VM_EINVAL, r);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_present_without_init_returns_ebusy(void) {
-    ASSERT(fixture_init());
+HXTEST(present_without_init_returns_ebusy) {
+    HXREQUIRE(fixture_init());
 
     /* Without INIT, no VM owns the canvas. PRESENT should EBUSY. */
     int32_t r = invoke_syscall(SYS_TUI_PRESENT, 0, 0, 0);
-    ASSERT_EQ_INT(-(int32_t)VM_EBUSY, r);
+    HXREQUIRE_EQ_INT(-(int32_t)VM_EBUSY, r);
 
     fixture_teardown();
 }
 
-static void test_release_for_vm(void) {
-    ASSERT(fixture_init());
+HXTEST(release_for_vm) {
+    HXREQUIRE(fixture_init());
 
     g_cpu.vm_id = 0;
-    ASSERT_EQ_INT(0, invoke_syscall(SYS_TUI_INIT, 5, 10, 0));
+    HXREQUIRE_EQ_INT(0, invoke_syscall(SYS_TUI_INIT, 5, 10, 0));
 
     /* Simulate VM 0 dying without calling shutdown. */
     vm_host_tui_release_for_vm(0);
 
     /* VM 1 can now init. */
     g_cpu.vm_id = 1;
-    ASSERT_EQ_INT(0, invoke_syscall(SYS_TUI_INIT, 5, 10, 0));
+    HXREQUIRE_EQ_INT(0, invoke_syscall(SYS_TUI_INIT, 5, 10, 0));
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
 
     fixture_teardown();
@@ -319,77 +321,77 @@ static void test_release_for_vm(void) {
 
 extern unsigned vm_host_tui_test_inject_input_(const void *bytes, unsigned n);
 
-static void test_poll_event_printable_ascii(void) {
-    ASSERT(fixture_init());
+HXTEST(poll_event_printable_ascii) {
+    HXREQUIRE(fixture_init());
     invoke_syscall(SYS_TUI_INIT, 5, 10, 0);
 
     vm_host_tui_test_inject_input_("q", 1);
     uint32_t evp = 0x80000000u;
     int32_t r = invoke_syscall(SYS_TUI_POLL_EVENT, evp, 0, 0);
-    ASSERT_EQ_INT(1, r);
+    HXREQUIRE_EQ_INT(1, r);
     VmTuiEventRecord *ev = (VmTuiEventRecord *)g_data;
-    ASSERT_EQ_INT(VM_TUI_EVK_KEY, ev->kind);
-    ASSERT_EQ_INT('q', ev->key);
+    HXREQUIRE_EQ_INT(VM_TUI_EVK_KEY, ev->kind);
+    HXREQUIRE_EQ_INT('q', ev->key);
 
     /* Second poll: no event */
     r = invoke_syscall(SYS_TUI_POLL_EVENT, evp, 0, 0);
-    ASSERT_EQ_INT(0, r);
+    HXREQUIRE_EQ_INT(0, r);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_poll_event_enter(void) {
-    ASSERT(fixture_init());
+HXTEST(poll_event_enter) {
+    HXREQUIRE(fixture_init());
     invoke_syscall(SYS_TUI_INIT, 5, 10, 0);
 
     vm_host_tui_test_inject_input_("\r", 1);
     uint32_t evp = 0x80000000u;
     int32_t r = invoke_syscall(SYS_TUI_POLL_EVENT, evp, 0, 0);
-    ASSERT_EQ_INT(1, r);
+    HXREQUIRE_EQ_INT(1, r);
     VmTuiEventRecord *ev = (VmTuiEventRecord *)g_data;
-    ASSERT_EQ_INT(VM_TUI_KEY_ENTER, ev->key);
+    HXREQUIRE_EQ_INT(VM_TUI_KEY_ENTER, ev->key);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_poll_event_arrow_keys(void) {
-    ASSERT(fixture_init());
+HXTEST(poll_event_arrow_keys) {
+    HXREQUIRE(fixture_init());
     invoke_syscall(SYS_TUI_INIT, 5, 10, 0);
 
     /* CSI A = up arrow. Send "\x1b[A". */
     vm_host_tui_test_inject_input_("\x1b[A", 3);
     uint32_t evp = 0x80000000u;
     int32_t r = invoke_syscall(SYS_TUI_POLL_EVENT, evp, 0, 0);
-    ASSERT_EQ_INT(1, r);
+    HXREQUIRE_EQ_INT(1, r);
     VmTuiEventRecord *ev = (VmTuiEventRecord *)g_data;
-    ASSERT_EQ_INT(VM_TUI_KEY_UP, ev->key);
+    HXREQUIRE_EQ_INT(VM_TUI_KEY_UP, ev->key);
 
     /* CSI B = down. */
     vm_host_tui_test_inject_input_("\x1b[B", 3);
     r = invoke_syscall(SYS_TUI_POLL_EVENT, evp, 0, 0);
-    ASSERT_EQ_INT(1, r);
-    ASSERT_EQ_INT(VM_TUI_KEY_DOWN, ev->key);
+    HXREQUIRE_EQ_INT(1, r);
+    HXREQUIRE_EQ_INT(VM_TUI_KEY_DOWN, ev->key);
 
     /* CSI C = right. */
     vm_host_tui_test_inject_input_("\x1b[C", 3);
     r = invoke_syscall(SYS_TUI_POLL_EVENT, evp, 0, 0);
-    ASSERT_EQ_INT(1, r);
-    ASSERT_EQ_INT(VM_TUI_KEY_RIGHT, ev->key);
+    HXREQUIRE_EQ_INT(1, r);
+    HXREQUIRE_EQ_INT(VM_TUI_KEY_RIGHT, ev->key);
 
     /* CSI D = left. */
     vm_host_tui_test_inject_input_("\x1b[D", 3);
     r = invoke_syscall(SYS_TUI_POLL_EVENT, evp, 0, 0);
-    ASSERT_EQ_INT(1, r);
-    ASSERT_EQ_INT(VM_TUI_KEY_LEFT, ev->key);
+    HXREQUIRE_EQ_INT(1, r);
+    HXREQUIRE_EQ_INT(VM_TUI_KEY_LEFT, ev->key);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_poll_event_sgr_mouse(void) {
-    ASSERT(fixture_init());
+HXTEST(poll_event_sgr_mouse) {
+    HXREQUIRE(fixture_init());
     invoke_syscall(SYS_TUI_INIT, 20, 80, 0);
 
     /* SGR mouse press: CSI < 0 ; 5 ; 10 M
@@ -397,13 +399,13 @@ static void test_poll_event_sgr_mouse(void) {
     vm_host_tui_test_inject_input_("\x1b[<0;5;10M", 10);
     uint32_t evp = 0x80000000u;
     int32_t r = invoke_syscall(SYS_TUI_POLL_EVENT, evp, 0, 0);
-    ASSERT_EQ_INT(1, r);
+    HXREQUIRE_EQ_INT(1, r);
     VmTuiEventRecord *ev = (VmTuiEventRecord *)g_data;
-    ASSERT_EQ_INT(VM_TUI_EVK_MOUSE, ev->kind);
-    ASSERT_EQ_INT(VM_TUI_MB_LEFT, ev->button);
-    ASSERT_EQ_INT(10, ev->row);
-    ASSERT_EQ_INT(5,  ev->col);
-    ASSERT(ev->flags & VM_TUI_EVF_PRESS);
+    HXREQUIRE_EQ_INT(VM_TUI_EVK_MOUSE, ev->kind);
+    HXREQUIRE_EQ_INT(VM_TUI_MB_LEFT, ev->button);
+    HXREQUIRE_EQ_INT(10, ev->row);
+    HXREQUIRE_EQ_INT(5, ev->col);
+    HXREQUIRE(ev->flags & VM_TUI_EVF_PRESS);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
@@ -414,42 +416,42 @@ static void test_poll_event_sgr_mouse(void) {
  * 3). The parser must accept this as a motion event with
  * VM_TUI_MB_NONE rather than dropping it — move-to-steer UIs (car)
  * depend on it. */
-static void test_poll_event_sgr_mouse_bare_motion(void) {
-    ASSERT(fixture_init());
+HXTEST(poll_event_sgr_mouse_bare_motion) {
+    HXREQUIRE(fixture_init());
     invoke_syscall(SYS_TUI_INIT, 20, 80, 0);
 
     /* CSI < 35 ; 12 ; 7 M : motion, no button, col=12, row=7. */
     vm_host_tui_test_inject_input_("\x1b[<35;12;7M", 11);
     uint32_t evp = 0x80000000u;
     int32_t r = invoke_syscall(SYS_TUI_POLL_EVENT, evp, 0, 0);
-    ASSERT_EQ_INT(1, r);
+    HXREQUIRE_EQ_INT(1, r);
     VmTuiEventRecord *ev = (VmTuiEventRecord *)g_data;
-    ASSERT_EQ_INT(VM_TUI_EVK_MOUSE, ev->kind);
-    ASSERT_EQ_INT(VM_TUI_MB_NONE, ev->button);
-    ASSERT_EQ_INT(7,  ev->row);
-    ASSERT_EQ_INT(12, ev->col);
+    HXREQUIRE_EQ_INT(VM_TUI_EVK_MOUSE, ev->kind);
+    HXREQUIRE_EQ_INT(VM_TUI_MB_NONE, ev->button);
+    HXREQUIRE_EQ_INT(7, ev->row);
+    HXREQUIRE_EQ_INT(12, ev->col);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_poll_event_function_keys(void) {
-    ASSERT(fixture_init());
+HXTEST(poll_event_function_keys) {
+    HXREQUIRE(fixture_init());
     invoke_syscall(SYS_TUI_INIT, 20, 80, 0);
 
     /* F1 via SS3: ESC O P */
     vm_host_tui_test_inject_input_("\x1bOP", 3);
     uint32_t evp = 0x80000000u;
     int32_t r = invoke_syscall(SYS_TUI_POLL_EVENT, evp, 0, 0);
-    ASSERT_EQ_INT(1, r);
+    HXREQUIRE_EQ_INT(1, r);
     VmTuiEventRecord *ev = (VmTuiEventRecord *)g_data;
-    ASSERT_EQ_INT(VM_TUI_KEY_F1, ev->key);
+    HXREQUIRE_EQ_INT(VM_TUI_KEY_F1, ev->key);
 
     /* F5 via CSI ~: ESC [ 1 5 ~ */
     vm_host_tui_test_inject_input_("\x1b[15~", 5);
     r = invoke_syscall(SYS_TUI_POLL_EVENT, evp, 0, 0);
-    ASSERT_EQ_INT(1, r);
-    ASSERT_EQ_INT(VM_TUI_KEY_F1 + 4, ev->key);
+    HXREQUIRE_EQ_INT(1, r);
+    HXREQUIRE_EQ_INT(VM_TUI_KEY_F1 + 4, ev->key);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
@@ -459,60 +461,60 @@ static void test_poll_event_function_keys(void) {
  *  Tile tests
  * ============================================================ */
 
-static void test_tile_create_returns_handle(void) {
-    ASSERT(fixture_init());
+HXTEST(tile_create_returns_handle) {
+    HXREQUIRE(fixture_init());
     invoke_syscall(SYS_TUI_INIT, 10, 40, 0);
 
     /* Create a 4x4 tile. */
     int32_t h = invoke_syscall(SYS_TUI_TILE_CREATE, 4, 4, 0);
-    ASSERT(h > 0);
+    HXREQUIRE(h > 0);
     /* Lower 8 bits = slot (should be 0 for first tile). */
-    ASSERT_EQ_INT(0, h & 0xff);
+    HXREQUIRE_EQ_INT(0, h & 0xff);
     /* Bits 15..8 = vm_id (0 in this fixture). */
-    ASSERT_EQ_INT(0, (h >> 8) & 0xff);
+    HXREQUIRE_EQ_INT(0, (h >> 8) & 0xff);
     /* Bits 31..16 = generation > 0. */
-    ASSERT((h >> 16) > 0);
+    HXREQUIRE((h >> 16) > 0);
 
     /* TILE_DIMS returns (rows<<16)|cols. */
     int32_t d = invoke_syscall(SYS_TUI_TILE_DIMS, h, 0, 0);
-    ASSERT_EQ_INT((4 << 16) | 4, d);
+    HXREQUIRE_EQ_INT((4 << 16) | 4, d);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_tile_destroy_invalidates_handle(void) {
-    ASSERT(fixture_init());
+HXTEST(tile_destroy_invalidates_handle) {
+    HXREQUIRE(fixture_init());
     invoke_syscall(SYS_TUI_INIT, 10, 40, 0);
 
     int32_t h = invoke_syscall(SYS_TUI_TILE_CREATE, 4, 4, 0);
-    ASSERT(h > 0);
+    HXREQUIRE(h > 0);
 
-    ASSERT_EQ_INT(0, invoke_syscall(SYS_TUI_TILE_DESTROY, h, 0, 0));
+    HXREQUIRE_EQ_INT(0, invoke_syscall(SYS_TUI_TILE_DESTROY, h, 0, 0));
 
     /* Stale handle now returns EBADF. */
     int32_t d = invoke_syscall(SYS_TUI_TILE_DIMS, h, 0, 0);
-    ASSERT_EQ_INT(-(int32_t)VM_EBADF, d);
+    HXREQUIRE_EQ_INT(-(int32_t)VM_EBADF, d);
 
     /* Re-create: should get a different handle (generation bumped). */
     int32_t h2 = invoke_syscall(SYS_TUI_TILE_CREATE, 4, 4, 0);
-    ASSERT(h2 > 0);
-    ASSERT(h2 != h);
+    HXREQUIRE(h2 > 0);
+    HXREQUIRE(h2 != h);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_tile_fill_then_blit(void) {
-    ASSERT(fixture_init());
+HXTEST(tile_fill_then_blit) {
+    HXREQUIRE(fixture_init());
     Capture cap;
-    ASSERT(cap_begin(&cap));
+    HXREQUIRE(cap_begin(&cap));
 
     invoke_syscall(SYS_TUI_INIT, 10, 40, 0);
 
     /* 3x3 tile filled with 'X' (no transparency). */
     int32_t h = invoke_syscall(SYS_TUI_TILE_CREATE, 3, 3, 0);
-    ASSERT(h > 0);
+    HXREQUIRE(h > 0);
     /* TILE_FILL: a1=(c<<8)|attrs, a2=fg, a3=bg */
     uint32_t ca = ((uint32_t)'X' << 8) | 0;
     g_cpu.regs[VM_REG_A7] = SYS_TUI_TILE_FILL;
@@ -521,7 +523,7 @@ static void test_tile_fill_then_blit(void) {
     g_cpu.regs[VM_REG_A2] = 7;
     g_cpu.regs[VM_REG_A3] = VM_TUI_DEFAULT_COLOR;
     vm_ecall_dispatch(g_sys.ecall_router, &g_cpu, &g_sys);
-    ASSERT_EQ_INT(0, (int32_t)g_cpu.regs[VM_REG_A0]);
+    HXREQUIRE_EQ_INT(0, (int32_t)g_cpu.regs[VM_REG_A0]);
 
     /* Blit at (2, 5). */
     g_cpu.regs[VM_REG_A7] = SYS_TUI_TILE_BLIT;
@@ -529,7 +531,7 @@ static void test_tile_fill_then_blit(void) {
     g_cpu.regs[VM_REG_A1] = 2;
     g_cpu.regs[VM_REG_A2] = 5;
     vm_ecall_dispatch(g_sys.ecall_router, &g_cpu, &g_sys);
-    ASSERT_EQ_INT(0, (int32_t)g_cpu.regs[VM_REG_A0]);
+    HXREQUIRE_EQ_INT(0, (int32_t)g_cpu.regs[VM_REG_A0]);
 
     /* Present and verify the X's made it to the terminal. */
     invoke_syscall(SYS_TUI_PRESENT, 0, 0, 0);
@@ -538,15 +540,15 @@ static void test_tile_fill_then_blit(void) {
     size_t n = 0;
     char *out = cap_end(&cap, &n);
     /* We should see "XXX" in the output for at least one row. */
-    ASSERT(strstr(out, "XXX") != NULL);
+    HXREQUIRE(strstr(out, "XXX") != NULL);
     free(out);
     fixture_teardown();
 }
 
-static void test_tile_set_then_blit_with_transparency(void) {
-    ASSERT(fixture_init());
+HXTEST(tile_set_then_blit_with_transparency) {
+    HXREQUIRE(fixture_init());
     Capture cap;
-    ASSERT(cap_begin(&cap));
+    HXREQUIRE(cap_begin(&cap));
 
     invoke_syscall(SYS_TUI_INIT, 5, 10, 0);
 
@@ -564,7 +566,7 @@ static void test_tile_set_then_blit_with_transparency(void) {
 
     /* 2x2 tile, fill with 'F', then set (1,1) transparent. */
     int32_t h = invoke_syscall(SYS_TUI_TILE_CREATE, 2, 2, 0);
-    ASSERT(h > 0);
+    HXREQUIRE(h > 0);
 
     uint32_t ca = ((uint32_t)'F' << 8) | 0;
     g_cpu.regs[VM_REG_A7] = SYS_TUI_TILE_FILL;
@@ -590,34 +592,34 @@ static void test_tile_set_then_blit_with_transparency(void) {
     size_t n = 0;
     char *out = cap_end(&cap, &n);
     /* Both 'B' and 'F' should be in the output. */
-    ASSERT(strchr(out, 'B') != NULL);
-    ASSERT(strchr(out, 'F') != NULL);
+    HXREQUIRE(strchr(out, 'B') != NULL);
+    HXREQUIRE(strchr(out, 'F') != NULL);
     free(out);
     fixture_teardown();
 }
 
-static void test_tile_other_vm_handle_rejected(void) {
-    ASSERT(fixture_init());
+HXTEST(tile_other_vm_handle_rejected) {
+    HXREQUIRE(fixture_init());
 
     /* VM 0 owns the canvas and creates a tile. */
     g_cpu.vm_id = 0;
     invoke_syscall(SYS_TUI_INIT, 5, 10, 0);
     int32_t h = invoke_syscall(SYS_TUI_TILE_CREATE, 2, 2, 0);
-    ASSERT(h > 0);
+    HXREQUIRE(h > 0);
 
     /* Switch to VM 1 — that VM can't use VM 0's handle (it doesn't
      * even own the canvas; gets EBUSY first). */
     g_cpu.vm_id = 1;
     int32_t d = invoke_syscall(SYS_TUI_TILE_DIMS, h, 0, 0);
-    ASSERT_EQ_INT(-(int32_t)VM_EBUSY, d);
+    HXREQUIRE_EQ_INT(-(int32_t)VM_EBUSY, d);
 
     g_cpu.vm_id = 0;
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_tile_release_on_vm_unload(void) {
-    ASSERT(fixture_init());
+HXTEST(tile_release_on_vm_unload) {
+    HXREQUIRE(fixture_init());
 
     g_cpu.vm_id = 0;
     invoke_syscall(SYS_TUI_INIT, 5, 10, 0);
@@ -625,7 +627,7 @@ static void test_tile_release_on_vm_unload(void) {
     int32_t h1 = invoke_syscall(SYS_TUI_TILE_CREATE, 4, 4, 0);
     int32_t h2 = invoke_syscall(SYS_TUI_TILE_CREATE, 4, 4, 0);
     int32_t h3 = invoke_syscall(SYS_TUI_TILE_CREATE, 4, 4, 0);
-    ASSERT(h1 > 0 && h2 > 0 && h3 > 0);
+    HXREQUIRE(h1 > 0 && h2 > 0 && h3 > 0);
 
     /* Simulate VM 0 dying without proper cleanup. */
     vm_host_tui_release_for_vm(0);
@@ -634,51 +636,26 @@ static void test_tile_release_on_vm_unload(void) {
      * (slots reclaimed). */
     invoke_syscall(SYS_TUI_INIT, 5, 10, 0);
     int32_t h4 = invoke_syscall(SYS_TUI_TILE_CREATE, 4, 4, 0);
-    ASSERT(h4 > 0);
+    HXREQUIRE(h4 > 0);
     /* Stale handle should be rejected. */
     int32_t d = invoke_syscall(SYS_TUI_TILE_DIMS, h1, 0, 0);
-    ASSERT_EQ_INT(-(int32_t)VM_EBADF, d);
+    HXREQUIRE_EQ_INT(-(int32_t)VM_EBADF, d);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_tile_create_oversize_rejected(void) {
-    ASSERT(fixture_init());
+HXTEST(tile_create_oversize_rejected) {
+    HXREQUIRE(fixture_init());
     invoke_syscall(SYS_TUI_INIT, 10, 40, 0);
 
     /* Try to create a tile much larger than canvas → ENOMEM
      * (we cap at VM_TUI_MAX_ROWS/COLS). */
     int32_t h = invoke_syscall(SYS_TUI_TILE_CREATE, 999, 999, 0);
-    ASSERT_EQ_INT(-(int32_t)VM_ENOMEM, h);
+    HXREQUIRE_EQ_INT(-(int32_t)VM_ENOMEM, h);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
     fixture_teardown();
 }
 
-int main(void) {
-    TEST_SUITE("vm_host_tui");
-    RUN(test_init_shutdown);
-    RUN(test_init_busy_when_another_owns);
-    RUN(test_flush_draw_set_cell);
-    RUN(test_flush_draw_clear);
-    RUN(test_flush_draw_print);
-    RUN(test_flush_draw_rejects_bad_op);
-    RUN(test_flush_draw_rejects_oversize);
-    RUN(test_present_without_init_returns_ebusy);
-    RUN(test_release_for_vm);
-    RUN(test_poll_event_printable_ascii);
-    RUN(test_poll_event_enter);
-    RUN(test_poll_event_arrow_keys);
-    RUN(test_poll_event_sgr_mouse);
-    RUN(test_poll_event_sgr_mouse_bare_motion);
-    RUN(test_poll_event_function_keys);
-    RUN(test_tile_create_returns_handle);
-    RUN(test_tile_destroy_invalidates_handle);
-    RUN(test_tile_fill_then_blit);
-    RUN(test_tile_set_then_blit_with_transparency);
-    RUN(test_tile_other_vm_handle_rejected);
-    RUN(test_tile_release_on_vm_unload);
-    RUN(test_tile_create_oversize_rejected);
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

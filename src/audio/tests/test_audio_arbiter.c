@@ -13,18 +13,17 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "audio_arbiter"
+#include "hxtests.h"
 #include "audio/audio_arbiter.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, msg) do {                                   \
-    if (cond) { g_pass++; }                                     \
-    else { g_fail++; printf("  FAIL  %s  (%s:%d)\n",            \
-                            msg, __FILE__, __LINE__); }         \
-} while (0)
+/* CHECK(cond, why): a check that keeps going; why shows in its failure. */
+#define CHECK(cond, why) HXCHECK((cond) && (why))
 
 #define REGION_BYTES (64 * AUDIO_POOL_BLOCK_SIZE)
 
@@ -86,7 +85,7 @@ static AudioObjHandle obj(uint16_t vm) {
 }
 
 /* ---- basic play returns a voice + drives the sink ---- */
-static void test_play_returns_voice(void) {
+HXTEST(play_returns_voice) {
     setup(4);
     AudioObjHandle o = obj(1);
     AudioVoiceHandle v;
@@ -103,7 +102,7 @@ static void test_play_returns_voice(void) {
 }
 
 /* ---- fill all tracks then REJECT ---- */
-static void test_fcfs_reject_on_full(void) {
+HXTEST(fcfs_reject_on_full) {
     setup(4);
     AudioVoiceHandle v[4];
     for (int i = 0; i < 4; i++) {
@@ -123,7 +122,7 @@ static void test_fcfs_reject_on_full(void) {
 }
 
 /* ---- stop frees a track ---- */
-static void test_stop_frees_track(void) {
+HXTEST(stop_frees_track) {
     setup(4);
     AudioVoiceHandle v;
     audio_arbiter_play(&g_arb, obj(1), AUDIO_VOICE_SFX, &(AudioVoiceParams){0}, 1, &v);
@@ -139,7 +138,7 @@ static void test_stop_frees_track(void) {
 }
 
 /* ---- stale voice handle after track reuse ---- */
-static void test_stale_voice_handle(void) {
+HXTEST(stale_voice_handle) {
     setup(2);
     AudioVoiceHandle v1;
     audio_arbiter_play(&g_arb, obj(1), AUDIO_VOICE_SFX, &(AudioVoiceParams){0}, 1, &v1);
@@ -155,7 +154,7 @@ static void test_stale_voice_handle(void) {
 }
 
 /* ---- THE refcount integration: playing keeps the object alive ---- */
-static void test_playing_keeps_object_alive(void) {
+HXTEST(playing_keeps_object_alive) {
     setup(4);
     AudioObjHandle o = obj(1);
     CHECK(audio_pool_refcount(&g_pool, o) == 1, "object refcount 1 after alloc");
@@ -180,7 +179,7 @@ static void test_playing_keeps_object_alive(void) {
 }
 
 /* ---- multiple voices on the same object share via refcount ---- */
-static void test_multiple_voices_same_object(void) {
+HXTEST(multiple_voices_same_object) {
     setup(4);
     AudioObjHandle o = obj(1);
     AudioVoiceHandle a, b, c;
@@ -201,7 +200,7 @@ static void test_multiple_voices_same_object(void) {
 }
 
 /* ---- VM sweep stops that VM's voices ---- */
-static void test_vm_sweep(void) {
+HXTEST(vm_sweep) {
     setup(4);
     AudioObjHandle o1 = obj(1), o2 = obj(2);
     AudioVoiceHandle a, b, c;
@@ -221,7 +220,7 @@ static void test_vm_sweep(void) {
 }
 
 /* ---- sink declines start -> clean rollback ---- */
-static void test_sink_declines_rollback(void) {
+HXTEST(sink_declines_rollback) {
     setup(4);
     AudioObjHandle o = obj(1);
     CHECK(audio_pool_refcount(&g_pool, o) == 1, "refcount 1 before");
@@ -238,7 +237,7 @@ static void test_sink_declines_rollback(void) {
 }
 
 /* ---- bad object handle ---- */
-static void test_bad_object(void) {
+HXTEST(bad_object) {
     setup(4);
     AudioVoiceHandle v;
     AudioArbResult r = audio_arbiter_play(&g_arb, AUDIO_POOL_HANDLE_NONE,
@@ -250,7 +249,7 @@ static void test_bad_object(void) {
 }
 
 /* ---- reap frees finished one-shot SFX so triggers don't leak ---- */
-static void test_reap_frees_finished_sfx(void) {
+HXTEST(reap_frees_finished_sfx) {
     setup(4);
     AudioVoiceHandle v[4];
     for (int i = 0; i < 4; i++)
@@ -284,7 +283,7 @@ static void test_reap_frees_finished_sfx(void) {
 }
 
 /* ---- reap never touches looping music voices ---- */
-static void test_reap_skips_music(void) {
+HXTEST(reap_skips_music) {
     setup(4);
     AudioVoiceHandle vm, vs;
     audio_arbiter_play(&g_arb, obj(1), AUDIO_VOICE_MUSIC,
@@ -301,18 +300,5 @@ static void test_reap_skips_music(void) {
     teardown();
 }
 
-int main(void) {
-    test_play_returns_voice();
-    test_fcfs_reject_on_full();
-    test_reap_frees_finished_sfx();
-    test_reap_skips_music();
-    test_stop_frees_track();
-    test_stale_voice_handle();
-    test_playing_keeps_object_alive();
-    test_multiple_voices_same_object();
-    test_vm_sweep();
-    test_sink_declines_rollback();
-    test_bad_object();
-    printf("%d passed, %d failed\n", g_pass, g_fail);
-    return g_fail ? 1 : 0;
-}
+HXTESTS_MAIN()
+

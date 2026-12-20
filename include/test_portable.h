@@ -24,7 +24,7 @@
 #include <string.h>
 
 /* Temp directory from the environment, platform fallback otherwise.
- * The test harness (run_tests.sh) sets TMP/TMPDIR. */
+ * Set TMPDIR (or TEMP/TMP) to keep test files elsewhere. */
 static inline const char *tp_tmpdir(void) {
     const char *t = getenv("TMPDIR");
     if (!t || !*t) t = getenv("TEMP");

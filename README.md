@@ -1,203 +1,223 @@
 # Microgarbage OS
 ## Powered by AI slop and shamelessness
 
-Microgarbage OS is a multitasking operating system for
-microcontrollers. It brings enterprise- and desktop-class
-capabilities — loadable, sandboxed applications, a real read/write
-filesystem, an interactive shell, live multi-channel audio,
-inter-core services, and cooperative (optionally preemptive)
-scheduling — down to M0/M3/M4-class parts, with nothing
-architecture-specific baked into the core.
+[![test](https://github.com/MicrogarbageLabs/MicrogarbageOS/actions/workflows/test.yml/badge.svg)](https://github.com/MicrogarbageLabs/MicrogarbageOS/actions/workflows/test.yml)
+[![build](https://github.com/MicrogarbageLabs/MicrogarbageOS/actions/workflows/build.yml/badge.svg)](https://github.com/MicrogarbageLabs/MicrogarbageOS/actions/workflows/build.yml)
 
-Applications are **off-the-shelf RISC-V binaries**: ordinary
-RV32IMC ELFs built with a stock `riscv32-unknown-elf-gcc` (or clang)
-toolchain, loaded and sandboxed at runtime with no MMU required. The
-application ABI is fixed and every machine-dependent detail sits
-behind the OS's hardware-abstraction layer, so the same app binary
-runs on any board you've brought the HAL up on — bring the HAL, run
-the apps.
+Microgarbage OS is a small real-time operating system for
+microcontrollers. It brings desktop-class ideas — loadable, sandboxed
+applications, a read/write filesystem, an interactive shell, message
+passing between tasks, live multi-channel audio — down to M0/M3/M4-class
+parts with no MMU, and keeps everything machine-specific behind a thin
+hardware-abstraction layer.
 
-The same OS also ships as the runtime inside a **Super Nintendo
-coprocessor cartridge**. The cartridge's coprocessor is an **ARM**
-chip running the *exact same RV32IMC VM* as the mainstream
-microcontroller build — so the identical RISC-V application binaries
-run there unmodified; the CPU underneath is just another host the
-HAL is brought up on. In this deployment the OS drives the SNES
-PPU/APU across a cart-window DMA seam, letting a homebrew game
-offload the heavy lifting (3D, full-motion video, audio mixing) to a
-modern CPU while the 65816 stays the game logic.
+Applications are **off-the-shelf RISC-V binaries**: ordinary RV32IMC
+ELFs built with a stock `riscv32-unknown-elf-gcc` or clang, loaded and
+sandboxed at run time by the kernel's virtual machine. The application
+ABI is fixed, so the same app binary runs on every board the HAL has
+been brought up on, and on Linux and Windows, where the OS runs as an
+ordinary program for development.
 
 Public domain (CC0), no warranty — and CC0 all the way down: no
 third-party or vendored code anywhere, not even the filesystem
 (`trashfs` is a native public-domain implementation).
 
-Under the hood the OS is assembled from small, independent,
-caller-owns-the-memory C modules — data structures, fixed-point
-math, an audio engine, storage, allocators, and the RV32IMC virtual
-machine that runs the applications. They compose into the OS, but
-each also stands alone if you just want to lift one into another
-project. The rest of this README documents them.
+## The kernel
+
+- **Tasks are sandboxed apps.** Each application is an RV32IMC VM with
+  its own code, read-only data and private data regions, plus a shared
+  region the kernel manages. Up to 64 run at once. A bad pointer traps
+  in the app, not in the kernel, and unloading an app frees whatever it
+  still held.
+- **Two schedulers, one API.** The default is cooperative round-robin
+  with an adaptive quantum and critical sections that are paid back
+  later instead of starving others. Build with `GARBAGE_SCHED_MODE=1`
+  for the preemptive scheduler: a systick time-slices tasks, round-robin
+  or strict priority, and each app runs as a preemptible task. Apps
+  don't change between the two.
+- **Time.** A global tick, sleeping for N ticks or until a deadline,
+  and periodic tasks (`SYS_SET_RELOAD_PERIOD` and
+  `SYS_YIELD_UNTIL_RELOAD`) that wake on a fixed period and catch up
+  without drifting when they overrun.
+- **Message passing.** Every task has a bounded mailbox with a sender
+  whitelist (`SYS_SEND`, `SYS_RECV`, blocking or with a timeout). Kernel
+  services sit behind **service channels**: lock-free request/response
+  rings that work between threads or between cores, so a service can
+  live on the other core of a dual-core part.
+- **Memory.** No `malloc` required anywhere. The caller hands the
+  kernel its regions; a two-layer slab allocator and bump allocators
+  carve them up, and apps get `SYS_ALLOC` from the shared region.
+- **Files.** POSIX-shaped syscalls (`openat`, `read`, `write`, `lseek`,
+  `mkdirat`, `unlinkat`, `readdir`) with Linux's RISC-V numbers, so
+  newlib or picolibc wrappers work as-is. Mount points choose the
+  backend: a `trashfs` RAM disk (`/td0`) or a host directory (`/host`).
+- **Console.** Pluggable transports (stdio, a pty, TCP), one shell
+  session per transport, raw terminal input and a tile-based text UI
+  for full-screen apps.
+- **Audio.** A mixer, music player, sample pool and voice arbiter run
+  as a service behind a channel; apps load sounds, trigger effects and
+  stream music through syscalls.
+- **The HAL.** `include/vm/host_platform.h` is the whole platform seam:
+  a monotonic clock, sleep, and a stop request. `src/host/` has POSIX
+  and Win32 versions, and `platform_stub.c` is the template for a new
+  target. The preemptive scheduler's port contract (systick, context
+  switch, idle, critical sections) is in
+  [docs/scheduler-mcu-port.md](docs/scheduler-mcu-port.md).
+
+Syscalls come in two ranges: Linux-compatible numbers (`SYS_READ` = 63,
+`SYS_WRITE` = 64, `SYS_EXIT` = 93, ...) and the kernel's own from 1024
+(`SYS_YIELD`, `SYS_SEND`, `SYS_ALLOC`, fixed-point math, `memcpy`
+acceleration, audio, ...). The full table is
+[include/vm/vm_ecall.h](include/vm/vm_ecall.h).
+
+## Status
+
+| | |
+|---|---|
+| Linux, Windows | Run the OS as a program (the shell host). Every unit test passes on both. |
+| Microcontrollers | The kernel is portable C11 with no OS calls outside the HAL. The first board port (STM32H745) is in progress; the scheduler's hooks for it are specified, not yet wired. |
+
+## Quick start
+
+Download a package from
+[Releases](https://github.com/MicrogarbageLabs/MicrogarbageOS/releases):
+a numbered release, or `nightly`, built from the latest commit that
+passed the tests. Each holds the shell host, the shell itself
+(`shell.elf`), the kernel as a static library with its headers, and the
+docs.
+
+```sh
+tar xzf microgarbage-linux-x86_64.tar.gz
+cd microgarbage-linux-x86_64
+./host shell.elf          # Windows: host.exe shell.elf
+```
+
+`help` lists the shell's commands. The shell runs other apps from the
+filesystem; `vm.cfg.example` shows the host's settings (memory sizes,
+mounts, transports).
+
+## Building
+
+The OS builds with [hxide](https://github.com/MicrogarbageLabs/hxide),
+from `microgarbage.hxproj`, on Linux, for Linux and for Windows (with
+MinGW-w64). [hxci](https://github.com/MicrogarbageLabs/hxci) is a
+sibling checkout for the tests' `hxtests.h`:
+
+```sh
+ls ..                                 # MicrogarbageOS  hxci  (hxide)
+hxide build                           # the default target: linux, debug
+hxide build release --all-targets     # everything below, release
+hxide test --all-targets              # every suite; Windows ones under wine
+hxide dist                            # dist/packages/: the Linux and Windows packages
+```
+
+Or open the project in the hxide window and pick a target there.
+
+| Target | What it builds |
+|---|---|
+| `linux` | `libmicrogarbage.a` and most of the test programs |
+| `linux-presched` | the kernel with the preemptive scheduler, and its tests |
+| `linux-audio-small` | a tiny audio pool and arbiter, so their tests reach the limits |
+| `shell` | `host`, the OS as a Linux program (`host shell.elf`) |
+| `windows`, `windows-presched`, `windows-audio-small`, `shell-windows` | the same for Windows |
+
+Configs are `debug` (the default), `release` and `san` (address and
+undefined-behaviour sanitizers).
+
+The apps are RISC-V. `ci/build.sh guests` builds the shell and the
+examples' guests with clang and lld (no RISC-V gcc needed) into
+`examples/*/build/`; the examples' own `build.sh` scripts and
+`build-win.ps1` do the same with a RISC-V gcc and embed the shell in
+the host.
+
+`ci/build.sh` builds every target with plain compilers, following
+`microgarbage.hxproj`, for CI machines that don't have hxide:
+`ci/build.sh linux`, `ci/build.sh windows release`, `ci/build.sh dist`.
+
+## Tests
+
+There's a test program per file under `src/*/tests/`, written with
+hxci's `hxtests.h`: each test runs in its own process with a timeout,
+so a crash or a hang fails only that test.
+
+```sh
+hxide test -t linux                   # build and run one target's tests
+hxci run                              # run every Linux test program again, in parallel (hxci.toml)
+hxci run vm_sched/                    # one suite; or a test, or a pattern
+```
+
+hxci runs the test programs `hxide` (or `ci/build.sh`) built: the Linux
+ones by `hxci.toml`, the Windows ones on Windows by
+`hxci --config hxci-windows.toml run`. Tests that load app ELFs
+(`vm_real_elf`, `vm_host_stdio`) skip themselves until
+`ci/build.sh guests` has built them.
+
+## CI, releases and nightlies
+
+- **[test.yml](.github/workflows/test.yml)**, on every push and pull
+  request: builds the Linux test programs and the RISC-V guests, runs
+  them with hxci, cross-builds the Windows test programs, and runs
+  those with hxci on a Windows machine. JUnit files and hxci's run
+  folders are kept when something fails.
+- **[build.yml](.github/workflows/build.yml)**: a tag `v*` publishes a
+  release; every night at 06:00 UTC, if anything changed, the
+  `nightly` pre-release is replaced. Both run the tests first and
+  publish nothing unless they pass, then attach
+  `microgarbage-linux-x86_64.tar.gz` and
+  `microgarbage-windows-x86_64.zip`.
 
 ## Layout
 
 ```
-garbage/
-├── README.md
-├── modules.txt
-├── include/                    ← all public headers live here
-│   ├── test_runner.h
-│   ├── containers.h            ← aggregator (pulls in all containers)
-│   ├── math.h                  ← aggregator (pulls in all math)
-│   ├── audio.h                 ← aggregator (pulls in all audio)
-│   ├── storage.h               ← aggregator (pulls in all storage)
-│   ├── memory.h                ← aggregator (pulls in all memory)
-│   ├── containers/
-│   │   ├── containers_config.h ← default node-pool sizes (overridable)
-│   │   ├── hashtable.h         ← string-keyed, malloc, chained
-│   │   ├── avlhash.h           ← generic, node-pool, AVL buckets
-│   │   ├── avl_core.h          ← shared AVL/BST-over-pool engine (internal)
-│   │   ├── ring_buffer.h
-│   │   ├── fifo_queue.h
-│   │   ├── stack.h
-│   │   ├── slist.h             ← singly-linked list (lean, node pool)
-│   │   ├── dlist.h             ← doubly-linked list (node pool)
-│   │   └── tree.h              ← ordered tree, BST/AVL (node pool)
-│   ├── math/
-│   │   ├── fixed_point.h
-│   │   ├── fast_div.h
-│   │   └── bits.h              ← clz/ctz/popcount (HW insn or fallback)
-│   ├── audio/
-│   │   ├── audio_mixer.h
-│   │   ├── music_player.h
-│   │   ├── audio_pool.h          ← block pool for samples-at-rest
-│   │   ├── audio_pool_stream.h   ← pool → music_player stream adapter
-│   │   ├── audio_arbiter.h       ← track arbitration (FCFS / priority)
-│   │   ├── audio_service.h       ← mixer/pool/arbiter behind a channel
-│   │   ├── audio_fft.h           ← FFT band meter (fixed-point, no libm)
-│   │   └── audio_sink.h          ← output-backend seam + WAV parse
-│   ├── storage/
-│   │   ├── trashdrive.h          ← RAM-backed block device
-│   │   └── trashfs.h             ← native read/write RAM-disk filesystem
-│   ├── memory/
-│   │   ├── bump.h
-│   │   └── slab_stack.h
-│   └── vm/
-│       ├── vm_core.h
-│       ├── vm_ecall.h
-│       ├── vm_host_stdio.h
-│       ├── vm_host_fs.h        ← optional file syscalls (trashfs + host passthrough)
-│       ├── vm_host_audio.h     ← guest SYS_AUDIO_* → audio service
-│       ├── vm_loader.h
-│       ├── vm_mailbox.h
-│       ├── vm_sched.h
-│       ├── service_channel.h   ← SPSC request/response channel
-│       ├── channel_thread.h    ← desktop (pthread) channel transport
-│       └── vm_system.h
-│
-└── src/                        ← implementation + tests, mirrors include/
-    ├── containers/
-    │   ├── hashtable.c
-    │   ├── ring_buffer.c
-    │   ├── fifo_queue.c
-    │   ├── stack.c
-    │   └── tests/                ← unit-test suites (test_*.c)
-    ├── math/
-    │   ├── fixed_point.c
-    │   ├── fast_div.c
-    │   └── tests/                ← unit-test suites (test_*.c)
-    ├── audio/
-    │   ├── audio_mixer.c
-    │   ├── music_player.c
-    │   ├── audio_pool.c          ← refcounted block pool
-    │   ├── audio_pool_stream.c
-    │   ├── audio_arbiter.c
-    │   ├── audio_service.c       ← the service worker
-    │   ├── audio_fft.c           ← band meter
-    │   ├── audio_fft_kernel.c    ← fixed-point radix-2 FFT
-    │   ├── audio_wav_read.c      ← RIFF/WAVE parser
-    │   ├── audio_sink_wav.c      ← WAV-dump output backend
-    │   ├── audio_sink_waveout.c  ← live Win32 waveOut backend
-    │   └── tests/                ← unit-test suites (test_*.c)
-    ├── storage/
-    │   ├── trashdrive.c          ← RAM-backed block device
-    │   ├── trashfs.c             ← native RAM-disk filesystem
-    │   └── tests/                ← unit-test suites (test_*.c)
-    ├── memory/
-    │   ├── bump.c
-    │   ├── slab_stack.c
-    │   └── tests/                ← unit-test suites (test_*.c)
-    └── vm/                       ← RV32IMC interpreter + scheduler
-        ├── vm_core.c             ← dispatcher (the instruction loop)
-        ├── vm_loader.c           ← ELF32 loader
-        ├── vm_ecall.c            ← syscall router
-        ├── vm_ecall_handlers.c   ← built-in syscall handlers
-        ├── vm_mailbox.c          ← per-VM mailboxes
-        ├── vm_sched.c            ← cooperative scheduler
-        ├── vm_system.c           ← top-level composition
-        ├── vm_host_stdio.c       ← optional host stdin/stdout bridge
-        ├── vm_host_fs.c          ← optional host file syscalls (trashfs + passthrough)
-        ├── vm_host_audio.c       ← guest audio syscalls → service
-        ├── service_channel.c     ← SPSC request/response channel
-        ├── channel_thread.c      ← pthread channel transport (POSIX/Cygwin)
-        ├── channel_win32.c       ← Win32 channel transport (native Windows)
-        └── tests/                ← VM unit-test suites (test_vm_*.c)
+MicrogarbageOS/
+├── microgarbage.hxproj     ← hxide project: targets, configs, packages
+├── hxci.toml               ← hxci: the Linux test programs
+├── hxci-windows.toml       ← hxci: the Windows test programs
+├── ci/build.sh             ← the same builds without hxide, for CI
+├── include/                ← every public header
+│   ├── vm/                 ← the kernel: VM, loader, syscalls, scheduler, mailboxes, services
+│   ├── containers/ memory/ storage/ audio/ math/ util/ ik/
+│   └── containers.h math.h audio.h storage.h memory.h   ← aggregators
+├── src/
+│   ├── vm/                 ← the kernel, and the host bridges (stdio, fs, tui, audio)
+│   ├── host/               ← the HAL: POSIX, Win32, and the stub for new targets
+│   ├── containers/ memory/ storage/ audio/ math/ util/ ik/
+│   └── */tests/            ← the unit tests (hxci)
+├── examples/
+│   ├── 01_hello … 08_rtos_demo   ← embedding the kernel, step by step
+│   ├── 05_shell/           ← the shell host and the shell (the OS as a program)
+│   └── common/             ← the app SDK (vm_runtime, tui, audio, fs) and linker script
+└── docs/                   ← design notes: scheduler, IPC, transports, trashfs, audio
 ```
 
-A separate `examples/` directory contains runnable demos that
-embed the VM:
+## Writing apps
 
-```
-examples/
-├── README.md
-├── common/                       ← shared linker script + build helper
-│   ├── guest.ld
-│   └── vm_objs.sh
-├── 01_hello/                     ← minimal "print and exit" guest
-├── 02_counter/                   ← scheduling demo (SYS_YIELD)
-├── 03_mailbox/                   ← two guests talking via mailbox
-├── 04_keydump/                   ← raw-mode terminal input
-└── 05_shell/                     ← the interactive host (the main
-                                   ←  deliverable): a shell that spawns
-                                   ←  guest ELFs, with stdio, files,
-                                   ←  TUI, and live audio
-```
+An app is a freestanding RV32IMC C program linked with
+`examples/common/guest.ld`. `examples/common/guest/` is the SDK:
+`vm_runtime.h` (syscalls), `fs.h`, `tui.h`, `audio.h`, and a small libc
+(`stdio.h`, `stdlib.h`, `string.h`, `time.h`).
+`examples/common/guest_template/` is a starting point, and
+`examples/05_shell/host_files_src/` has a dozen small apps (snake, a
+music player, a file-system demo). Copy the result into the host's
+`host_files/` and run it from the shell.
 
-Design notes for the larger subsystems live under `docs/`:
-`audio-architecture.md` (the audio engine + inter-core channel),
-`intercore-channel.md` / `transports.md` (the channel + its
-transports), `trashfs-format.md` (the built-in filesystem on-disk
-format), and `execution-model.md` (the planned cooperative/preemptive
-RTOS configuration + tiered-memory design — a spec, not yet built).
+## Kernel building blocks
 
-All public headers live under `include/`. The category aggregators
-sit at `include/`'s top level for one-include access; per-module
-headers sit one directory deeper.
+The OS is assembled from small, independent, caller-owns-the-memory C
+modules: the VM and its services, data structures, fixed-point math,
+the audio engine, storage and allocators. Each also stands alone if you
+want to lift one into another project:
 
-## Usage
-
-1. Drop the `garbage/` directory somewhere in your source tree.
-2. Add `-Igarbage/include` to your compiler flags.
-3. Include what you need:
+1. Add `include/` to your include path.
+2. Include what you need, either an aggregator or one module:
 
 ```c
-#include "containers.h"   /* all data structures */
-#include "math.h"         /* fixed_point, fast_div */
-#include "audio.h"        /* audio_mixer, music_player */
+#include "containers.h"            /* all data structures */
+#include "containers/ring_buffer.h" /* or just one */
 ```
 
-You can also include individual modules:
-```c
-#include "containers/ring_buffer.h"
-```
-
-4. Add the `.c` files of the modules you use to your build. If
-   the linker complains about a missing symbol, add the .c file
-   the symbol lives in — that's a module you depend on transitively.
-
-### Dependency table
-
-If you'd rather check dependencies upfront than rely on linker
-errors:
+3. Build the `.c` files of the modules you use, and of what they
+   depend on:
 
 | Module        | Depends on (compile-time)            |
 |---------------|--------------------------------------|
@@ -240,101 +260,6 @@ errors:
 So for example, to use `music_player`, copy and build:
 `music_player.c`, `audio_mixer.c`, `ring_buffer.c`, and the
 corresponding headers in `include/`.
-
-## Building the host
-
-The shell host (`examples/05_shell`) is the main interactive
-deliverable. Its **target runtime is native Windows** — a
-self-contained `.exe` that uses the Win32 paths (WinSock2,
-`SetConsoleMode`) and does not depend on `cygwin1.dll`. Embedded
-toolchains (STM32CubeIDE, ST-LINK, vendor flashers) live on native
-Windows, so the dev host matches.
-
-The compiler decides the target, not the shell you launch from, so
-mingw-w64 always produces a native binary — even when invoked from
-a Cygwin prompt. Two equivalent entry points produce the same
-`build/host.exe`:
-
-```powershell
-# From PowerShell (or cmd):
-.\build-win.ps1                 # native host.exe + guest ELFs (release)
-.\build-win.ps1 -DebugBuild     # debuggable host (-Og -g3, symbols)
-.\build-win.ps1 -NoGuest        # host only
-.\build-win.ps1 -Clean
-```
-
-```sh
-# From a Cygwin or MSYS2 shell:
-./build-win.sh                  # native host.exe + guest ELFs (release)
-./build-win.sh --debug          # debuggable host (-Og -g3, symbols)
-./build-win.sh --no-guest       # host only
-./build-win.sh clean
-```
-
-### Build modes
-
-Both scripts build a **release** host by default and accept an explicit
-mode flag (`--release`/`--debug` for bash; `-Release`/`-DebugBuild` for
-PowerShell — named `-DebugBuild` because `-Debug` is a reserved
-PowerShell common parameter). Flags combine, e.g. `./build-win.sh
---debug --no-guest`.
-
-| Mode | Host flags | `host.exe` |
-| --- | --- | --- |
-| **release** *(default)* | `-Os -DNDEBUG -s` (stripped) | ~170 KB — the shippable distributable |
-| **debug** | `-Og -g3 -DDEBUG` (unstripped, asserts on) | ~12 MB — full DWARF for gdb |
-
-The spawnable guest ELFs follow the mode too (release: `-Os`, stripped;
-debug: `-Og -g`, unstripped). The shell baked into `host.exe` is always
-size-built. `RELEASE=0` in the bash environment flips the default to
-debug for back-compat; an explicit flag always wins.
-
-Both default to `x86_64-w64-mingw32-gcc` and link `-lws2_32`.
-Override the compilers with `-Cc`/`-GuestCc` (PowerShell) or
-`CC=`/`GUEST_CC=` (bash).
-
-The older per-example `build.sh` scripts use **Cygwin's own gcc**
-on purpose: that binary links `cygwin1.dll`, exercises the POSIX
-code paths, and is what the platform-neutral unit-test suites build
-against for fast local iteration. Use `build.sh` for tests;
-`build-win.*` for the shippable host.
-
-## Building the tests
-
-Tests live next to the code they cover, under `src/<module>/tests/`.
-Build and run them all from the `garbage/` directory:
-
-```sh
-./run_tests.sh            # build + run every suite
-./run_tests.sh audio      # only suites whose name matches "audio"
-CC=gcc ./run_tests.sh     # override the compiler (default: cc)
-```
-
-`run_tests.sh` is the single source of truth for each suite's link
-dependencies. It drops binaries + logs in `build/tests/` and exits
-non-zero if any suite fails.
-
-The canonical test compiler is Cygwin/POSIX `cc` (links `cygwin1.dll`,
-exercises the POSIX host paths), but every suite also builds with a
-native mingw-w64 `cc`: the runner detects the toolchain and adds the
-Windows-only shim sources (`vm_host_stdio_win32.c`, the waveOut
-backend), and a small `include/test_portable.h` shim papers over the
-temp-file / `fsync` / `pipe` / `mkdir` differences for the host-shim
-suites. The ELF-driven integration suites
-(`vm_real_elf`, `vm_host_stdio` — which load guest ELFs from
-`examples/*/build/`) skip themselves when their prerequisites are
-absent; build those examples first for full coverage.
-
-To build one suite by hand, copy its dependency line from
-`run_tests.sh`, e.g.:
-
-```sh
-cc -Wall -Wextra -Wpedantic -std=c11 -O2 -Iinclude \
-   -o build/tests/audio_mixer src/audio/tests/test_audio_mixer.c \
-   src/audio/audio_mixer.c src/containers/ring_buffer.c
-```
-
-## Modules
 
 ### containers
 
@@ -525,8 +450,8 @@ periodically calls `mixer_observe_sync` with the current pair of
 internal-frame and external-tick counters; the mixer applies a
 smoothed correction to per-channel playback rates. Under sync, all
 channels go through the resampling path so correction applies
-uniformly. Useful for tracking an external master clock (e.g.,
-SNES master) when the mixer's internal clock would otherwise drift
+uniformly. Useful for tracking an external master clock (a video
+clock, a network stream) when the mixer's internal clock would otherwise drift
 relative to it.
 
 API: `mixer_create`, `mixer_create_with_allocator`,
@@ -982,11 +907,13 @@ absolute.
 No external dependency: `vm_host_fs` links only `trashfs.c` (plus
 the host platform). The tests (`test_vm_host_fs.c`) drive the full
 syscall layer against a trashfs RAM disk.
-
 ## Roadmap
 
 These are planned but not yet built:
 
+- **the first board port** — the preemptive scheduler's systick,
+  context-switch and idle hooks wired up on a microcontroller
+  ([docs/scheduler-mcu-port.md](docs/scheduler-mcu-port.md))
 - **moving_avg** — EMA and windowed moving average filters
 - **matrix** — small fixed-size matrix operations (3x3, 4x4)
 - **linear_regression** — basic least-squares fit

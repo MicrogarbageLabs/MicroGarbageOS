@@ -20,6 +20,9 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "audio_service"
+#include "hxtests.h"
 #include "audio/audio_service.h"
 #include "vm/channel_thread.h"
 
@@ -29,12 +32,8 @@
 #include <stdatomic.h>
 #include <pthread.h>
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, msg) do {                                   \
-    if (cond) { g_pass++; }                                     \
-    else { g_fail++; printf("  FAIL  %s  (%s:%d)\n",            \
-                            msg, __FILE__, __LINE__); }         \
-} while (0)
+/* CHECK(cond, why): a check that keeps going; why shows in its failure. */
+#define CHECK(cond, why) HXCHECK((cond) && (why))
 
 #define SLOTS 16
 #define POOL_BYTES (256 * 1024)
@@ -80,7 +79,7 @@ static uint32_t put16(uint8_t *p, uint16_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>
  *  preserved, not downmixed). The desktop stdio/trashfs readers feed
  *  this exact path — only the reader differs.
  * ============================================================ */
-static void test_stream_wav(void) {
+HXTEST(stream_wav) {
     static uint8_t wav[64 * 1024];
     const uint32_t nf = 4000, rate = 44100; const int ch = 2;
     uint32_t data = nf * (uint32_t)ch * 2u, p = 0;
@@ -171,7 +170,7 @@ static void test_stream_wav(void) {
 /* ============================================================
  *  Part A — single-threaded, deterministic
  * ============================================================ */
-static void test_single_threaded(void) {
+HXTEST(single_threaded) {
     ChannelMsg rqs[SLOTS], rss[SLOTS];
     ChannelTransport tr; channel_thread_transport_make(&tr);
     ServiceChannel ch;
@@ -443,7 +442,7 @@ static bool call(uint16_t type, uint32_t a0, uint32_t a1, uint32_t a2,
     return channel_request_call(&gb_ch, &m, 1000, NULL, NULL) ? (*out = m, true) : false;
 }
 
-static void test_threaded(void) {
+HXTEST(threaded) {
     ChannelMsg rqs[SLOTS], rss[SLOTS];
     ChannelTransport tr; channel_thread_transport_make(&tr);
     service_channel_init(&gb_ch, rqs, rss, SLOTS, &tr);
@@ -460,7 +459,7 @@ static void test_threaded(void) {
     pthread_create(&th, NULL, provider, NULL);
 
     /* alloc -> trigger -> stop, all via real channel round-trips */
-    ChannelMsg r;
+    ChannelMsg r = {0};
     CHECK(call(REQ_AUDIO_POOL_ALLOC, 2000, 1, 0, 0, &r), "threaded alloc round-trip");
     CHECK(r.a3 == AUDIO_POOL_OK, "threaded alloc OK");
     AudioObjHandle obj = r.a4;
@@ -482,10 +481,5 @@ static void test_threaded(void) {
     free(region);
 }
 
-int main(void) {
-    test_single_threaded();
-    test_stream_wav();
-    test_threaded();
-    printf("%d passed, %d failed\n", g_pass, g_fail);
-    return g_fail ? 1 : 0;
-}
+HXTESTS_MAIN()
+

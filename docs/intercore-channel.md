@@ -4,7 +4,7 @@ A message protocol and transport abstraction for the VM (the
 "requester") to reach native co-processor services (the "provider").
 On the STM32H745 the requester is the **M7** (running the VM + game
 logic) and the provider is the **M4** (running audio, file access,
-bitmap→bitplane, FMV, USB-HS, PPU-interface tools). On the desktop
+graphics conversion and USB-HS). On the desktop
 host the requester is the **main thread** and the provider is a
 **worker thread** — same protocol, different transport.
 
@@ -116,7 +116,7 @@ Grouped by service. Each is a request; most have a matching response.
 
 **Media** (later — placeholders so the protocol reserves space):
   - `REQ_GFX_BITMAP_TO_BITPLANE` (src, dst, format)
-  - `REQ_FMV_*`, `REQ_PPU_*`, `REQ_USB_*`
+  - `REQ_USB_*`
 
 Opcodes are namespaced by high byte (0x01xx audio, 0x02xx file,
 0x03xx gfx, ...) so services can be added without renumbering.

@@ -95,7 +95,7 @@ struct AudioMixer {
     q15_t     sync_correction;       /* current smoothed correction, q15 (diag) */
     /* High-precision correction accumulator. The smoothing filter and the
      * per-channel step adjustment run on THIS, not the q15 sync_correction:
-     * a slow drift (e.g. FMV's ~0.16%) needs a target correction of only
+     * a slow drift (e.g. ~0.16%) needs a target correction of only
      * ~52 in q15 units, and `error * smoothing / Q15_ONE` rounds that to 0 —
      * the rate would never ramp in. Carrying SYNC_ACC_BITS extra fractional
      * bits lets the correction accumulate and apply in tiny increments.

@@ -15,6 +15,9 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "audio_fft"
+#include "hxtests.h"
 #include "audio/audio_fft.h"
 
 #include <stdio.h>
@@ -26,12 +29,8 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, msg) do {                                   \
-    if (cond) { g_pass++; }                                     \
-    else { g_fail++; printf("  FAIL  %s  (%s:%d)\n",            \
-                            msg, __FILE__, __LINE__); }         \
-} while (0)
+/* CHECK(cond, why): a check that keeps going; why shows in its failure. */
+#define CHECK(cond, why) HXCHECK((cond) && (why))
 
 #define SR 44100u
 
@@ -77,7 +76,7 @@ static void feed_tone(AudioFft *f, double freq, double amp) {
 }
 
 /* ---- disabled by default, zero cost ---- */
-static void test_disabled_by_default(void) {
+HXTEST(disabled_by_default) {
     AudioFft f; audio_fft_init(&f, SR);
     CHECK(!audio_fft_enabled(&f), "starts disabled");
     int16_t buf[AUDIO_FFT_SIZE * 2];
@@ -90,7 +89,7 @@ static void test_disabled_by_default(void) {
 }
 
 /* ---- band edges are sane (monotonic, cover the spectrum) ---- */
-static void test_band_edges(void) {
+HXTEST(band_edges) {
     AudioFft f; audio_fft_init(&f, SR);
     int ok = 1;
     for (uint32_t b = 0; b < AUDIO_FFT_BANDS; b++) {
@@ -103,7 +102,7 @@ static void test_band_edges(void) {
 }
 
 /* ---- a low tone peaks in a low band ---- */
-static void test_low_tone(void) {
+HXTEST(low_tone) {
     AudioFft f; audio_fft_init(&f, SR);
     audio_fft_set_enabled(&f, true);
     /* pick a frequency that lands a few bins up */
@@ -122,7 +121,7 @@ static void test_low_tone(void) {
 }
 
 /* ---- a high tone peaks in a high band ---- */
-static void test_high_tone(void) {
+HXTEST(high_tone) {
     AudioFft f; audio_fft_init(&f, SR);
     audio_fft_set_enabled(&f, true);
     /* near the top of the usable range */
@@ -139,7 +138,7 @@ static void test_high_tone(void) {
 }
 
 /* ---- silence -> all bands ~0 ---- */
-static void test_silence(void) {
+HXTEST(silence) {
     AudioFft f; audio_fft_init(&f, SR);
     audio_fft_set_enabled(&f, true);
     int16_t buf[AUDIO_FFT_SIZE * 2];
@@ -154,7 +153,7 @@ static void test_silence(void) {
 }
 
 /* ---- louder tone -> higher band level than quiet tone ---- */
-static void test_amplitude_tracks_level(void) {
+HXTEST(amplitude_tracks_level) {
     double f_mid = 20.0 * (double)SR / (double)AUDIO_FFT_SIZE;
 
     AudioFft fq; audio_fft_init(&fq, SR); audio_fft_set_enabled(&fq, true);
@@ -172,7 +171,7 @@ static void test_amplitude_tracks_level(void) {
 }
 
 /* ---- update only recomputes after a fresh window ---- */
-static void test_update_throttle(void) {
+HXTEST(update_throttle) {
     AudioFft f; audio_fft_init(&f, SR);
     audio_fft_set_enabled(&f, true);
     int16_t buf[AUDIO_FFT_SIZE * 2];
@@ -188,14 +187,5 @@ static void test_update_throttle(void) {
     CHECK(!audio_fft_update(&f), "no recompute with no new samples");
 }
 
-int main(void) {
-    test_disabled_by_default();
-    test_band_edges();
-    test_low_tone();
-    test_high_tone();
-    test_silence();
-    test_amplitude_tracks_level();
-    test_update_throttle();
-    printf("%d passed, %d failed\n", g_pass, g_fail);
-    return g_fail ? 1 : 0;
-}
+HXTESTS_MAIN()
+

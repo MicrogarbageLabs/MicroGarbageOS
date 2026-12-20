@@ -88,9 +88,11 @@ void *bump_alloc_aligned(BumpAllocator *b, size_t n, size_t alignment) {
     if (!b || !b->region || n == 0) return NULL;
     if (!is_power_of_two(alignment)) return NULL;
 
-    /* Round current offset up to alignment. */
-    size_t mask        = alignment - 1;
-    size_t aligned_off = (b->offset + mask) & ~mask;
+    /* Round the current ADDRESS up to alignment (not just the offset:
+     * the region itself needn't be aligned to what is asked for). */
+    size_t    mask        = alignment - 1;
+    uintptr_t base        = (uintptr_t)b->region;
+    size_t    aligned_off = (size_t)(((base + b->offset + mask) & ~(uintptr_t)mask) - base);
 
     /* Check for overflow (aligned_off wrapped) or out-of-space. */
     if (aligned_off < b->offset) return NULL;        /* overflow */

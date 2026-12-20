@@ -12,18 +12,17 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "audio_pool"
+#include "hxtests.h"
 #include "audio/audio_pool.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, msg) do {                                   \
-    if (cond) { g_pass++; }                                     \
-    else { g_fail++; printf("  FAIL  %s  (%s:%d)\n",            \
-                            msg, __FILE__, __LINE__); }         \
-} while (0)
+/* CHECK(cond, why): a check that keeps going; why shows in its failure. */
+#define CHECK(cond, why) HXCHECK((cond) && (why))
 
 /* The tests assume a 64-byte block and a modest region. */
 #define REGION_BLOCKS  16
@@ -224,22 +223,14 @@ static void test_vm_sweep(void) {
     CHECK(audio_pool_free_blocks(&g_pool) == REGION_BLOCKS, "all reclaimed after both VMs gone");
 }
 
-int main(void) {
-    struct { const char *name; void (*fn)(void); } tests[] = {
-        { "geometry",            test_geometry },
-        { "alloc_single_block",  test_alloc_single_block },
-        { "multiblock_roundtrip",test_multiblock_roundtrip },
-        { "refcount_sharing",    test_refcount_sharing },
-        { "stale_handle",        test_stale_handle },
-        { "block_exhaustion",    test_block_exhaustion },
-        { "object_table_full",   test_object_table_full },
-        { "vm_sweep",            test_vm_sweep },
-    };
-    for (size_t i = 0; i < sizeof(tests)/sizeof(tests[0]); i++) {
-        setup();
-        tests[i].fn();
-        teardown();
-    }
-    printf("%d passed, %d failed\n", g_pass, g_fail);
-    return g_fail ? 1 : 0;
-}
+/* Each test runs between setup() and teardown(). */
+HXTEST(geometry) { setup(); test_geometry(); teardown(); }
+HXTEST(alloc_single_block) { setup(); test_alloc_single_block(); teardown(); }
+HXTEST(multiblock_roundtrip) { setup(); test_multiblock_roundtrip(); teardown(); }
+HXTEST(refcount_sharing) { setup(); test_refcount_sharing(); teardown(); }
+HXTEST(stale_handle) { setup(); test_stale_handle(); teardown(); }
+HXTEST(block_exhaustion) { setup(); test_block_exhaustion(); teardown(); }
+HXTEST(object_table_full) { setup(); test_object_table_full(); teardown(); }
+HXTEST(vm_sweep) { setup(); test_vm_sweep(); teardown(); }
+
+HXTESTS_MAIN()

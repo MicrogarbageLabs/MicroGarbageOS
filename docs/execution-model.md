@@ -68,7 +68,7 @@ specialist add-on.
 
 On a micro the unused config's code and RAM are **stripped**, not merely
 disabled — a cooperative-only build carries no systick/preemption code,
-and a hard-real-time hot-path core (e.g. an M7 emulating a cartridge bus)
+and a hard-real-time hot-path core (e.g. an M7 servicing a timing-critical bus)
 includes only what it needs.
 
 ```c
@@ -132,20 +132,20 @@ backend seam means the VM never calls a platform thread API directly.
 A **native service** is *not* a task. It is a clock/event-driven entity
 that runs **outside** the task scheduler, coupled to the VM world only
 through a **channel** (the existing SPSC `ServiceChannel`). Audio is the
-first and currently only member. Graphics and a SNES PPU emulator are
-anticipated future peers; this document fixes the *shape* so they slot
+first and currently only member. Graphics (a display controller) is an
+anticipated future peer; this document fixes the *shape* so they slot
 in as peers, but **no code exists for them**.
 
 Two properties classify a service:
 
 - **clock / wake source** — what paces it. Audio: the output device's
   buffer-drain (DMA-complete on the micro, waveOut buffer-free on
-  Windows — the device *is* the DMA engine there). A future PPU:
+  Windows — the device *is* the DMA engine there). A future display:
   vblank / vsync.
 - **pacer vs sink** —
   - a **sink** consumes VM output (audio mostly: the VM pushes audio
     commands; the service mixes and drives the device);
-  - a **pacer** drives the VM's cadence (a PPU: vblank pokes the VM
+  - a **pacer** drives the VM's cadence (a display: vblank pokes the VM
     "prepare the next frame", the VM produces state, hands it over the
     channel; the service enforces the per-frame DMA budget on consume).
   A service may be both. The channel is already request/response
@@ -413,8 +413,8 @@ single-threaded / ISR / RTOS modes — that is precisely the
 critical-section seam the scheduler needs (§4.5).
 
 **Two intents, one source.** This memory model (like the execution model)
-serves both deployment intents from the same source via `config.h`: the
-SNES cartridge build (two-core, hot-path M7, the bulk PSRAM tier) and the
+serves both deployment intents from the same source via `config.h`: a
+two-core board build (hot-path M7, the bulk PSRAM tier) and the
 commercial secure/optimized micro builds (which may have only fast SRAM,
 or a different bulk tier, or none). The tiering and sizing below are all
 config choices, not forks.
@@ -578,7 +578,7 @@ coalesce, or block**. Bin selection is `clz`-based size arithmetic (one
 cycle), touching no shared state, so it needs no lock at all — only the
 push/pop is bracketed. The worst-case interrupt latency introduced is
 therefore those few instructions, far below any deadline that matters
-(audio DMA, the SNES bus). This bounded-O(1) property is also what makes
+(audio DMA, a timing-critical bus). This bounded-O(1) property is also what makes
 the broader "all allocation goes through the slab on preemptible paths"
 invariant (§2.3.2) *safe*: a variable-time allocator could not be
 interrupt-disabled safely. For the safety case the claim is concrete and
@@ -695,7 +695,7 @@ native-task proof.
 
 - **Task** (VM or native): under the scheduler, time-sliced/preempted by
   the systick. In the preemptible set.
-- **Service** (audio; future graphics/PPU): *outside* the scheduler,
+- **Service** (audio; future graphics): *outside* the scheduler,
   paced by a device/event clock, **never** in the preemptible set —
   structural, not priority-based. The systick has no knowledge of it.
   (Whether audio is modeled as an outside-the-scheduler service or as a

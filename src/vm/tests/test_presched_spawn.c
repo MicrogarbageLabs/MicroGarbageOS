@@ -17,6 +17,9 @@
  * Public domain (CC0). No warranty.
  */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "presched_spawn"
+#include "hxtests.h"
 #include "vm/presched.h"
 #include <stdio.h>
 #include <stdatomic.h>
@@ -53,9 +56,9 @@ static void parent_body(void *arg) {
         atomic_store(&g_parent_saw_child, 1);
 }
 
-int main(void) {
+HXTEST(dynamic_spawn) {
     g_s = presched_create(1000);
-    if (!g_s) { printf("create failed\n"); return 1; }
+    HXREQUIRE(g_s != NULL);
     presched_add_task(g_s, parent_body, NULL);   /* one task to start */
     presched_run(g_s);                            /* parent spawns the child */
 
@@ -63,10 +66,11 @@ int main(void) {
     int child_ran  = atomic_load(&g_child_ran);
     int parent_saw = atomic_load(&g_parent_saw_child);
     int ok = (spawn_id >= 0) && child_ran && parent_saw;
-    printf("dynamic-spawn: spawn_id=%d child_ran=%d parent_resumed=%d switches=%llu -> %s\n",
-           spawn_id, child_ran, parent_saw,
-           (unsigned long long)presched_switches(g_s),
-           ok ? "WORKS" : "FAILED");
+    hxtests_note("spawn_id=%d child_ran=%d parent_resumed=%d switches=%llu",
+                 spawn_id, child_ran, parent_saw,
+                 (unsigned long long)presched_switches(g_s));
     presched_destroy(g_s);
-    return ok ? 0 : 1;
+    HXCHECK(ok);
 }
+
+HXTESTS_MAIN()

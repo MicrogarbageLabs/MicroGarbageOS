@@ -15,12 +15,10 @@
  * preprocessor finds THIS file when code does `#include <math.h>` (gcc
  * searches user paths for <>-includes too), so the system header would
  * otherwise be shadowed. #include_next is gcc-specific but the project
- * is mingw/gcc only. */
+ * is gcc/clang only. */
 #if defined(__GNUC__)
-#  pragma GCC diagnostic push
-#  pragma GCC diagnostic ignored "-Wpedantic"
+#  pragma GCC system_header   /* quiets -Wpedantic about #include_next */
 #  include_next <math.h>
-#  pragma GCC diagnostic pop
 #endif
 
 #include "math/fixed_point.h"

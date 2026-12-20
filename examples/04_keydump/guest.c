@@ -72,7 +72,7 @@ static unsigned format_hex_byte(unsigned char b, char *out) {
 }
 
 void _start(void) {
-    const char banner[] = "keydump: press 'q' to quit\r\n";
+    static const char banner[] = "keydump: press 'q' to quit\r\n";
     sys_write(1, banner, sizeof(banner) - 1);
 
     char inbuf[32];
@@ -83,7 +83,7 @@ void _start(void) {
 
         if (r < 0) {
             /* -EIO: stdin closed. Exit cleanly. */
-            const char msg[] = "\r\nkeydump: stdin closed\r\n";
+            static const char msg[] = "\r\nkeydump: stdin closed\r\n";
             sys_write(1, msg, sizeof(msg) - 1);
             sys_exit(0);
         }
@@ -109,7 +109,7 @@ void _start(void) {
         sys_write(1, outbuf, out_len);
 
         if (quit) {
-            const char msg[] = "\r\nkeydump: 'q' pressed, exiting\r\n";
+            static const char msg[] = "\r\nkeydump: 'q' pressed, exiting\r\n";
             sys_write(1, msg, sizeof(msg) - 1);
             sys_exit(0);
         }

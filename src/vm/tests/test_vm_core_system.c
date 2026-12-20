@@ -6,7 +6,9 @@
  *   CSRRWI, CSRRSI, CSRRCI (immediate-source variants)
  * Public domain (CC0). No warranty. */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "vm_core_system"
+#include "hxtests.h"
 #include "vm/vm_core.h"
 
 #include <stdint.h>
@@ -73,23 +75,23 @@ static int run_one(SysFixture *f) {
  *  FENCE / FENCE.I
  * ============================================================ */
 
-static void test_fence_is_nop(void) {
+HXTEST(fence_is_nop) {
     SysFixture f;
     fixture_init(&f);
     plant(&f, enc_fence());
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(4, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(4, (int)f.cpu.pc);
 }
 
-static void test_fence_i_is_nop(void) {
+HXTEST(fence_i_is_nop) {
     SysFixture f;
     fixture_init(&f);
     plant(&f, enc_fence_i());
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(4, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(4, (int)f.cpu.pc);
 }
 
-static void test_fence_invalid_funct3_traps(void) {
+HXTEST(fence_invalid_funct3_traps) {
     SysFixture f;
     fixture_init(&f);
     /* funct3 = 2 is not a valid FENCE variant */
@@ -97,26 +99,26 @@ static void test_fence_invalid_funct3_traps(void) {
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 1, &used);
-    ASSERT_EQ_INT(VM_STEP_TRAPPED, r);
-    ASSERT_EQ_INT(TRAP_ILLEGAL_INSTR, f.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, r);
+    HXREQUIRE_EQ_INT(TRAP_ILLEGAL_INSTR, f.cpu.trap_cause);
 }
 
 /* ============================================================
  *  ECALL
  * ============================================================ */
 
-static void test_ecall_returns_step_ecall(void) {
+HXTEST(ecall_returns_step_ecall) {
     SysFixture f;
     fixture_init(&f);
     plant(&f, enc_ecall());
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 5, &used);
-    ASSERT_EQ_INT(VM_STEP_ECALL, r);
-    ASSERT_EQ_INT(TRAP_ECALL, f.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_ECALL, r);
+    HXREQUIRE_EQ_INT(TRAP_ECALL, f.cpu.trap_cause);
 }
 
-static void test_ecall_advances_pc(void) {
+HXTEST(ecall_advances_pc) {
     /* Per the header contract, ecall returns with PC already
      * advanced past the ecall instruction. */
     SysFixture f;
@@ -124,22 +126,22 @@ static void test_ecall_advances_pc(void) {
     plant(&f, enc_ecall());
 
     vm_step(&f.cpu, 5, NULL);
-    ASSERT_EQ_INT(4, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(4, (int)f.cpu.pc);
     /* trap_pc points at the ecall itself for diagnostics. */
-    ASSERT_EQ_INT(0, (int)f.cpu.trap_pc);
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.trap_pc);
 }
 
-static void test_ecall_bumps_ecall_count_not_trap_count(void) {
+HXTEST(ecall_bumps_ecall_count_not_trap_count) {
     SysFixture f;
     fixture_init(&f);
     plant(&f, enc_ecall());
 
     vm_step(&f.cpu, 5, NULL);
-    ASSERT_EQ_INT(1, (int)f.cpu.ecall_count);
-    ASSERT_EQ_INT(0, (int)f.cpu.trap_count);
+    HXREQUIRE_EQ_INT(1, (int)f.cpu.ecall_count);
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.trap_count);
 }
 
-static void test_ecall_does_not_retire_instruction(void) {
+HXTEST(ecall_does_not_retire_instruction) {
     /* The ecall didn't successfully complete (it exited the
      * dispatch loop with a trap), so it shouldn't be counted as
      * a retired instruction. */
@@ -148,10 +150,10 @@ static void test_ecall_does_not_retire_instruction(void) {
     plant(&f, enc_ecall());
 
     vm_step(&f.cpu, 5, NULL);
-    ASSERT_EQ_INT(0, (int)f.cpu.instructions_retired);
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.instructions_retired);
 }
 
-static void test_ecall_resumable(void) {
+HXTEST(ecall_resumable) {
     /* After an ecall, the scheduler (or test) can call vm_step
      * again and execution resumes at the instruction after the
      * ecall (PC was already advanced). */
@@ -163,33 +165,33 @@ static void test_ecall_resumable(void) {
 
     /* First call: hit ecall */
     vm_step(&f.cpu, 5, NULL);
-    ASSERT_EQ_INT(4, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(4, (int)f.cpu.pc);
 
     /* Resume: should run the ADDI */
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 5, &used);
     /* No more instructions plantd at PC=8, will trap */
-    ASSERT_EQ_INT(VM_STEP_TRAPPED, r);
-    ASSERT_EQ_INT(42, (int)f.cpu.regs[1]);
-    ASSERT_EQ_INT(1, (int)used);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, r);
+    HXREQUIRE_EQ_INT(42, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(1, (int)used);
 }
 
 /* ============================================================
  *  EBREAK
  * ============================================================ */
 
-static void test_ebreak_returns_trapped(void) {
+HXTEST(ebreak_returns_trapped) {
     SysFixture f;
     fixture_init(&f);
     plant(&f, enc_ebreak());
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 5, &used);
-    ASSERT_EQ_INT(VM_STEP_TRAPPED, r);
-    ASSERT_EQ_INT(TRAP_BREAKPOINT, f.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, r);
+    HXREQUIRE_EQ_INT(TRAP_BREAKPOINT, f.cpu.trap_cause);
 }
 
-static void test_ebreak_does_not_advance_pc(void) {
+HXTEST(ebreak_does_not_advance_pc) {
     /* The debugger needs PC pointing at the ebreak so it can
      * replace the instruction and re-execute. */
     SysFixture f;
@@ -198,25 +200,25 @@ static void test_ebreak_does_not_advance_pc(void) {
     f.cpu.pc = 8;
 
     vm_step(&f.cpu, 5, NULL);
-    ASSERT_EQ_INT(8, (int)f.cpu.pc);
-    ASSERT_EQ_INT(8, (int)f.cpu.trap_pc);
+    HXREQUIRE_EQ_INT(8, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(8, (int)f.cpu.trap_pc);
 }
 
-static void test_ebreak_bumps_trap_count(void) {
+HXTEST(ebreak_bumps_trap_count) {
     SysFixture f;
     fixture_init(&f);
     plant(&f, enc_ebreak());
 
     vm_step(&f.cpu, 5, NULL);
-    ASSERT_EQ_INT(1, (int)f.cpu.trap_count);
-    ASSERT_EQ_INT(0, (int)f.cpu.ecall_count);
+    HXREQUIRE_EQ_INT(1, (int)f.cpu.trap_count);
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.ecall_count);
 }
 
 /* ============================================================
  *  CSR reads
  * ============================================================ */
 
-static void test_csrrs_reads_mhartid(void) {
+HXTEST(csrrs_reads_mhartid) {
     /* mhartid = vm_id = 7 (set by fixture). Use CSRRS rd, csr, x0
      * which is the canonical "read CSR" idiom. */
     SysFixture f;
@@ -224,29 +226,29 @@ static void test_csrrs_reads_mhartid(void) {
     /* csrrs x1, mhartid (0xF14), x0 — funct3=0x2 */
     plant(&f, enc_csr(0xF14, 0, 0x2, 1));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(7, (int)f.cpu.regs[1]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(7, (int)f.cpu.regs[1]);
 }
 
-static void test_csrrs_reads_cycle_zero_initially(void) {
+HXTEST(csrrs_reads_cycle_zero_initially) {
     SysFixture f;
     fixture_init(&f);
     /* csrrs x1, cycle (0xC00), x0 — read cycle (instructions retired) */
     plant(&f, enc_csr(0xC00, 0, 0x2, 1));
 
-    ASSERT(run_one(&f));
+    HXREQUIRE(run_one(&f));
     /* This is the first retired instruction. The CSR is read
      * BEFORE the retirement counter ticks (see csr_read in
      * vm_core.c — it reads instructions_retired, which is bumped
      * by step_once only after execute_one returns true).
      *
      * So the value read here should be 0. */
-    ASSERT_EQ_INT(0, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.regs[1]);
     /* After this instruction retires, the counter is 1. */
-    ASSERT_EQ_INT(1, (int)f.cpu.instructions_retired);
+    HXREQUIRE_EQ_INT(1, (int)f.cpu.instructions_retired);
 }
 
-static void test_csrrs_reads_cycle_after_several_insns(void) {
+HXTEST(csrrs_reads_cycle_after_several_insns) {
     SysFixture f;
     fixture_init(&f);
     /* 3 NOPs, then csrrs x1, cycle, x0 */
@@ -258,28 +260,28 @@ static void test_csrrs_reads_cycle_after_several_insns(void) {
     vm_step(&f.cpu, 4, NULL);
     /* After 3 retired NOPs, the cycle CSR reads 3 (the fourth
      * instruction's read happens before its own retirement). */
-    ASSERT_EQ_INT(3, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(3, (int)f.cpu.regs[1]);
 }
 
-static void test_csrrs_reads_cycleh(void) {
+HXTEST(csrrs_reads_cycleh) {
     /* Force a high-half value */
     SysFixture f;
     fixture_init(&f);
     f.cpu.instructions_retired = (uint64_t)0x12345678u << 32 | 0xABCDEF00u;
     plant(&f, enc_csr(0xC80, 0, 0x2, 1));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0x12345678, (int)f.cpu.regs[1]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0x12345678, (int)f.cpu.regs[1]);
 }
 
-static void test_csrrs_unknown_csr_returns_zero(void) {
+HXTEST(csrrs_unknown_csr_returns_zero) {
     SysFixture f;
     fixture_init(&f);
     /* Unknown CSR address 0x000 */
     plant(&f, enc_csr(0x000, 0, 0x2, 1));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0, (int)f.cpu.regs[1]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.regs[1]);
 }
 
 /* ============================================================
@@ -287,7 +289,7 @@ static void test_csrrs_unknown_csr_returns_zero(void) {
  *  side is observable
  * ============================================================ */
 
-static void test_csrrw_reads_old_value(void) {
+HXTEST(csrrw_reads_old_value) {
     /* CSRRW returns the OLD csr value in rd and replaces csr with rs1.
      * In our shim the replace is a no-op, but the read side works. */
     SysFixture f;
@@ -296,26 +298,26 @@ static void test_csrrw_reads_old_value(void) {
     /* csrrw x1, mhartid (=7), x2 */
     plant(&f, enc_csr(0xF14, 2, 0x1, 1));
 
-    ASSERT(run_one(&f));
+    HXREQUIRE(run_one(&f));
     /* rd gets the OLD csr value */
-    ASSERT_EQ_INT(7, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(7, (int)f.cpu.regs[1]);
     /* CSR write was ignored; reading mhartid again still returns 7 */
     /* (We can't easily verify a second read in this single-instruction
      * test, but the shim's contract is that writes are no-ops.) */
 }
 
-static void test_csrrwi_uses_immediate(void) {
+HXTEST(csrrwi_uses_immediate) {
     SysFixture f;
     fixture_init(&f);
     /* csrrwi x1, mhartid, 0x15 — funct3=0x5, rs1 field IS the immediate */
     plant(&f, enc_csr(0xF14, 0x15, 0x5, 1));
 
-    ASSERT(run_one(&f));
+    HXREQUIRE(run_one(&f));
     /* Reads old CSR value (mhartid = 7) */
-    ASSERT_EQ_INT(7, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(7, (int)f.cpu.regs[1]);
 }
 
-static void test_csrrs_zero_source_does_not_write(void) {
+HXTEST(csrrs_zero_source_does_not_write) {
     /* CSRRS with rs1=x0 is the canonical "read-only access".
      * Our csr_write is a no-op anyway, but the logic shouldn't
      * even invoke it. We can't directly observe this, but we
@@ -324,25 +326,25 @@ static void test_csrrs_zero_source_does_not_write(void) {
     fixture_init(&f);
     plant(&f, enc_csr(0xC00, 0, 0x2, 1));   /* csrrs x1, cycle, x0 */
 
-    ASSERT(run_one(&f));
+    HXREQUIRE(run_one(&f));
     /* Sanity check: read returned a value, PC advanced */
-    ASSERT_EQ_INT(0, (int)f.cpu.regs[1]);
-    ASSERT_EQ_INT(4, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(4, (int)f.cpu.pc);
 }
 
-static void test_csrrc_basic(void) {
+HXTEST(csrrc_basic) {
     /* CSRRC: rd = csr; csr &= ~rs1. */
     SysFixture f;
     fixture_init(&f);
     f.cpu.regs[2] = 0xFFFFFFFFu;
     plant(&f, enc_csr(0xF14, 2, 0x3, 1));   /* csrrc x1, mhartid, x2 */
 
-    ASSERT(run_one(&f));
+    HXREQUIRE(run_one(&f));
     /* Old value */
-    ASSERT_EQ_INT(7, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(7, (int)f.cpu.regs[1]);
 }
 
-static void test_csr_invalid_funct3_traps(void) {
+HXTEST(csr_invalid_funct3_traps) {
     /* funct3 = 0x4 is unassigned in SYSTEM. */
     SysFixture f;
     fixture_init(&f);
@@ -350,26 +352,26 @@ static void test_csr_invalid_funct3_traps(void) {
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 1, &used);
-    ASSERT_EQ_INT(VM_STEP_TRAPPED, r);
-    ASSERT_EQ_INT(TRAP_ILLEGAL_INSTR, f.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, r);
+    HXREQUIRE_EQ_INT(TRAP_ILLEGAL_INSTR, f.cpu.trap_cause);
 }
 
-static void test_csr_write_to_x0_squashed(void) {
+HXTEST(csr_write_to_x0_squashed) {
     /* The dispatcher already squashes writes to x0, but let's
      * verify CSR reads composed with rd=x0 don't leave garbage. */
     SysFixture f;
     fixture_init(&f);
     plant(&f, enc_csr(0xF14, 0, 0x2, 0));   /* csrrs x0, mhartid, x0 */
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0, (int)f.cpu.regs[0]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.regs[0]);
 }
 
 /* ============================================================
  *  Sequencing
  * ============================================================ */
 
-static void test_ecall_in_middle_of_quantum(void) {
+HXTEST(ecall_in_middle_of_quantum) {
     /* A few ALU instructions then an ECALL. The dispatcher should
      * report VM_STEP_ECALL with used = count up to the ecall. */
     SysFixture f;
@@ -380,57 +382,18 @@ static void test_ecall_in_middle_of_quantum(void) {
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 10, &used);
-    ASSERT_EQ_INT(VM_STEP_ECALL, r);
+    HXREQUIRE_EQ_INT(VM_STEP_ECALL, r);
     /* Two ADDIs retired, then ECALL exited. The ECALL itself
      * doesn't count as retired. */
-    ASSERT_EQ_INT(2, (int)used);
-    ASSERT_EQ_INT(1, (int)f.cpu.regs[1]);
-    ASSERT_EQ_INT(2, (int)f.cpu.regs[2]);
+    HXREQUIRE_EQ_INT(2, (int)used);
+    HXREQUIRE_EQ_INT(1, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(2, (int)f.cpu.regs[2]);
     /* PC advanced past the ecall */
-    ASSERT_EQ_INT(12, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(12, (int)f.cpu.pc);
 }
 
 /* ============================================================
  *  Test runner
  * ============================================================ */
 
-int main(void) {
-    TEST_SUITE("vm_core_system");
-
-    /* FENCE */
-    RUN(test_fence_is_nop);
-    RUN(test_fence_i_is_nop);
-    RUN(test_fence_invalid_funct3_traps);
-
-    /* ECALL */
-    RUN(test_ecall_returns_step_ecall);
-    RUN(test_ecall_advances_pc);
-    RUN(test_ecall_bumps_ecall_count_not_trap_count);
-    RUN(test_ecall_does_not_retire_instruction);
-    RUN(test_ecall_resumable);
-
-    /* EBREAK */
-    RUN(test_ebreak_returns_trapped);
-    RUN(test_ebreak_does_not_advance_pc);
-    RUN(test_ebreak_bumps_trap_count);
-
-    /* CSR reads */
-    RUN(test_csrrs_reads_mhartid);
-    RUN(test_csrrs_reads_cycle_zero_initially);
-    RUN(test_csrrs_reads_cycle_after_several_insns);
-    RUN(test_csrrs_reads_cycleh);
-    RUN(test_csrrs_unknown_csr_returns_zero);
-
-    /* CSR writes / immediates / variants */
-    RUN(test_csrrw_reads_old_value);
-    RUN(test_csrrwi_uses_immediate);
-    RUN(test_csrrs_zero_source_does_not_write);
-    RUN(test_csrrc_basic);
-    RUN(test_csr_invalid_funct3_traps);
-    RUN(test_csr_write_to_x0_squashed);
-
-    /* Combined */
-    RUN(test_ecall_in_middle_of_quantum);
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

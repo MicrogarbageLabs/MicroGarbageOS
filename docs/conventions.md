@@ -4,7 +4,7 @@ How code in this repo is shaped. Short and practical, matching
 [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 These are extracted from files the existing codebase already does
-well — `include/vm/vm_ecall.h`, `src/mgapi/cart_volume.c`,
+well — `include/vm/vm_ecall.h`, `src/storage/trashfs.c`,
 `include/audio/audio_mixer.h`, `src/containers/dlist.c`. If you're
 unsure how to lay something out, those four are the reference shape.
 
@@ -15,7 +15,7 @@ Don't pick by default; pick by what's actually true about the
 function. Four shapes are legitimate, each for a specific situation:
 
 - **`int 0/-errno`** — when the function has **≥2 callable failure
-  modes the caller wants to distinguish**. `mgapi_audio_init` can
+  modes the caller wants to distinguish**. A subsystem's `_init` can
   fail `-EINVAL` (bad arg), `-ENOMEM` (alloc), `-EALREADY` (already
   up); the caller acts differently on each. Use the negative
   Linux errno set (`-EINVAL`, `-ENOMEM`, `-EALREADY`, `-EIO`,
@@ -42,7 +42,7 @@ function. Four shapes are legitimate, each for a specific situation:
   enum is noise wearing a hat; collapse to `bool` or `int`.
 
 - **`void`** — only for "this physically cannot fail":
-  `vm_reset`, `cart_window_post_pads`, pure arithmetic or
+  `vm_reset`, `rb_reset`, pure arithmetic or
   memset-shaped operations. If you find yourself silently
   swallowing an error inside a `void` function, change the
   return type.
@@ -57,8 +57,8 @@ mark fallible APIs that way when you write them.
 Don't migrate `src/containers/*` to `int` — they're correctly
 `bool` because there's one failure mode each. Don't migrate
 `audio_service_create` to `int` — the pointer return is honest
-(you want the handle). The mgapi modules already use the `int`
-shape because they genuinely have multiple failure modes.
+(you want the handle). Subsystem inits use the `int` shape because
+they genuinely have multiple failure modes.
 
 If you're adding a new function, ask which of the five shapes
 above truthfully matches its failure mode, and pick that. Don't
@@ -76,7 +76,6 @@ short, lowercase, and matches the filename:
 | audio arbiter | `audio_arbiter_` | `src/audio/audio_arbiter.c` |
 | VM ecall router | `vm_ecall_` | `src/vm/vm_ecall.c` |
 | trashfs | `trashfs_` | `src/storage/trashfs.c` |
-| mgapi audio subsystem | `mgapi_audio_` | `src/mgapi/audio_init.c` |
 
 **Public symbols (anything declared in a `.h`) carry the module
 prefix.** That's where the prefix earns its keep — cross-file calls
@@ -91,7 +90,7 @@ static int tile_pixel(const Tile *t, int x, int y);
 static const FreeNode *node_at(const DList *l, unsigned i);
 
 /* prefix these — bare names would collide with other modules */
-static void mgapi_audio_drain_ring(...);  /* not just drain_ring */
+static void audio_service_drain_ring(...); /* not just drain_ring */
 static int  vm_ecall_check_args(...);     /* not just check_args */
 ```
 
@@ -124,11 +123,10 @@ Concrete examples in the tree:
 - `audio_pool_init(p, region, size) / _destroy(p)` — caller owns
   `AudioPool *p`, but init mallocs metadata arrays (owner, next,
   used_map). `_destroy` is honest: it frees those. Correct.
-- `mgapi_audio_init / _shutdown` — caller-owned static singleton
-  state; init wires pointers into existing storage; shutdown
-  zeros and clears alive flag. Correct.
-- `cart_window_init / _shutdown` — same pattern, all static
-  storage. Correct.
+- `rb_init`, `bump_init`, `vm_mailbox_init` — caller-owned storage,
+  init only writes fields, so there is nothing to clean up and no
+  pair at all. A `_shutdown` earns its place once there is state to
+  reset (an alive flag a second init checks).
 
 The smell test: **if you can call `_shutdown` and skip it without
 leaking, it's a shutdown. If skipping cleanup leaks heap or leaves
@@ -136,23 +134,23 @@ a socket open, it should be `_destroy`.**
 
 ## The subsystem-owner pattern
 
-The four mgapi inits (`audio_init`, `cart_volume`, `l2_init`,
-`vm_init`) all follow the same shape. New owner-style modules should
-match it. The canonical skeleton:
+A subsystem the firmware brings up once at boot (audio, a storage
+volume, the VM system) owns a static singleton. New owner-style
+modules should follow this shape. The canonical skeleton:
 
 ```c
 /* foo_init.h */
-int  mgapi_foo_init(void *region, size_t region_size);
-void mgapi_foo_shutdown(void);
+int  mg_foo_init(void *region, size_t region_size);
+void mg_foo_shutdown(void);
 
-typedef struct { uint32_t a; uint32_t b; /* ... */ } MgapiFooStats;
-int  mgapi_foo_stats(MgapiFooStats *out);
+typedef struct { uint32_t a; uint32_t b; /* ... */ } MgFooStats;
+int  mg_foo_stats(MgFooStats *out);
 
 /* foo_init.c */
 static Foo    *g_foo;
 static int     g_alive;
 
-int mgapi_foo_init(void *region, size_t region_size) {
+int mg_foo_init(void *region, size_t region_size) {
     if (g_alive) return -EALREADY;
     if (!region || region_size == 0) return -EINVAL;
     g_foo = foo_create(region, region_size);
@@ -161,14 +159,14 @@ int mgapi_foo_init(void *region, size_t region_size) {
     return 0;
 }
 
-void mgapi_foo_shutdown(void) {
+void mg_foo_shutdown(void) {
     if (!g_alive) return;
     foo_destroy(g_foo);
     g_foo = NULL;
     g_alive = 0;
 }
 
-int mgapi_foo_stats(MgapiFooStats *out) {
+int mg_foo_stats(MgFooStats *out) {
     if (!out) return -EINVAL;
     if (!g_alive) return -EAGAIN;
     /* fill out */
@@ -182,16 +180,16 @@ Notes on the shape:
   needed, matches the existing files.
 - **Init takes a `(region, size)` pair**, not an opaque config
   struct, when the module is wrapping memory. The caller owns the
-  region. The module never `malloc`s on the M7 — it composes onto
-  what the caller hands it.
+  region. The module never `malloc`s on the target — it composes
+  onto what the caller hands it.
 - **Shutdown is idempotent.** Calling it on a never-init module is a
   no-op, not a crash.
 - **Stats use a versioned output struct.** Callers pass a pointer;
   the module fills it. Add new fields at the end and bump a version
   byte so an older caller's smaller struct still works.
 
-The structure exists so that the M7 firmware boot sequence is
-shaped like one big linear chain of `mgapi_X_init(...)` calls in
+The structure exists so that the firmware boot sequence is
+shaped like one big linear chain of `mg_X_init(...)` calls in
 known order, and any of them can fail with a single `int` the
 embedder can log.
 
@@ -252,11 +250,11 @@ Three kinds of comment, each with a target density:
   a different failure mode or side effect, it gets its own block.
   Don't force-cluster functions just to save typing.
 - **Inline comment when control flow is non-obvious.** Explain
-  *why*, not *what*. `cart_window_read`'s side-effect cases are
-  good examples — each `if` branch has one line saying "this
-  address is read-as-signal, value is don't-care."
+  *why*, not *what*. The scheduler's block-reason switch in
+  `vm_sched.c` is a good example — each case has a line saying why
+  it does or doesn't contribute a wake deadline.
 - **TODO comments say what condition makes them actionable.**
-  `/* TODO: revisit once the bsnes mapper supports the audio source */`
+  `/* TODO: revisit once the H745 port has a DMA audio sink */`
   is better than a bare `TODO`. Don't ceremony with dates or
   stage numbers — `git blame` tells you when it was written. The
   condition is what's actually useful: it tells the next reader
@@ -289,11 +287,12 @@ functions.
 
 Pick the convention from the file closest to what you're writing:
 
-- Writing a new mgapi subsystem? Match `src/mgapi/cart_volume.c`.
+- Writing a new kernel service? Match `src/audio/audio_service.c`
+  behind `include/vm/service_channel.h`.
 - Writing a new VM ecall handler? Match `src/vm/vm_ecall_handlers.c`.
 - Writing a new container? Match `src/containers/dlist.c`.
 - Writing a new public header? Match `include/vm/vm_ecall.h` or
   `include/audio/audio_mixer.h`.
 
-If the existing files disagree, the more recent one (the mgapi
-modules) is the canonical direction.
+If the existing files disagree, the more recent one is the canonical
+direction.

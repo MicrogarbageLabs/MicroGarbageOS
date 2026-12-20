@@ -52,8 +52,10 @@ genuinely happens — compilers add warnings over time). To get a
 building tree on such a toolchain:
 
 - POSIX / Cygwin (`build.sh`, via `vm_objs.sh`): `WERROR=0 ./build.sh`
-- Native Windows (`build-win.sh`): `WERROR=0 ./build-win.sh`
 - Native Windows (`build-win.ps1`): `.\build-win.ps1 -NoWerror`
+
+hxide (`microgarbage.hxproj`) and `ci/build.sh` don't use `-Werror`,
+but CI expects a build with no warnings: fix any it reports.
 
 If you hit this, please open an issue with the warning text and your
 compiler version — that's a real portability signal worth fixing at
@@ -69,12 +71,39 @@ the source.
   per platform, selected by the build. Porting to a new target
   (e.g. STM32) starts from `platform_stub.c`.
 - `examples/` — runnable hosts; `05_shell` is the main one.
+- `microgarbage.hxproj` — the hxide project: one target per platform
+  and kernel variant. `ci/build.sh` builds the same targets without
+  hxide, for CI; when you change one, change the other.
 
 ## Testing
 
-Tests live next to the code they cover, under `src/<module>/tests/`.
-Build + run every suite with `./run_tests.sh` (see `README.md` for
-toolchain notes and per-suite manual builds). The runner skips the
-real-ELF integration suite until the example ELFs exist, so build those
-first (`examples/*/build.sh`) for full coverage — several VM tests load
-real guest ELFs from `examples/*/build/`.
+Tests live next to the code they cover, under `src/<module>/tests/`,
+one test program per file, written with hxci's `hxtests.h`
+(github.com/MicrogarbageLabs/hxci, a sibling checkout at `../hxci`):
+
+```c
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "ring_buffer"
+#include "hxtests.h"
+
+HXTEST(push_pop) {
+    int storage[4], x = 7, out = 0;
+    RingBuffer rb;
+    rb_init(&rb, storage, 4, sizeof(int));
+    rb_push(&rb, &x);
+    HXREQUIRE_EQ_INT(1, (int)rb_count(&rb));   /* ends the test on failure */
+    HXCHECK(rb_pop(&rb, &out) && out == 7);    /* records it and goes on */
+}
+
+HXTESTS_MAIN()
+```
+
+Each test runs in its own process, so it mustn't rely on another test
+having run first; one that needs another's output says so with
+`.deps`. Build and run them with `hxide test --all-targets`, or build
+them and run `hxci run` (see `README.md`). The VM tests that load real
+guest ELFs skip themselves until `ci/build.sh guests` has built them.
+
+A test file goes in the target whose kernel build it needs: most in
+`linux`/`windows`, the preemptive scheduler's in `*-presched`, the
+shrunken audio pool's in `*-audio-small` (see `microgarbage.hxproj`).

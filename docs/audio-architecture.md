@@ -1,6 +1,6 @@
 # Audio architecture — design note (draft)
 
-How VM apps produce audio on the SNES_HX_420 cartridge (STM32H745)
+How VM apps produce audio on a dual-core microcontroller (STM32H745)
 and on the desktop host. This locks the design before building.
 Companion to `intercore-channel.md` (the M7↔M4 / main↔worker
 transport this rides on).
@@ -56,10 +56,8 @@ The rest of this note is the original design rationale.
 ## Output target
 
 CD-quality **44.1 kHz, 16-bit, stereo**, line-level out via the
-cartridge's exposed audio pins → PCM5102A DAC. The SNES APU is
-**bypassed entirely**; the SNES only manages bus DMA, mailbox/joypad,
-coprocessor-release handshake, and vblank timing. Audio is wholly the
-cartridge's job.
+board's I2S pins → a PCM5102A DAC. Audio is wholly the M4's job; the
+M7 running the apps only posts requests to it.
 
 ## Two memories, two jobs (the core split)
 
@@ -120,7 +118,7 @@ amortization pending the PSRAM part's clock + dummy-cycle count.)
     per-channel source rate + linear/cubic interpolation, volume, pan,
     looping, mute, headroom saturation. Startup-only allocation.
   - **v2 drift correction** against an external clock with low-pass
-    smoothing — already documented for the SNES 21.477 MHz master
+    smoothing — already documented for a 21.477 MHz external master
     clock (`mixer_observe_sync`, `MixerSyncConfig`). The frame-sync
     fractional resampling is THIS, already implemented.
   - `mixer_render` writes a **contiguous** output buffer → feeds the

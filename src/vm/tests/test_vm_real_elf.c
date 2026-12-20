@@ -15,7 +15,9 @@
  * halted, all instructions retired correctly.
  * Public domain (CC0). No warranty. */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "vm_real_elf"
+#include "hxtests.h"
 #include "vm/vm_system.h"
 
 #include <stdint.h>
@@ -49,15 +51,12 @@ static int load_file(const char *path, uint8_t **out_buf, size_t *out_size) {
     return 0;
 }
 
-static void test_hello_elf_runs_and_exits(void) {
+HXTEST(hello_elf_runs_and_exits) {
     /* Path is relative to where the test binary is run from. */
     uint8_t *elf = NULL;
     size_t elf_size = 0;
     if (load_file("examples/01_hello/build/guest_minimal.elf", &elf, &elf_size) != 0) {
-        /* Couldn't open the ELF — skip with a clear failure message. */
-        FAIL("could not open examples/01_hello/build/guest_minimal.elf "
-             "(run test from repo root)");
-        return;
+        hxtests_skip("examples/01_hello/build/ not built: run examples/01_hello/build.sh (needs a RISC-V gcc)");
     }
 
     VmSystem sys;
@@ -70,7 +69,7 @@ static void test_hello_elf_runs_and_exits(void) {
         .spawn_data_kb = 16,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size,
                                            /*data_region=*/4096,
@@ -80,31 +79,31 @@ static void test_hello_elf_runs_and_exits(void) {
         printf("    [load failed: code=%d, load_result=%d]\n",
                lr.code, lr.load_result);
     }
-    ASSERT_EQ_INT(VM_SYS_OK, lr.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
 
     /* Run until halt. The program is 3 instructions: li, li, ecall.
      * SYS_EXIT halts the VM. */
     bool done = vm_system_run(&sys, 100);
-    ASSERT(done);
+    HXREQUIRE(done);
 
     VmCpu *cpu = vm_sched_get(sys.sched, (uint16_t)lr.assigned_vm_id);
-    ASSERT(cpu != NULL);
-    ASSERT(cpu->halted);
+    HXREQUIRE(cpu != NULL);
+    HXREQUIRE(cpu->halted);
     /* Two ALU instructions retired before the ECALL. ECALL itself
      * doesn't count as retired (it traps out of the dispatch loop). */
-    ASSERT_EQ_INT(2, (int)cpu->instructions_retired);
+    HXREQUIRE_EQ_INT(2, (int)cpu->instructions_retired);
     /* a7 should hold 93 (SYS_EXIT) — the guest set it just before
      * the ecall. */
-    ASSERT_EQ_INT(93, (int)cpu->regs[VM_REG_A7]);
+    HXREQUIRE_EQ_INT(93, (int)cpu->regs[VM_REG_A7]);
     /* a0 was 0 (the exit code) when ecall was issued. SYS_EXIT
      * handler doesn't write a0 (only sets halted), so it remains 0. */
-    ASSERT_EQ_INT(0, (int)cpu->regs[VM_REG_A0]);
+    HXREQUIRE_EQ_INT(0, (int)cpu->regs[VM_REG_A0]);
 
     vm_system_destroy(&sys);
     free(elf);
 }
 
-static void test_hello2_factorial_runs(void) {
+HXTEST(hello2_factorial_runs) {
     /* Loads hello2.elf — a program that calls factorial(5) (which
      * the compiler constant-folds to 120) and exits with that
      * value. Exercises:
@@ -118,8 +117,7 @@ static void test_hello2_factorial_runs(void) {
     uint8_t *elf = NULL;
     size_t elf_size = 0;
     if (load_file("examples/01_hello/build/guest_factorial.elf", &elf, &elf_size) != 0) {
-        FAIL("could not open examples/01_hello/build/guest_factorial.elf");
-        return;
+        hxtests_skip("examples/01_hello/build/ not built: run examples/01_hello/build.sh (needs a RISC-V gcc)");
     }
 
     VmSystem sys;
@@ -132,7 +130,7 @@ static void test_hello2_factorial_runs(void) {
         .spawn_data_kb = 16,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size,
                                            /*data_region=*/4096,
@@ -142,24 +140,24 @@ static void test_hello2_factorial_runs(void) {
         printf("    [load failed: code=%d, load_result=%d]\n",
                lr.code, lr.load_result);
     }
-    ASSERT_EQ_INT(VM_SYS_OK, lr.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
 
     bool done = vm_system_run(&sys, 200);
-    ASSERT(done);
+    HXREQUIRE(done);
 
     VmCpu *cpu = vm_sched_get(sys.sched, (uint16_t)lr.assigned_vm_id);
-    ASSERT(cpu != NULL);
-    ASSERT(cpu->halted);
+    HXREQUIRE(cpu != NULL);
+    HXREQUIRE(cpu->halted);
     /* a0 = 120 = factorial(5) — the exit code we passed.
      * SYS_EXIT doesn't write a0, so it holds the value the guest
      * set just before the ecall. */
-    ASSERT_EQ_INT(120, (int)cpu->regs[VM_REG_A0]);
+    HXREQUIRE_EQ_INT(120, (int)cpu->regs[VM_REG_A0]);
 
     vm_system_destroy(&sys);
     free(elf);
 }
 
-static void test_hello3_sum_of_squares_runs(void) {
+HXTEST(hello3_sum_of_squares_runs) {
     /* hello3.elf computes sum of squares 1..10 = 385 in a real
      * loop (volatile prevents constant-folding), exercising:
      *   - RV32M's mul instruction
@@ -168,8 +166,7 @@ static void test_hello3_sum_of_squares_runs(void) {
     uint8_t *elf = NULL;
     size_t elf_size = 0;
     if (load_file("examples/01_hello/build/guest_squares.elf", &elf, &elf_size) != 0) {
-        FAIL("could not open examples/01_hello/build/guest_squares.elf");
-        return;
+        hxtests_skip("examples/01_hello/build/ not built: run examples/01_hello/build.sh (needs a RISC-V gcc)");
     }
 
     VmSystem sys;
@@ -182,7 +179,7 @@ static void test_hello3_sum_of_squares_runs(void) {
         .spawn_data_kb = 16,
         .baseline_quantum = 1000,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size,
                                            /*data_region=*/4096,
@@ -192,16 +189,16 @@ static void test_hello3_sum_of_squares_runs(void) {
         printf("    [load failed: code=%d, load_result=%d]\n",
                lr.code, lr.load_result);
     }
-    ASSERT_EQ_INT(VM_SYS_OK, lr.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
 
     bool done = vm_system_run(&sys, 500);
-    ASSERT(done);
+    HXREQUIRE(done);
 
     VmCpu *cpu = vm_sched_get(sys.sched, (uint16_t)lr.assigned_vm_id);
-    ASSERT(cpu != NULL);
-    ASSERT(cpu->halted);
+    HXREQUIRE(cpu != NULL);
+    HXREQUIRE(cpu->halted);
     /* a0 = 385 = sum of i*i for i=1..10 */
-    ASSERT_EQ_INT(385, (int)cpu->regs[VM_REG_A0]);
+    HXREQUIRE_EQ_INT(385, (int)cpu->regs[VM_REG_A0]);
 
     vm_system_destroy(&sys);
     free(elf);
@@ -218,13 +215,12 @@ static void test_hello3_sum_of_squares_runs(void) {
  * contract: after stepping a top-level VM to exit, vm_sched_get
  * returns NULL for its id. If this regressed, reconnection would
  * silently break (the slot would never reopen). */
-static void test_stepped_halt_unloads_vm(void) {
+HXTEST(stepped_halt_unloads_vm) {
     uint8_t *elf = NULL;
     size_t elf_size = 0;
     if (load_file("examples/01_hello/build/guest_minimal.elf",
                   &elf, &elf_size) != 0) {
-        FAIL("could not open guest_minimal.elf (run from repo root)");
-        return;
+        hxtests_skip("examples/01_hello/build/ not built: run examples/01_hello/build.sh (needs a RISC-V gcc)");
     }
 
     VmSystem sys;
@@ -237,16 +233,16 @@ static void test_stepped_halt_unloads_vm(void) {
         .spawn_data_kb = 16,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size, 4096,
                                           VM_BACKING_COPY_RAM,
                                           VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
     uint16_t id = (uint16_t)lr.assigned_vm_id;
 
     /* Right after load it's registered. */
-    ASSERT(vm_sched_get(sys.sched, id) != NULL);
+    HXREQUIRE(vm_sched_get(sys.sched, id) != NULL);
 
     /* Step like the host loop does, until the reap unloads it (or a
      * sane cap). guest_minimal is li/li/ecall(SYS_EXIT). */
@@ -254,23 +250,14 @@ static void test_stepped_halt_unloads_vm(void) {
     while (vm_sched_get(sys.sched, id) != NULL && guard-- > 0) {
         vm_system_step(&sys);
     }
-    ASSERT(guard > 0);   /* it did get unloaded */
+    HXREQUIRE(guard > 0);   /* it did get unloaded */
 
     /* THE CONTRACT: a halted top-level VM is gone from the scheduler.
      * This is exactly the signal the host uses to reopen the port. */
-    ASSERT(vm_sched_get(sys.sched, id) == NULL);
+    HXREQUIRE(vm_sched_get(sys.sched, id) == NULL);
 
     vm_system_destroy(&sys);
     free(elf);
 }
 
-int main(void) {
-    TEST_SUITE("vm_real_elf");
-
-    RUN(test_hello_elf_runs_and_exits);
-    RUN(test_hello2_factorial_runs);
-    RUN(test_hello3_sum_of_squares_runs);
-    RUN(test_stepped_halt_unloads_vm);
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

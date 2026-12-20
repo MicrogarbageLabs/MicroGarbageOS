@@ -1,7 +1,9 @@
 /* Tests for tree (BST/AVL over a node pool, shared in-order walk).
  * Public domain (CC0). No warranty. */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "tree"
+#include "hxtests.h"
 #include "containers/tree.h"
 
 #include <stdint.h>
@@ -41,26 +43,24 @@ static int check_height(const Tree *t, uint32_t n, int *ok) {
  *  Sizing
  * ============================================================ */
 
-static void test_pool_bytes_macro_matches_function(void) {
-    ASSERT_EQ_INT((int)TREE_POOL_BYTES(64, sizeof(int)),
-                  (int)tree_pool_bytes(64, sizeof(int)));
+HXTEST(pool_bytes_macro_matches_function) {
+    HXREQUIRE_EQ_INT((int)TREE_POOL_BYTES(64, sizeof(int)), (int)tree_pool_bytes(64, sizeof(int)));
 }
 
-static void test_depth_sizing_is_full_tree_bound(void) {
+HXTEST(depth_sizing_is_full_tree_bound) {
     /* depth 4 -> full tree = 2^4 - 1 = 15 nodes */
-    ASSERT_EQ_INT((int)tree_pool_bytes(15, sizeof(int)),
-                  (int)tree_pool_bytes_for_depth(4, sizeof(int)));
-    ASSERT_EQ_INT(0, (int)tree_pool_bytes_for_depth(0, sizeof(int)));
+    HXREQUIRE_EQ_INT((int)tree_pool_bytes(15, sizeof(int)), (int)tree_pool_bytes_for_depth(4, sizeof(int)));
+    HXREQUIRE_EQ_INT(0, (int)tree_pool_bytes_for_depth(0, sizeof(int)));
 }
 
-static void test_init_rejects_bad_args(void) {
+HXTEST(init_rejects_bad_args) {
     uint8_t pool[TREE_POOL_BYTES(8, sizeof(int))];
     Tree t;
-    ASSERT(!tree_init(NULL, TREE_BST, cmp_int, pool, sizeof pool, sizeof(int)));
-    ASSERT(!tree_init(&t, TREE_BST, NULL, pool, sizeof pool, sizeof(int)));
-    ASSERT(!tree_init(&t, TREE_BST, cmp_int, NULL, sizeof pool, sizeof(int)));
-    ASSERT(!tree_init(&t, TREE_BST, cmp_int, pool, sizeof pool, 0));
-    ASSERT(!tree_init(&t, (TreeDiscipline)7, cmp_int, pool, sizeof pool, sizeof(int)));
+    HXREQUIRE(!tree_init(NULL, TREE_BST, cmp_int, pool, sizeof pool, sizeof(int)));
+    HXREQUIRE(!tree_init(&t, TREE_BST, NULL, pool, sizeof pool, sizeof(int)));
+    HXREQUIRE(!tree_init(&t, TREE_BST, cmp_int, NULL, sizeof pool, sizeof(int)));
+    HXREQUIRE(!tree_init(&t, TREE_BST, cmp_int, pool, sizeof pool, 0));
+    HXREQUIRE(!tree_init(&t, (TreeDiscipline)7, cmp_int, pool, sizeof pool, sizeof(int)));
 }
 
 /* ============================================================
@@ -70,31 +70,31 @@ static void test_init_rejects_bad_args(void) {
 static void insert_find_suite(TreeDiscipline disc) {
     uint8_t pool[TREE_POOL_BYTES(64, sizeof(int))];
     Tree t;
-    ASSERT(tree_init(&t, disc, cmp_int, pool, sizeof pool, sizeof(int)));
+    HXREQUIRE(tree_init(&t, disc, cmp_int, pool, sizeof pool, sizeof(int)));
 
     int vals[] = { 50, 30, 70, 20, 40, 60, 80, 10 };
     int n = (int)(sizeof vals / sizeof vals[0]);
-    for (int i = 0; i < n; i++) ASSERT(tree_insert(&t, &vals[i]));
-    ASSERT_EQ_INT(n, (int)tree_count(&t));
+    for (int i = 0; i < n; i++) HXREQUIRE(tree_insert(&t, &vals[i]));
+    HXREQUIRE_EQ_INT(n, (int)tree_count(&t));
 
     for (int i = 0; i < n; i++) {
         int out = -1;
-        ASSERT(tree_find(&t, &vals[i], &out));
-        ASSERT_EQ_INT(vals[i], out);
-        ASSERT(tree_contains(&t, &vals[i]));
+        HXREQUIRE(tree_find(&t, &vals[i], &out));
+        HXREQUIRE_EQ_INT(vals[i], out);
+        HXREQUIRE(tree_contains(&t, &vals[i]));
     }
     int missing = 999;
-    ASSERT(!tree_find(&t, &missing, NULL));
-    ASSERT(!tree_contains(&t, &missing));
+    HXREQUIRE(!tree_find(&t, &missing, NULL));
+    HXREQUIRE(!tree_contains(&t, &missing));
 
     /* duplicate rejected (set semantics) */
     int dup = 50;
-    ASSERT(!tree_insert(&t, &dup));
-    ASSERT_EQ_INT(n, (int)tree_count(&t));
+    HXREQUIRE(!tree_insert(&t, &dup));
+    HXREQUIRE_EQ_INT(n, (int)tree_count(&t));
 }
 
-static void test_bst_insert_find(void) { insert_find_suite(TREE_BST); }
-static void test_avl_insert_find(void) { insert_find_suite(TREE_AVL); }
+HXTEST(bst_insert_find) { insert_find_suite(TREE_BST); }
+HXTEST(avl_insert_find) { insert_find_suite(TREE_AVL); }
 
 /* ============================================================
  *  Shared in-order walk yields SORTED order (both disciplines)
@@ -113,52 +113,52 @@ static void walk_sorted_suite(TreeDiscipline disc) {
     int prev = -1, seen = 0;
     for (uint32_t it = tree_begin(&t); it != TREE_NIL; it = tree_next(&t, it)) {
         int v; tree_get(&t, it, &v);
-        ASSERT(v > prev);
+        HXREQUIRE(v > prev);
         prev = v; seen++;
     }
-    ASSERT_EQ_INT(n, seen);
+    HXREQUIRE_EQ_INT(n, seen);
 
     /* reverse = descending */
     prev = 1000; seen = 0;
     for (uint32_t it = tree_rbegin(&t); it != TREE_NIL; it = tree_prev(&t, it)) {
         int v; tree_get(&t, it, &v);
-        ASSERT(v < prev);
+        HXREQUIRE(v < prev);
         prev = v; seen++;
     }
-    ASSERT_EQ_INT(n, seen);
+    HXREQUIRE_EQ_INT(n, seen);
 }
 
-static void test_bst_walk_sorted(void) { walk_sorted_suite(TREE_BST); }
-static void test_avl_walk_sorted(void) { walk_sorted_suite(TREE_AVL); }
+HXTEST(bst_walk_sorted) { walk_sorted_suite(TREE_BST); }
+HXTEST(avl_walk_sorted) { walk_sorted_suite(TREE_AVL); }
 
 /* ============================================================
  *  AVL invariant: stays balanced even on SORTED insertion
  *  (the case where a plain BST degenerates to a list)
  * ============================================================ */
 
-static void test_avl_balanced_on_sorted_insert(void) {
+HXTEST(avl_balanced_on_sorted_insert) {
     enum { N = 1000 };
     static uint8_t pool[TREE_POOL_BYTES(N, sizeof(int))];
     Tree t;
-    ASSERT(tree_init(&t, TREE_AVL, cmp_int, pool, sizeof pool, sizeof(int)));
+    HXREQUIRE(tree_init(&t, TREE_AVL, cmp_int, pool, sizeof pool, sizeof(int)));
 
-    for (int i = 0; i < N; i++) ASSERT(tree_insert(&t, &i));  /* ascending */
-    ASSERT_EQ_INT(N, (int)tree_count(&t));
+    for (int i = 0; i < N; i++) HXREQUIRE(tree_insert(&t, &i));  /* ascending */
+    HXREQUIRE_EQ_INT(N, (int)tree_count(&t));
 
     int ok = 1;
     int h = check_height(&t, t.root, &ok);
-    ASSERT(ok);                 /* every |balance| <= 1 */
+    HXREQUIRE(ok);                 /* every |balance| <= 1 */
     /* balanced height for N nodes is ~1.44*log2(N); for 1000 that's
      * about 14. Assert it's far below the degenerate N. */
-    ASSERT(h <= 20);
+    HXREQUIRE(h <= 20);
 
     /* walk is still sorted */
     int prev = -1, seen = 0;
     for (uint32_t it = tree_begin(&t); it != TREE_NIL; it = tree_next(&t, it)) {
         int v; tree_get(&t, it, &v);
-        ASSERT(v > prev); prev = v; seen++;
+        HXREQUIRE(v > prev); prev = v; seen++;
     }
-    ASSERT_EQ_INT(N, seen);
+    HXREQUIRE_EQ_INT(N, seen);
 }
 
 /* ============================================================
@@ -176,38 +176,38 @@ static void remove_suite(TreeDiscipline disc) {
 
     /* remove a leaf */
     int k = 20, out = 0;
-    ASSERT(tree_remove(&t, &k, &out));
-    ASSERT_EQ_INT(20, out);
-    ASSERT(!tree_contains(&t, &k));
-    ASSERT_EQ_INT(n - 1, (int)tree_count(&t));
+    HXREQUIRE(tree_remove(&t, &k, &out));
+    HXREQUIRE_EQ_INT(20, out);
+    HXREQUIRE(!tree_contains(&t, &k));
+    HXREQUIRE_EQ_INT(n - 1, (int)tree_count(&t));
 
     /* remove a node with two children */
     k = 30;
-    ASSERT(tree_remove(&t, &k, NULL));
-    ASSERT(!tree_contains(&t, &k));
+    HXREQUIRE(tree_remove(&t, &k, NULL));
+    HXREQUIRE(!tree_contains(&t, &k));
 
     /* remove the root */
     k = 50;
-    ASSERT(tree_remove(&t, &k, NULL));
-    ASSERT(!tree_contains(&t, &k));
+    HXREQUIRE(tree_remove(&t, &k, NULL));
+    HXREQUIRE(!tree_contains(&t, &k));
 
     /* removing absent key fails */
     k = 999;
-    ASSERT(!tree_remove(&t, &k, NULL));
+    HXREQUIRE(!tree_remove(&t, &k, NULL));
 
     /* survivors still walkable + sorted */
     int prev = -1;
     for (uint32_t it = tree_begin(&t); it != TREE_NIL; it = tree_next(&t, it)) {
         int v; tree_get(&t, it, &v);
-        ASSERT(v > prev); prev = v;
+        HXREQUIRE(v > prev); prev = v;
     }
 }
 
-static void test_bst_remove(void) { remove_suite(TREE_BST); }
-static void test_avl_remove(void) { remove_suite(TREE_AVL); }
+HXTEST(bst_remove) { remove_suite(TREE_BST); }
+HXTEST(avl_remove) { remove_suite(TREE_AVL); }
 
 /* AVL stays balanced through heavy interleaved insert/remove. */
-static void test_avl_balanced_under_churn(void) {
+HXTEST(avl_balanced_under_churn) {
     enum { N = 500 };
     static uint8_t pool[TREE_POOL_BYTES(N, sizeof(int))];
     Tree t;
@@ -220,77 +220,57 @@ static void test_avl_balanced_under_churn(void) {
     for (int iter = 0; iter < 20000; iter++) {
         int k = rand() % N;
         if (present[k]) {
-            ASSERT(tree_remove(&t, &k, NULL));
+            HXREQUIRE(tree_remove(&t, &k, NULL));
             present[k] = 0;
         } else {
-            ASSERT(tree_insert(&t, &k));
+            HXREQUIRE(tree_insert(&t, &k));
             present[k] = 1;
         }
         /* spot-check the invariant periodically (full check is O(n)) */
         if ((iter & 0x3FF) == 0) {
             int ok = 1;
             check_height(&t, t.root, &ok);
-            ASSERT(ok);
+            HXREQUIRE(ok);
         }
     }
     /* final: invariant holds and every present key is findable */
-    int ok = 1; check_height(&t, t.root, &ok); ASSERT(ok);
+    int ok = 1; check_height(&t, t.root, &ok); HXREQUIRE(ok);
     int count = 0;
     for (int i = 0; i < N; i++) {
-        if (present[i]) { ASSERT(tree_contains(&t, &i)); count++; }
-        else            { ASSERT(!tree_contains(&t, &i)); }
+        if (present[i]) { HXREQUIRE(tree_contains(&t, &i)); count++; }
+        else            { HXREQUIRE(!tree_contains(&t, &i)); }
     }
-    ASSERT_EQ_INT(count, (int)tree_count(&t));
+    HXREQUIRE_EQ_INT(count, (int)tree_count(&t));
 }
 
 /* ============================================================
  *  Pool exhaustion + clear
  * ============================================================ */
 
-static void test_insert_fails_when_pool_full(void) {
+HXTEST(insert_fails_when_pool_full) {
     uint8_t pool[TREE_POOL_BYTES(4, sizeof(int))];
     Tree t;
     tree_init(&t, TREE_AVL, cmp_int, pool, sizeof pool, sizeof(int));
-    for (int i = 0; i < 4; i++) ASSERT(tree_insert(&t, &i));
-    ASSERT(tree_full(&t));
+    for (int i = 0; i < 4; i++) HXREQUIRE(tree_insert(&t, &i));
+    HXREQUIRE(tree_full(&t));
     int x = 99;
-    ASSERT(!tree_insert(&t, &x));      /* exhausted */
+    HXREQUIRE(!tree_insert(&t, &x));      /* exhausted */
     /* free one, then it fits again */
     int k = 0;
-    ASSERT(tree_remove(&t, &k, NULL));
-    ASSERT(tree_insert(&t, &x));
+    HXREQUIRE(tree_remove(&t, &k, NULL));
+    HXREQUIRE(tree_insert(&t, &x));
 }
 
-static void test_clear_resets(void) {
+HXTEST(clear_resets) {
     uint8_t pool[TREE_POOL_BYTES(8, sizeof(int))];
     Tree t;
     tree_init(&t, TREE_BST, cmp_int, pool, sizeof pool, sizeof(int));
     for (int i = 0; i < 5; i++) tree_insert(&t, &i);
     tree_clear(&t);
-    ASSERT(tree_empty(&t));
-    ASSERT_EQ_INT(0, (int)tree_count(&t));
+    HXREQUIRE(tree_empty(&t));
+    HXREQUIRE_EQ_INT(0, (int)tree_count(&t));
     int x = 7;
-    ASSERT(tree_insert(&t, &x));       /* usable after clear */
+    HXREQUIRE(tree_insert(&t, &x));       /* usable after clear */
 }
 
-int main(void) {
-    RUN(test_pool_bytes_macro_matches_function);
-    RUN(test_depth_sizing_is_full_tree_bound);
-    RUN(test_init_rejects_bad_args);
-
-    RUN(test_bst_insert_find);
-    RUN(test_avl_insert_find);
-    RUN(test_bst_walk_sorted);
-    RUN(test_avl_walk_sorted);
-
-    RUN(test_avl_balanced_on_sorted_insert);
-
-    RUN(test_bst_remove);
-    RUN(test_avl_remove);
-    RUN(test_avl_balanced_under_churn);
-
-    RUN(test_insert_fails_when_pool_full);
-    RUN(test_clear_resets);
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

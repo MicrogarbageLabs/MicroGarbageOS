@@ -23,7 +23,9 @@
  * Public domain (CC0). No warranty.
  */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "vm_host_fs"
+#include "hxtests.h"
 #include "test_portable.h"
 
 #include "vm/vm_system.h"
@@ -139,8 +141,8 @@ static int32_t invoke_syscall(uint32_t sys_num,
  *  Tests
  * ============================================================ */
 
-static void test_openat_create_writes_and_reads_back(void) {
-    ASSERT(fixture_init());
+HXTEST(openat_create_writes_and_reads_back) {
+    HXREQUIRE(fixture_init());
 
     uint32_t path = put_string("/td0/test.txt", 0);
     uint32_t data = put_string("hello, file!", 256);
@@ -149,64 +151,64 @@ static void test_openat_create_writes_and_reads_back(void) {
     /* open with O_RDWR | O_CREAT */
     int32_t fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, path,
                                  VM_O_RDWR | VM_O_CREAT, 0);
-    ASSERT(fd >= 3);   /* file fd, not stdin/stdout/stderr */
+    HXREQUIRE(fd >= 3);   /* file fd, not stdin/stdout/stderr */
 
     /* write */
     int32_t written = invoke_syscall(SYS_WRITE, (uint32_t)fd, data, 12, 0);
-    ASSERT_EQ_INT(12, written);
+    HXREQUIRE_EQ_INT(12, written);
 
     /* lseek to start */
     int32_t pos = invoke_syscall(SYS_LSEEK, (uint32_t)fd, 0, VM_SEEK_SET, 0);
-    ASSERT_EQ_INT(0, pos);
+    HXREQUIRE_EQ_INT(0, pos);
 
     /* read back */
     int32_t bytes_read = invoke_syscall(SYS_READ, (uint32_t)fd, buf, 64, 0);
-    ASSERT_EQ_INT(12, bytes_read);
-    ASSERT_EQ_INT(0, memcmp(g_data + 512, "hello, file!", 12));
+    HXREQUIRE_EQ_INT(12, bytes_read);
+    HXREQUIRE_EQ_INT(0, memcmp(g_data + 512, "hello, file!", 12));
 
     /* close */
     int32_t cr = invoke_syscall(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
-    ASSERT_EQ_INT(0, cr);
+    HXREQUIRE_EQ_INT(0, cr);
 
     fixture_teardown();
 }
 
-static void test_openat_nonexistent_returns_enoent(void) {
-    ASSERT(fixture_init());
+HXTEST(openat_nonexistent_returns_enoent) {
+    HXREQUIRE(fixture_init());
 
     uint32_t path = put_string("/td0/nope.txt", 0);
     int32_t fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, path, VM_O_RDONLY, 0);
-    ASSERT_EQ_INT(-VM_ENOENT, fd);
+    HXREQUIRE_EQ_INT(-VM_ENOENT, fd);
 
     fixture_teardown();
 }
 
-static void test_openat_wrong_dirfd_rejected(void) {
-    ASSERT(fixture_init());
+HXTEST(openat_wrong_dirfd_rejected) {
+    HXREQUIRE(fixture_init());
 
     uint32_t path = put_string("/td0/some.txt", 0);
     /* Pass dirfd != AT_FDCWD; should be rejected with EINVAL. */
     int32_t r = invoke_syscall(SYS_OPENAT, 5, path,
                                 VM_O_RDONLY | VM_O_CREAT, 0);
-    ASSERT_EQ_INT(-VM_EINVAL, r);
+    HXREQUIRE_EQ_INT(-VM_EINVAL, r);
 
     fixture_teardown();
 }
 
-static void test_mkdirat_and_readdir(void) {
-    ASSERT(fixture_init());
+HXTEST(mkdirat_and_readdir) {
+    HXREQUIRE(fixture_init());
 
     /* Create two directories. */
     uint32_t p1 = put_string("/td0/d1", 0);
     uint32_t p2 = put_string("/td0/d2", 64);
-    ASSERT_EQ_INT(0, invoke_syscall(SYS_MKDIRAT, VM_AT_FDCWD, p1, 0, 0));
-    ASSERT_EQ_INT(0, invoke_syscall(SYS_MKDIRAT, VM_AT_FDCWD, p2, 0, 0));
+    HXREQUIRE_EQ_INT(0, invoke_syscall(SYS_MKDIRAT, VM_AT_FDCWD, p1, 0, 0));
+    HXREQUIRE_EQ_INT(0, invoke_syscall(SYS_MKDIRAT, VM_AT_FDCWD, p2, 0, 0));
 
     /* Open root of the trashfs mount for readdir. */
     uint32_t root = put_string("/td0", 128);
     int32_t dfd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, root,
                                   VM_O_RDONLY | VM_O_DIRECTORY, 0);
-    ASSERT(dfd >= 3);
+    HXREQUIRE(dfd >= 3);
 
     /* Read entries; we should find D1 and D2. */
     uint32_t dirent_p = 0x80000000 + 256;
@@ -214,75 +216,75 @@ static void test_mkdirat_and_readdir(void) {
     for (int i = 0; i < 32; i++) {
         int32_t r = invoke_syscall(SYS_READDIR, (uint32_t)dfd, dirent_p, 0, 0);
         if (r == 1) break;                /* end of directory */
-        ASSERT_EQ_INT(0, r);
+        HXREQUIRE_EQ_INT(0, r);
         VmDirent *de = (VmDirent *)(g_data + 256);
         /* trashfs preserves case (FatFs short names were uppercased). */
-        if (strcmp(de->name, "d1") == 0) { saw_d1 = 1; ASSERT_EQ_INT((int)VM_DT_DIR, (int)de->type); }
-        if (strcmp(de->name, "d2") == 0) { saw_d2 = 1; ASSERT_EQ_INT((int)VM_DT_DIR, (int)de->type); }
+        if (strcmp(de->name, "d1") == 0) { saw_d1 = 1; HXREQUIRE_EQ_INT((int)VM_DT_DIR, (int)de->type); }
+        if (strcmp(de->name, "d2") == 0) { saw_d2 = 1; HXREQUIRE_EQ_INT((int)VM_DT_DIR, (int)de->type); }
     }
-    ASSERT(saw_d1);
-    ASSERT(saw_d2);
+    HXREQUIRE(saw_d1);
+    HXREQUIRE(saw_d2);
 
     invoke_syscall(SYS_CLOSE, (uint32_t)dfd, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_unlinkat_removes_file(void) {
-    ASSERT(fixture_init());
+HXTEST(unlinkat_removes_file) {
+    HXREQUIRE(fixture_init());
 
     /* Create then unlink. */
     uint32_t path = put_string("/td0/del.txt", 0);
     int32_t fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, path,
                                  VM_O_WRONLY | VM_O_CREAT, 0);
-    ASSERT(fd >= 3);
+    HXREQUIRE(fd >= 3);
     invoke_syscall(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
 
     int32_t r = invoke_syscall(SYS_UNLINKAT, VM_AT_FDCWD, path, 0, 0);
-    ASSERT_EQ_INT(0, r);
+    HXREQUIRE_EQ_INT(0, r);
 
     /* Re-open should now fail with ENOENT. */
     fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, path, VM_O_RDONLY, 0);
-    ASSERT_EQ_INT(-VM_ENOENT, fd);
+    HXREQUIRE_EQ_INT(-VM_ENOENT, fd);
 
     fixture_teardown();
 }
 
-static void test_lseek_set_cur_end(void) {
-    ASSERT(fixture_init());
+HXTEST(lseek_set_cur_end) {
+    HXREQUIRE(fixture_init());
 
     uint32_t path = put_string("/td0/seek.dat", 0);
     int32_t fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, path,
                                  VM_O_RDWR | VM_O_CREAT, 0);
-    ASSERT(fd >= 3);
+    HXREQUIRE(fd >= 3);
 
     /* Write 100 bytes. */
     memset(g_data + 256, 'A', 100);
     int32_t bw = invoke_syscall(SYS_WRITE, (uint32_t)fd,
                                  0x80000000 + 256, 100, 0);
-    ASSERT_EQ_INT(100, bw);
+    HXREQUIRE_EQ_INT(100, bw);
 
     /* SEEK_SET to 25. */
     int32_t pos = invoke_syscall(SYS_LSEEK, (uint32_t)fd, 25, VM_SEEK_SET, 0);
-    ASSERT_EQ_INT(25, pos);
+    HXREQUIRE_EQ_INT(25, pos);
 
     /* SEEK_CUR +10 → 35. */
     pos = invoke_syscall(SYS_LSEEK, (uint32_t)fd, 10, VM_SEEK_CUR, 0);
-    ASSERT_EQ_INT(35, pos);
+    HXREQUIRE_EQ_INT(35, pos);
 
     /* SEEK_END +0 → 100. */
     pos = invoke_syscall(SYS_LSEEK, (uint32_t)fd, 0, VM_SEEK_END, 0);
-    ASSERT_EQ_INT(100, pos);
+    HXREQUIRE_EQ_INT(100, pos);
 
     /* SEEK_SET with negative offset is rejected as EINVAL. */
     pos = invoke_syscall(SYS_LSEEK, (uint32_t)fd, (uint32_t)-5, VM_SEEK_SET, 0);
-    ASSERT_EQ_INT(-VM_EINVAL, pos);
+    HXREQUIRE_EQ_INT(-VM_EINVAL, pos);
 
     invoke_syscall(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_open_fd_limit(void) {
-    ASSERT(fixture_init());
+HXTEST(open_fd_limit) {
+    HXREQUIRE(fixture_init());
 
     /* Open up to the limit, then verify the next open fails. */
     int fds[VM_HOST_FS_MAX_FILES + 1];
@@ -295,7 +297,7 @@ static void test_open_fd_limit(void) {
                                      VM_O_WRONLY | VM_O_CREAT, 0);
         if (fd < 0) {
             printf("    [open %u failed: %d]\n", i, fd);
-            FAIL("could not open up to limit");
+            do { hxtests_note("could not open up to limit"); HXREQUIRE(!"failed"); } while (0);
             fixture_teardown();
             return;
         }
@@ -306,13 +308,13 @@ static void test_open_fd_limit(void) {
     uint32_t path = put_string(namebuf, i * 24);
     int32_t fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, path,
                                  VM_O_WRONLY | VM_O_CREAT, 0);
-    ASSERT_EQ_INT(-VM_EMFILE, fd);
+    HXREQUIRE_EQ_INT(-VM_EMFILE, fd);
 
     /* Close one and try again. */
     invoke_syscall(SYS_CLOSE, (uint32_t)fds[0], 0, 0, 0);
     fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, path,
                         VM_O_WRONLY | VM_O_CREAT, 0);
-    ASSERT(fd >= 3);
+    HXREQUIRE(fd >= 3);
 
     /* Clean up all fds. */
     for (unsigned j = 1; j < VM_HOST_FS_MAX_FILES; j++) {
@@ -326,38 +328,38 @@ static void test_open_fd_limit(void) {
 /* After the M.3 refactor, the only valid absolute path shape is
  * /<name>/.... Bare paths like "/foo" and a drive-letter
  * "0:/foo" form must be rejected. This test pins that down. */
-static void test_path_translation_rejects_bare_paths(void) {
-    ASSERT(fixture_init());
+HXTEST(path_translation_rejects_bare_paths) {
+    HXREQUIRE(fixture_init());
 
     /* Bare absolute path */
     uint32_t p1 = put_string("/explicit", 0);
     int32_t r1 = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, p1,
                                  VM_O_WRONLY | VM_O_CREAT, 0);
-    ASSERT_EQ_INT(-(int)VM_ENOENT, (int)r1);
+    HXREQUIRE_EQ_INT(-(int)VM_ENOENT, (int)r1);
 
     /* Drive-letter volume prefix — also rejected */
     uint32_t p2 = put_string("0:/explicit", 64);
     int32_t r2 = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, p2,
                                  VM_O_WRONLY | VM_O_CREAT, 0);
-    ASSERT_EQ_INT(-(int)VM_ENOENT, (int)r2);
+    HXREQUIRE_EQ_INT(-(int)VM_ENOENT, (int)r2);
 
     /* The legacy /host/ prefix is also gone */
     uint32_t p3 = put_string("/host/foo.txt", 128);
     int32_t r3 = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, p3,
                                  VM_O_RDONLY, 0);
-    ASSERT_EQ_INT(-(int)VM_ENOENT, (int)r3);
+    HXREQUIRE_EQ_INT(-(int)VM_ENOENT, (int)r3);
 
     /* Unknown mount name — also ENOENT */
     uint32_t p4 = put_string("/nope/foo.txt", 192);
     int32_t r4 = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, p4,
                                  VM_O_RDONLY, 0);
-    ASSERT_EQ_INT(-(int)VM_ENOENT, (int)r4);
+    HXREQUIRE_EQ_INT(-(int)VM_ENOENT, (int)r4);
 
     /* And one positive control — /td0/ DOES work */
     uint32_t p5 = put_string("/td0/works.txt", 256);
     int32_t r5 = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, p5,
                                  VM_O_WRONLY | VM_O_CREAT, 0);
-    ASSERT(r5 >= 3);
+    HXREQUIRE(r5 >= 3);
     invoke_syscall(SYS_CLOSE, (uint32_t)r5, 0, 0, 0);
 
     fixture_teardown();
@@ -421,7 +423,7 @@ static uint8_t *slurp(const char *path, size_t *out_size) {
  *   4. step the system until the parent wakes,
  *   5. read the delivered exit code from a0.
  */
-static void test_spawn_and_wait_minimal_elf(void) {
+HXTEST(spawn_and_wait_minimal_elf) {
     const char *elf_path = locate_minimal_elf();
     if (!elf_path) {
         printf("  SKIP  guest_minimal.elf not found "
@@ -431,9 +433,9 @@ static void test_spawn_and_wait_minimal_elf(void) {
 
     size_t elf_size;
     uint8_t *elf = slurp(elf_path, &elf_size);
-    ASSERT(elf != NULL);
+    HXREQUIRE(elf != NULL);
 
-    ASSERT(fixture_init());
+    HXREQUIRE(fixture_init());
 
     /* Register the fake parent as a REAL scheduler VM so the async
      * machinery (block transition, reap, wake) operates exactly as
@@ -443,23 +445,23 @@ static void test_spawn_and_wait_minimal_elf(void) {
      * vm_sched_step applies after a real spawn ecall, which the
      * test's direct invoke_syscall dispatch bypasses) — so the
      * scheduler never tries to fetch an instruction from it. */
-    ASSERT(vm_sched_register_at(g_sys.sched, &g_cpu, 0) == 0);
+    HXREQUIRE(vm_sched_register_at(g_sys.sched, &g_cpu, 0) == 0);
     g_sys.vms[0] = &g_cpu;
 
     /* Write the ELF into the trashfs volume at /spawn.elf (looping on
      * short writes, since trashfs_write may return a partial count). */
     TrashfsFile tf;
-    ASSERT(trashfs_open(&g_trashfs_vol, "/spawn.elf",
+    HXREQUIRE(trashfs_open(&g_trashfs_vol, "/spawn.elf",
                         TRASHFS_O_CREAT | TRASHFS_O_TRUNC, &tf) == TRASHFS_OK);
     uint32_t done = 0;
     while (done < (uint32_t)elf_size) {
         uint32_t w = 0;
-        ASSERT(trashfs_write(&tf, elf + done, (uint32_t)elf_size - done,
+        HXREQUIRE(trashfs_write(&tf, elf + done, (uint32_t)elf_size - done,
                              &w, 0) == TRASHFS_OK);
-        ASSERT(w > 0);
+        HXREQUIRE(w > 0);
         done += w;
     }
-    ASSERT(done == (uint32_t)elf_size);
+    HXREQUIRE(done == (uint32_t)elf_size);
     trashfs_close(&tf);
     free(elf);
 
@@ -469,8 +471,8 @@ static void test_spawn_and_wait_minimal_elf(void) {
     (void)invoke_syscall(SYS_SPAWN_AND_WAIT, path, 0, 0, 0);
 
     /* Parent parked on a child. */
-    ASSERT_EQ_INT(g_cpu.block_reason, BLOCK_ON_CHILD);
-    ASSERT(g_cpu.block_child_vm != 0xffff);
+    HXREQUIRE_EQ_INT(g_cpu.block_reason, BLOCK_ON_CHILD);
+    HXREQUIRE(g_cpu.block_child_vm != 0xffff);
 
     /* Apply the block transition the scheduler would have applied
      * after a real spawn ecall (invoke_syscall's direct dispatch
@@ -486,11 +488,11 @@ static void test_spawn_and_wait_minimal_elf(void) {
     while (g_cpu.block_reason == BLOCK_ON_CHILD && guard-- > 0) {
         vm_system_step(&g_sys);
     }
-    ASSERT(guard > 0);                          /* didn't time out */
-    ASSERT_EQ_INT(g_cpu.block_reason, BLOCK_NONE);
+    HXREQUIRE(guard > 0);                          /* didn't time out */
+    HXREQUIRE_EQ_INT(g_cpu.block_reason, BLOCK_NONE);
 
     /* guest_minimal calls sys_exit(0); exit code masked to 8 bits. */
-    ASSERT_EQ_INT((int32_t)g_cpu.regs[VM_REG_A0], 0);
+    HXREQUIRE_EQ_INT((int32_t)g_cpu.regs[VM_REG_A0], 0);
 
     fixture_teardown();
 }
@@ -505,8 +507,8 @@ static void test_spawn_and_wait_minimal_elf(void) {
  * the same way the guest would see it), then calls the route_*
  * functions directly with a host-side buffer — proving the
  * routing path doesn't go through stdio at all. */
-static void test_route_functions_handle_file_fds(void) {
-    ASSERT(fixture_init());
+HXTEST(route_functions_handle_file_fds) {
+    HXREQUIRE(fixture_init());
 
     /* Create a file and write some content via the syscall path. */
     uint32_t path = put_string("/td0/routed.txt", 0);
@@ -514,43 +516,43 @@ static void test_route_functions_handle_file_fds(void) {
 
     int32_t fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, path,
                                  VM_O_RDWR | VM_O_CREAT, 0);
-    ASSERT(fd >= 3);
+    HXREQUIRE(fd >= 3);
 
     int32_t written = invoke_syscall(SYS_WRITE, (uint32_t)fd, data, 14, 0);
-    ASSERT_EQ_INT(14, written);
+    HXREQUIRE_EQ_INT(14, written);
 
     /* lseek to start. */
     int32_t pos = invoke_syscall(SYS_LSEEK, (uint32_t)fd, 0, VM_SEEK_SET, 0);
-    ASSERT_EQ_INT(0, pos);
+    HXREQUIRE_EQ_INT(0, pos);
 
     /* Read via the public routing function with a HOST buffer. */
     char host_buf[64];
     memset(host_buf, 0, sizeof(host_buf));
     int32_t rr = vm_host_fs_route_read(fd, host_buf, sizeof(host_buf));
-    ASSERT_EQ_INT(14, rr);
-    ASSERT_EQ_INT(0, memcmp(host_buf, "from the guest", 14));
+    HXREQUIRE_EQ_INT(14, rr);
+    HXREQUIRE_EQ_INT(0, memcmp(host_buf, "from the guest", 14));
 
     /* Write via the public routing function: overwrite the start. */
     pos = invoke_syscall(SYS_LSEEK, (uint32_t)fd, 0, VM_SEEK_SET, 0);
-    ASSERT_EQ_INT(0, pos);
+    HXREQUIRE_EQ_INT(0, pos);
     int32_t wr = vm_host_fs_route_write(fd, "FROM THE HOST!", 14);
-    ASSERT_EQ_INT(14, wr);
+    HXREQUIRE_EQ_INT(14, wr);
 
     /* Verify via the syscall path: the host-written bytes are visible. */
     pos = invoke_syscall(SYS_LSEEK, (uint32_t)fd, 0, VM_SEEK_SET, 0);
-    ASSERT_EQ_INT(0, pos);
+    HXREQUIRE_EQ_INT(0, pos);
     uint32_t guest_buf = 0x80000000 + 512;
     int32_t br = invoke_syscall(SYS_READ, (uint32_t)fd, guest_buf, 64, 0);
-    ASSERT_EQ_INT(14, br);
-    ASSERT_EQ_INT(0, memcmp(g_data + 512, "FROM THE HOST!", 14));
+    HXREQUIRE_EQ_INT(14, br);
+    HXREQUIRE_EQ_INT(0, memcmp(g_data + 512, "FROM THE HOST!", 14));
 
     /* Close via the public routing function. */
     int32_t cr = vm_host_fs_route_close(fd);
-    ASSERT_EQ_INT(0, cr);
+    HXREQUIRE_EQ_INT(0, cr);
 
     /* After close, a route_read on the same fd should fail. */
     rr = vm_host_fs_route_read(fd, host_buf, sizeof(host_buf));
-    ASSERT(rr < 0);
+    HXREQUIRE(rr < 0);
 
     fixture_teardown();
 }
@@ -559,16 +561,16 @@ static void test_route_functions_handle_file_fds(void) {
  * — they belong to the host's own SYS_READ/SYS_WRITE handlers. The
  * router returns a sentinel (VM_HOST_FS_NOT_OURS) to signal that
  * the caller should handle the fd itself. */
-static void test_route_functions_reject_stdio_fds(void) {
-    ASSERT(fixture_init());
+HXTEST(route_functions_reject_stdio_fds) {
+    HXREQUIRE(fixture_init());
 
     char host_buf[8];
     int32_t r0 = vm_host_fs_route_read(0, host_buf, 8);
-    ASSERT_EQ_INT(VM_HOST_FS_NOT_OURS, r0);
+    HXREQUIRE_EQ_INT(VM_HOST_FS_NOT_OURS, r0);
     int32_t r1 = vm_host_fs_route_write(1, "x", 1);
-    ASSERT_EQ_INT(VM_HOST_FS_NOT_OURS, r1);
+    HXREQUIRE_EQ_INT(VM_HOST_FS_NOT_OURS, r1);
     int32_t r2 = vm_host_fs_route_close(2);
-    ASSERT_EQ_INT(VM_HOST_FS_NOT_OURS, r2);
+    HXREQUIRE_EQ_INT(VM_HOST_FS_NOT_OURS, r2);
 
     fixture_teardown();
 }
@@ -577,8 +579,8 @@ static void test_route_functions_reject_stdio_fds(void) {
  *  Mount table API tests (M.3)
  * --------------------------------------------------------------- */
 
-static void test_mount_host_basic(void) {
-    ASSERT(fixture_init());
+HXTEST(mount_host_basic) {
+    HXREQUIRE(fixture_init());
 
     /* Create a host directory and a file in it. */
     char rootbuf[256];
@@ -588,30 +590,30 @@ static void test_mount_host_basic(void) {
         char path[256];
         snprintf(path, sizeof(path), "%s/hello.txt", root);
         FILE *f = fopen(path, "wb");
-        ASSERT_NOT_NULL(f);
+        HXREQUIRE((f) != NULL);
         fputs("hi from host", f);
         fclose(f);
     }
 
     /* Register as /h0 (read-only). */
-    ASSERT(vm_host_fs_mount_host("h0", root, false));
+    HXREQUIRE(vm_host_fs_mount_host("h0", root, false));
 
     /* Open and read back via the syscall. */
     uint32_t path = put_string("/h0/hello.txt", 0);
     int32_t fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, path,
                                  VM_O_RDONLY, 0);
-    ASSERT(fd >= 3);
+    HXREQUIRE(fd >= 3);
     uint32_t buf = 0x80000000 + 256;
     int32_t n = invoke_syscall(SYS_READ, (uint32_t)fd, buf, 64, 0);
-    ASSERT_EQ_INT(12, n);
-    ASSERT_EQ_INT(0, memcmp(g_data + 256, "hi from host", 12));
+    HXREQUIRE_EQ_INT(12, n);
+    HXREQUIRE_EQ_INT(0, memcmp(g_data + 256, "hi from host", 12));
     invoke_syscall(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
 
     /* Writes are rejected on a read-only mount. */
     uint32_t wpath = put_string("/h0/new.txt", 64);
     int32_t r = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, wpath,
                                 VM_O_WRONLY | VM_O_CREAT, 0);
-    ASSERT_EQ_INT(-(int)VM_EROFS, (int)r);
+    HXREQUIRE_EQ_INT(-(int)VM_EROFS, (int)r);
 
     fixture_teardown();
     /* Cleanup the temp dir. */
@@ -623,22 +625,22 @@ static void test_mount_host_basic(void) {
     }
 }
 
-static void test_mount_host_writable(void) {
-    ASSERT(fixture_init());
+HXTEST(mount_host_writable) {
+    HXREQUIRE(fixture_init());
 
     char rootbuf[256];
     const char *root = tp_path(rootbuf, sizeof rootbuf, "microgarbage_mount_test_rw");
     tp_mkdir(root);
-    ASSERT(vm_host_fs_mount_host("h0", root, true));
+    HXREQUIRE(vm_host_fs_mount_host("h0", root, true));
 
     /* Write a file. */
     uint32_t path = put_string("/h0/new.txt", 0);
     int32_t fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, path,
                                  VM_O_WRONLY | VM_O_CREAT, 0);
-    ASSERT(fd >= 3);
+    HXREQUIRE(fd >= 3);
     uint32_t data = put_string("payload", 64);
     int32_t w = invoke_syscall(SYS_WRITE, (uint32_t)fd, data, 7, 0);
-    ASSERT_EQ_INT(7, w);
+    HXREQUIRE_EQ_INT(7, w);
     invoke_syscall(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
 
     /* Verify via the host fs that the file actually appeared. */
@@ -646,102 +648,83 @@ static void test_mount_host_writable(void) {
         char p[256];
         snprintf(p, sizeof(p), "%s/new.txt", root);
         FILE *f = fopen(p, "rb");
-        ASSERT_NOT_NULL(f);
+        HXREQUIRE((f) != NULL);
         char buf[16] = {0};
         size_t r = fread(buf, 1, sizeof(buf) - 1, f);
         fclose(f);
-        ASSERT_EQ_INT(7, (int)r);
-        ASSERT_EQ_INT(0, memcmp(buf, "payload", 7));
+        HXREQUIRE_EQ_INT(7, (int)r);
+        HXREQUIRE_EQ_INT(0, memcmp(buf, "payload", 7));
         remove(p);
     }
     rmdir(root);
     fixture_teardown();
 }
 
-static void test_mount_dotdot_rejected(void) {
-    ASSERT(fixture_init());
+HXTEST(mount_dotdot_rejected) {
+    HXREQUIRE(fixture_init());
 
     char rootbuf[256];
     const char *root = tp_path(rootbuf, sizeof rootbuf, "microgarbage_mount_test_esc");
     tp_mkdir(root);
-    ASSERT(vm_host_fs_mount_host("h0", root, false));
+    HXREQUIRE(vm_host_fs_mount_host("h0", root, false));
 
     /* Try to escape with ../. Always EPERM, regardless of whether
      * the target exists. */
     uint32_t p1 = put_string("/h0/../etc/passwd", 0);
     int32_t r1 = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, p1,
                                  VM_O_RDONLY, 0);
-    ASSERT_EQ_INT(-(int)VM_EPERM, (int)r1);
+    HXREQUIRE_EQ_INT(-(int)VM_EPERM, (int)r1);
 
     /* Even .. at the very top. */
     uint32_t p2 = put_string("/h0/..", 64);
     int32_t r2 = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, p2,
                                  VM_O_RDONLY, 0);
-    ASSERT_EQ_INT(-(int)VM_EPERM, (int)r2);
+    HXREQUIRE_EQ_INT(-(int)VM_EPERM, (int)r2);
 
     rmdir(root);
     fixture_teardown();
 }
 
-static void test_mount_invalid_names(void) {
-    ASSERT(fixture_init());
+HXTEST(mount_invalid_names) {
+    HXREQUIRE(fixture_init());
 
     /* Empty, too long, and bad characters all rejected. */
-    ASSERT(!vm_host_fs_mount_trashfs("",                     &g_trashfs_vol));
-    ASSERT(!vm_host_fs_mount_trashfs("toolongnameisawful_x", &g_trashfs_vol));
-    ASSERT(!vm_host_fs_mount_trashfs("bad/slash",            &g_trashfs_vol));
-    ASSERT(!vm_host_fs_mount_trashfs("bad.dot",              &g_trashfs_vol));
-    ASSERT(!vm_host_fs_mount_trashfs("bad space",            &g_trashfs_vol));
+    HXREQUIRE(!vm_host_fs_mount_trashfs("",                     &g_trashfs_vol));
+    HXREQUIRE(!vm_host_fs_mount_trashfs("toolongnameisawful_x", &g_trashfs_vol));
+    HXREQUIRE(!vm_host_fs_mount_trashfs("bad/slash",            &g_trashfs_vol));
+    HXREQUIRE(!vm_host_fs_mount_trashfs("bad.dot",              &g_trashfs_vol));
+    HXREQUIRE(!vm_host_fs_mount_trashfs("bad space",            &g_trashfs_vol));
     /* Good ones. */
-    ASSERT(vm_host_fs_mount_trashfs("a",        &g_trashfs_vol));
-    ASSERT(vm_host_fs_mount_trashfs("td-1",     &g_trashfs_vol));
-    ASSERT(vm_host_fs_mount_trashfs("UPPER_OK", &g_trashfs_vol));
+    HXREQUIRE(vm_host_fs_mount_trashfs("a",        &g_trashfs_vol));
+    HXREQUIRE(vm_host_fs_mount_trashfs("td-1",     &g_trashfs_vol));
+    HXREQUIRE(vm_host_fs_mount_trashfs("UPPER_OK", &g_trashfs_vol));
     /* Duplicate name rejected. */
-    ASSERT(!vm_host_fs_mount_trashfs("a", &g_trashfs_vol));
+    HXREQUIRE(!vm_host_fs_mount_trashfs("a", &g_trashfs_vol));
 
     fixture_teardown();
 }
 
-static void test_mount_count_and_unmount(void) {
-    ASSERT(fixture_init());
+HXTEST(mount_count_and_unmount) {
+    HXREQUIRE(fixture_init());
 
     /* fixture_init already added one (td0). */
-    ASSERT_EQ_INT(1, (int)vm_host_fs_mount_count());
+    HXREQUIRE_EQ_INT(1, (int)vm_host_fs_mount_count());
 
-    ASSERT(vm_host_fs_mount_trashfs("td1", &g_trashfs_vol));
-    ASSERT_EQ_INT(2, (int)vm_host_fs_mount_count());
+    HXREQUIRE(vm_host_fs_mount_trashfs("td1", &g_trashfs_vol));
+    HXREQUIRE_EQ_INT(2, (int)vm_host_fs_mount_count());
 
-    ASSERT(vm_host_fs_mount_trashfs("td2", &g_trashfs_vol));
-    ASSERT_EQ_INT(3, (int)vm_host_fs_mount_count());
+    HXREQUIRE(vm_host_fs_mount_trashfs("td2", &g_trashfs_vol));
+    HXREQUIRE_EQ_INT(3, (int)vm_host_fs_mount_count());
 
     /* Unmount the middle one. The count drops; td0 and td2 still
      * resolvable. */
-    ASSERT(vm_host_fs_unmount("td1"));
-    ASSERT_EQ_INT(2, (int)vm_host_fs_mount_count());
+    HXREQUIRE(vm_host_fs_unmount("td1"));
+    HXREQUIRE_EQ_INT(2, (int)vm_host_fs_mount_count());
 
     /* Unmount a non-existent one fails cleanly. */
-    ASSERT(!vm_host_fs_unmount("nope"));
+    HXREQUIRE(!vm_host_fs_unmount("nope"));
 
     fixture_teardown();
 }
 
-int main(void) {
-    TEST_SUITE("vm_host_fs");
-    RUN(test_openat_create_writes_and_reads_back);
-    RUN(test_openat_nonexistent_returns_enoent);
-    RUN(test_openat_wrong_dirfd_rejected);
-    RUN(test_mkdirat_and_readdir);
-    RUN(test_unlinkat_removes_file);
-    RUN(test_lseek_set_cur_end);
-    RUN(test_open_fd_limit);
-    RUN(test_path_translation_rejects_bare_paths);
-    RUN(test_spawn_and_wait_minimal_elf);
-    RUN(test_route_functions_handle_file_fds);
-    RUN(test_route_functions_reject_stdio_fds);
-    RUN(test_mount_host_basic);
-    RUN(test_mount_host_writable);
-    RUN(test_mount_dotdot_rejected);
-    RUN(test_mount_invalid_names);
-    RUN(test_mount_count_and_unmount);
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

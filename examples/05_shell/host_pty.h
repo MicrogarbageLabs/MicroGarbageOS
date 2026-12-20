@@ -18,6 +18,7 @@
 #define HOST_PTY_H
 
 #include <stdbool.h>
+#include "vm/vm_system.h"
 
 /* PTY transport requires posix_openpt + grantpt + unlockpt + ptsname.
  * Available on Linux, BSD, macOS, and Cygwin (POSIX-compliant). Not
@@ -29,14 +30,12 @@
 
 #ifdef PTY_MODE_SUPPORTED
 
-struct VmSystem;
-
 /* Open a pty pair, print the slave path on stderr, set the slave
  * line discipline to raw (what TUI demos want), and install the
  * pty as the process-default transport via vm_host_set_transport.
  * Returns true on success. Stdio handlers must have been installed
  * by the caller already — this function only sets the transport. */
-bool pty_install(struct VmSystem *sys);
+bool pty_install(VmSystem *sys);
 
 #endif /* PTY_MODE_SUPPORTED */
 

@@ -14,18 +14,17 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "audio_wav_read"
+#include "hxtests.h"
 #include "audio/audio_sink.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, msg) do {                                   \
-    if (cond) { g_pass++; }                                     \
-    else { g_fail++; printf("  FAIL  %s  (%s:%d)\n",            \
-                            msg, __FILE__, __LINE__); }         \
-} while (0)
+/* CHECK(cond, why): a check that keeps going; why shows in its failure. */
+#define CHECK(cond, why) HXCHECK((cond) && (why))
 
 static void put_u32(uint8_t *p, uint32_t v) {
     p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8); p[2]=(uint8_t)(v>>16); p[3]=(uint8_t)(v>>24);
@@ -64,7 +63,7 @@ static size_t build_wav(uint8_t *buf, uint16_t channels, uint16_t bits,
 }
 
 /* ---- stereo 16-bit parse + downmix ---- */
-static void test_stereo16(void) {
+HXTEST(stereo16) {
     int16_t pcm[8] = { 100,200, 300,400, -100,-300, 1000,-1000 }; /* 4 frames LR */
     uint8_t wav[256];
     size_t len = build_wav(wav, 2, 16, 44100, (uint8_t*)pcm, sizeof(pcm), 0);
@@ -86,7 +85,7 @@ static void test_stereo16(void) {
 }
 
 /* ---- mono 16-bit parse (no downmix) ---- */
-static void test_mono16(void) {
+HXTEST(mono16) {
     int16_t pcm[4] = { 11, -22, 333, -444 };
     uint8_t wav[256];
     size_t len = build_wav(wav, 1, 16, 22050, (uint8_t*)pcm, sizeof(pcm), 0);
@@ -104,7 +103,7 @@ static void test_mono16(void) {
 }
 
 /* ---- mono 8-bit parse (u8 -> s16 promotion) ---- */
-static void test_mono8(void) {
+HXTEST(mono8) {
     uint8_t pcm[4] = { 128, 255, 0, 192 };   /* center, max, min, 0.5 */
     uint8_t wav[256];
     size_t len = build_wav(wav, 1, 8, 8000, pcm, sizeof(pcm), 0);
@@ -122,7 +121,7 @@ static void test_mono8(void) {
 }
 
 /* ---- chunk-walking past an extra LIST chunk ---- */
-static void test_extra_chunk(void) {
+HXTEST(extra_chunk) {
     int16_t pcm[4] = { 5,5, 9,9 };           /* 2 stereo frames */
     uint8_t wav[256];
     size_t len = build_wav(wav, 2, 16, 44100, (uint8_t*)pcm, sizeof(pcm), 1);
@@ -137,7 +136,7 @@ static void test_extra_chunk(void) {
 }
 
 /* ---- rejections ---- */
-static void test_rejections(void) {
+HXTEST(rejections) {
     WavInfo info;
     uint8_t junk[64];
     memset(junk, 0, sizeof(junk));
@@ -160,12 +159,5 @@ static void test_rejections(void) {
     CHECK(n == 2, "conversion clamps to available frames");
 }
 
-int main(void) {
-    test_stereo16();
-    test_mono16();
-    test_mono8();
-    test_extra_chunk();
-    test_rejections();
-    printf("%d passed, %d failed\n", g_pass, g_fail);
-    return g_fail ? 1 : 0;
-}
+HXTESTS_MAIN()
+

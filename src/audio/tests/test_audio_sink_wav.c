@@ -12,6 +12,9 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "audio_sink_wav"
+#include "hxtests.h"
 #include "audio/audio_sink.h"
 #include "test_portable.h"
 
@@ -19,12 +22,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, msg) do {                                   \
-    if (cond) { g_pass++; }                                     \
-    else { g_fail++; printf("  FAIL  %s  (%s:%d)\n",            \
-                            msg, __FILE__, __LINE__); }         \
-} while (0)
+/* CHECK(cond, why): a check that keeps going; why shows in its failure. */
+#define CHECK(cond, why) HXCHECK((cond) && (why))
 
 static uint32_t rd_u32le(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
@@ -34,7 +33,7 @@ static uint16_t rd_u16le(const uint8_t *p) {
     return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
 }
 
-int main(void) {
+HXTEST(write_and_read_back) {
     char pathbuf[256];
     const char *path = tp_path(pathbuf, sizeof pathbuf, "test_sink_out.wav");
     const uint32_t rate = 44100;
@@ -58,7 +57,7 @@ int main(void) {
     /* Read the file back raw. */
     FILE *fp = fopen(path, "rb");
     CHECK(fp != NULL, "reopen written wav");
-    if (!fp) { printf("%d passed, %d failed\n", g_pass, g_fail); return 1; }
+    HXREQUIRE(fp != NULL);
     fseek(fp, 0, SEEK_END);
     long sz = ftell(fp);
     fseek(fp, 0, SEEK_SET);
@@ -97,6 +96,6 @@ int main(void) {
 
     free(buf); free(pcm);
     remove(path);
-    printf("%d passed, %d failed\n", g_pass, g_fail);
-    return g_fail ? 1 : 0;
 }
+
+HXTESTS_MAIN()

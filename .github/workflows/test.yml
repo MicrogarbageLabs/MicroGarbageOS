@@ -1,0 +1,106 @@
+# Runs the unit tests through hxci (https://github.com/MicrogarbageLabs/hxci)
+# on every push and pull request, and for build.yml before a release or a
+# nightly.
+#
+#   Linux:   ci/build.sh builds the three Linux targets' test programs (clang),
+#            the RISC-V guests the VM tests load (clang + lld), and hxci runs
+#            them all. The Windows targets are cross-built here with MinGW-w64.
+#   Windows: hxci.exe runs those Windows test programs natively.
+#
+# ci/build.sh follows microgarbage.hxproj, which is what builds locally with
+# hxide. The JUnit files and hxci's run directory are kept when a run fails.
+name: test
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  HXCI_REPO: https://github.com/MicrogarbageLabs/hxci.git
+
+jobs:
+  linux:
+    name: Linux (and the Windows build)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: MicrogarbageOS
+      - name: Clone hxci
+        run: |
+          git clone --quiet --depth 1 "$HXCI_REPO" hxci
+          echo "hxci $(git -C hxci rev-parse --short HEAD)"
+      - name: Install MinGW-w64 and lld
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 lld
+      - name: Build hxci (Linux, and hxci.exe for the Windows job)
+        working-directory: hxci
+        run: |
+          cc -std=c99 -O2 -o hxci $(ls src/*.c | grep -v plat_win32)
+          x86_64-w64-mingw32-gcc -std=c99 -O2 -static -o hxci.exe $(ls src/*.c | grep -v plat_posix)
+          ./hxci version
+
+      - name: Build the guests and the Linux tests
+        working-directory: MicrogarbageOS
+        run: |
+          ci/build.sh guests
+          for t in linux linux-presched linux-audio-small; do ci/build.sh $t; done
+      - name: Test (Linux)
+        working-directory: MicrogarbageOS
+        run: ../hxci/hxci run --no-cache --junit build/junit-linux.xml
+
+      - name: Build the Windows tests
+        working-directory: MicrogarbageOS
+        run: for t in windows windows-presched windows-audio-small; do ci/build.sh $t; done
+      - name: Hand the Windows tests to the Windows job
+        run: |
+          mkdir -p win
+          cp hxci/hxci.exe win/
+          cd MicrogarbageOS
+          tar cf ../win/tests.tar build/windows*/debug/*.exe examples/*/build/*.elf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-tests
+          path: win/
+
+      - name: Keep the results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hxci-results-linux
+          path: |
+            MicrogarbageOS/build/junit-linux.xml
+            MicrogarbageOS/build/hxci_temp/runs/
+          if-no-files-found: ignore
+
+  windows:
+    name: Windows
+    needs: linux
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-tests
+          path: win
+      - name: Unpack the Windows tests
+        run: tar xf win/tests.tar
+      - name: Test (Windows)
+        run: win/hxci.exe --config hxci-windows.toml run --no-cache --junit build/junit-windows.xml
+      - name: Keep the results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hxci-results-windows
+          path: |
+            build/junit-windows.xml
+            build/hxci_temp/runs/
+          if-no-files-found: ignore

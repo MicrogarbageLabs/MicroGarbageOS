@@ -1,0 +1,122 @@
+# Microgarbage OS -- built and tested with hxide (github.com/MicrogarbageLabs/hxide).
+# hxci (github.com/MicrogarbageLabs/hxci) is a sibling checkout (../hxci): the
+# tests use its hxtests.h, one test program per file under src/*/tests/.
+#
+#   hxide build                         build/... and dist/linux/debug/libmicrogarbage.a
+#   hxide test --all-targets            every suite on Linux, then under wine for Windows
+#   hxide test san -t linux             the Linux suites under the address and UB sanitizers
+#                                       (12 tests still trip UBSan in fixed_point.h and audio_mixer.c)
+#   hxide build release --all-targets   the library for Linux and for Windows (MinGW-w64)
+#   hxide dist                          dist/packages/: the shell host, library and headers, per platform
+#
+# Three builds of the same sources each get a target, because their settings
+# change what the library is: the cooperative scheduler (the default), the
+# preemptive one (GARBAGE_SCHED_MODE=1), and a tiny audio pool and arbiter
+# that make the pool's edge cases reachable in a test.
+
+name    = microgarbage
+kind    = lib
+std.c   = c11
+cflags  = -Wall -Wextra -Wpedantic
+incdir  = include ../hxci/include
+test    = src/*/tests/**
+exclude = examples/ docs/
+exclude = src/host/platform_stub.c   # a template for porting to a new target, not part of a build
+exclude = src/host/platform_win.c src/vm/channel_win32.c src/vm/vm_host_stdio_win32.c
+exclude = src/audio/audio_sink_wasapi.c src/audio/audio_sink_waveout.c   # Windows only: the Windows targets bring them back
+libs    = m pthread
+
+[release]
+cflags  = -O2
+
+[config san]                         # the address and undefined-behaviour sanitizers
+cflags  = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined
+ldflags = -fsanitize=address,undefined
+
+# ---- Linux -------------------------------------------------------------
+
+[target linux]                       # libmicrogarbage.a and most suites
+exclude = src/vm/tests/test_presched*.c
+exclude = src/audio/tests/test_audio_pool.c src/audio/tests/test_audio_arbiter.c src/audio/tests/test_audio_pool_stream.c
+
+[target linux-presched]              # the preemptive scheduler's suites
+name    = microgarbage-presched
+defines = GARBAGE_SCHED_MODE=1
+exclude = src/*/tests/** !src/vm/tests/test_presched*.c
+
+[target linux-audio-small]           # the audio pool and arbiter, shrunk to reach their limits
+name    = microgarbage-audio-small
+defines = AUDIO_POOL_BLOCK_SIZE=64 AUDIO_ARBITER_MAX_TRACKS=4
+exclude = src/*/tests/** !src/audio/tests/test_audio_pool.c !src/audio/tests/test_audio_arbiter.c !src/audio/tests/test_audio_pool_stream.c
+
+[target shell]                       # the OS on Linux: the 05_shell host (run it as host shell.elf)
+name    = host
+kind    = exe
+main    = examples/05_shell/host.c
+exclude = src/*/tests/** !examples/05_shell/ examples/05_shell/host_files_src/ examples/05_shell/tools/
+exclude = examples/05_shell/shell.c examples/05_shell/audio_stress.c examples/05_shell/transport_template.c
+
+# ---- Windows (cross-compiled with MinGW-w64; tests run under wine) ------
+
+[target windows]
+cc      = x86_64-w64-mingw32-gcc
+libs    = winmm ws2_32 ole32
+ldflags = -static
+exclude = src/host/platform_posix.c src/vm/channel_thread.c   # Win32 threads and channel instead
+exclude = !src/host/platform_win.c !src/vm/channel_win32.c !src/vm/vm_host_stdio_win32.c
+exclude = !src/audio/audio_sink_wasapi.c !src/audio/audio_sink_waveout.c
+exclude = src/vm/tests/test_presched*.c
+exclude = src/audio/tests/test_audio_pool.c src/audio/tests/test_audio_arbiter.c src/audio/tests/test_audio_pool_stream.c
+
+[target windows-presched]
+name    = microgarbage-presched
+cc      = x86_64-w64-mingw32-gcc
+libs    = winmm ws2_32 ole32
+ldflags = -static
+exclude = src/host/platform_posix.c src/vm/channel_thread.c   # Win32 threads and channel instead
+exclude = !src/host/platform_win.c !src/vm/channel_win32.c !src/vm/vm_host_stdio_win32.c
+exclude = !src/audio/audio_sink_wasapi.c !src/audio/audio_sink_waveout.c
+defines = GARBAGE_SCHED_MODE=1
+exclude = src/*/tests/** !src/vm/tests/test_presched*.c
+
+[target windows-audio-small]
+name    = microgarbage-audio-small
+cc      = x86_64-w64-mingw32-gcc
+libs    = winmm ws2_32 ole32
+ldflags = -static
+exclude = src/host/platform_posix.c src/vm/channel_thread.c   # Win32 threads and channel instead
+exclude = !src/host/platform_win.c !src/vm/channel_win32.c !src/vm/vm_host_stdio_win32.c
+exclude = !src/audio/audio_sink_wasapi.c !src/audio/audio_sink_waveout.c
+defines = AUDIO_POOL_BLOCK_SIZE=64 AUDIO_ARBITER_MAX_TRACKS=4
+exclude = src/*/tests/** !src/audio/tests/test_audio_pool.c !src/audio/tests/test_audio_arbiter.c !src/audio/tests/test_audio_pool_stream.c
+
+[target shell-windows]               # host.exe
+name    = host
+kind    = exe
+main    = examples/05_shell/host.c
+cc      = x86_64-w64-mingw32-gcc
+libs    = winmm ws2_32 ole32
+ldflags = -static
+defines = __USE_MINGW_ANSI_STDIO=1
+exclude = src/host/platform_posix.c src/vm/channel_thread.c   # Win32 threads and channel instead
+exclude = !src/host/platform_win.c !src/vm/channel_win32.c !src/vm/vm_host_stdio_win32.c
+exclude = !src/audio/audio_sink_wasapi.c !src/audio/audio_sink_waveout.c
+exclude = src/*/tests/** !examples/05_shell/ examples/05_shell/host_files_src/ examples/05_shell/tools/
+exclude = examples/05_shell/shell.c examples/05_shell/audio_stress.c examples/05_shell/transport_template.c
+
+# ---- Packages: hxide dist (run ci/build.sh guests first for shell.elf) ----
+# The release build of the shell host with its shell, the library and its
+# headers. CI makes the same with ci/build.sh dist, for releases and nightlies.
+
+[package linux]
+targets = shell linux
+files   = examples/05_shell/build/shell.elf examples/05_shell/vm.cfg.example
+files   = include docs README.md LICENSE
+folder  = microgarbage-linux-x86_64
+
+[package windows]
+targets = shell-windows windows
+files   = examples/05_shell/build/shell.elf examples/05_shell/vm.cfg.example
+files   = include docs README.md LICENSE
+crlf    = vm.cfg.example
+folder  = microgarbage-windows-x86_64

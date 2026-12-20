@@ -13,6 +13,9 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "audio_file_stream"
+#include "hxtests.h"
 #include "audio/audio_file_stream.h"
 #include "audio/audio_sink.h"
 
@@ -20,12 +23,8 @@
 #include <string.h>
 #include <stdint.h>
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, msg) do {                                   \
-    if (cond) { g_pass++; }                                     \
-    else { g_fail++; printf("  FAIL  %s  (%s:%d)\n",            \
-                            msg, __FILE__, __LINE__); }         \
-} while (0)
+/* CHECK(cond, why): a check that keeps going; why shows in its failure. */
+#define CHECK(cond, why) HXCHECK((cond) && (why))
 
 /* ---- in-memory file + mock reader ---- */
 typedef struct { const uint8_t *buf; uint32_t len; uint32_t pos; } MemFile;
@@ -80,7 +79,7 @@ static int16_t  g_dst[12000];   /* stereo16: 2 int16 per frame */
 
 #define N_MONO 5000
 
-static void test_mono_promoted_to_stereo(void) {
+HXTEST(mono_promoted_to_stereo) {
     for (int i = 0; i < N_MONO; i++) g_src[i] = (int16_t)i;
     uint32_t len = build_wav16(g_wav, 1, 44100, g_src, N_MONO);
 
@@ -122,7 +121,7 @@ static void test_mono_promoted_to_stereo(void) {
     audio_file_stream_close(&ctx);
 }
 
-static void test_stereo_preserved(void) {
+HXTEST(stereo_preserved) {
     const uint32_t nf = 2000;
     for (uint32_t i = 0; i < nf; i++) {
         g_src[i*2]   = (int16_t)i;          /* L */
@@ -153,9 +152,5 @@ static void test_stereo_preserved(void) {
     audio_file_stream_close(&ctx);
 }
 
-int main(void) {
-    test_mono_promoted_to_stereo();
-    test_stereo_preserved();
-    printf("%d passed, %d failed\n", g_pass, g_fail);
-    return g_fail ? 1 : 0;
-}
+HXTESTS_MAIN()
+

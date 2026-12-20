@@ -301,179 +301,18 @@
 #define SYS_AUDIO_LOAD_WAV     1169  /* (path) → object handle; host parses a .wav */
 #define SYS_AUDIO_STREAM_WAV   1170  /* (path) → voice; host streams a long .wav   */
 /* PCM streaming voice — guest pushes raw int16 stereo frames into a
- * mixer channel one chunk at a time. Used by FMV2 playback (per-frame
- * audio chunk demuxed from the muxed video file and fed straight to
- * the mixer) and any other live-PCM source (procedural music, network
- * voice, …). The mixer's per-channel source-rate interpolator handles
+ * mixer channel one chunk at a time, for any live-PCM source
+ * (procedural music, decoded streams, network voice, …). The mixer's per-channel source-rate interpolator handles
  * any sample-rate mismatch with the mixer output rate. */
 #define SYS_AUDIO_PCM_STREAM_OPEN  1171  /* (rate, channels) → voice or 0           */
 #define SYS_AUDIO_PCM_STREAM_FEED  1172  /* (voice, frames_buf, frame_count) → fed  */
 #define SYS_AUDIO_PCM_STREAM_CLOSE 1173  /* (voice) → 0 or -errno                   */
 /* 1174..1175 reserved for audio */
 
-/* --- Cart coprocessor staging (1180..1199) ---
- *
- * The mgapi cart runtime stages per-frame PPU payload into the 64 KB
- * cart window the SNES side sees. Guests use these to drive an
- * actual SNES (via bsnes-plus mapper on Windows, real cart bus on the
- * M7). NOT installed by vm_system_init; the embedder calls
- * vm_host_install_copro from inside mgapi_vm_init. */
-#define SYS_COPRO_STAGE_PAYLOAD   1180  /* (window_off, guest_buf, size) → 0/-errno */
-#define SYS_COPRO_STAGE_DMA_SLOT  1181  /* (slot, bbus, dmap, src, size, prep) → 0   */
-#define SYS_COPRO_FRAME_COMMIT    1182  /* (frame_ready_byte) → 0                    */
-#define SYS_COPRO_READ_PADS       1183  /* (out_buf_4xu16) → 0; latest joypads       */
-#define SYS_COPRO_WAIT_VBLANK     1184  /* () → 0; blocks until frame consumed       */
-
-/* L2 allocator (1185..1189): the system-wide bulk-storage pool that
- * lives in the upper half of SHARED (0xE000_0000+). The handler
- * returns a guest VA the caller can dereference directly — the VM
- * translates 0xE000_0000-range accesses into the L2 backing. */
-#define SYS_L2_ALLOC              1185  /* (size, align) → guest VA, or 0 (OOM)      */
-#define SYS_L2_FREE               1186  /* (guest_va) → 0                            */
-#define SYS_L2_STATS              1187  /* (out_struct_ptr) → 0/-errno               */
-
-/* Cart reset awareness (1188..1189):
- * RESET_COUNT lets the guest detect "the SNES was reset" by polling a
- * monotonically-incrementing counter. The handler bumps it each time
- * mgapi_cart_reset_begin runs; guests compare against a snapshot from
- * the prior iteration to decide whether to reload state.
- *
- * RESET_ACK is reserved for a future opt-in "guest is ready, release
- * reset early" handshake; not implemented yet. */
-#define SYS_COPRO_RESET_COUNT     1188  /* () → uint32 reset counter (always non-neg) */
-#define SYS_COPRO_RESET_ACK       1189  /* RESERVED for future use                    */
-
-/* --- Game-facing cart API (1190..1219), spec at docs/game-api.md ---
- *
- * The mg_* guest library (examples/common/guest/mg_*.{h,c}) wraps these
- * with the customer-facing names (mg_sprite_set, mg_bg_set_tile, etc.).
- * Game programmers don't call SYS_MG_* directly. See docs/game-api.md
- * for the full contract and rationale for each shape decision.
- *
- * Result semantics: calls that DMA return MgResult (0 = MG_OK,
- * negative = MG_ERR_*). Calls that mutate shadow buffers (sprite_set
- * and similar) have no DMA cost and return 0 unconditionally. */
-
-/* OAM (1190..1199) — sprites + slot allocator + snapshot. */
-#define SYS_MG_SPRITE_SET         1190  /* (slot, *MgSprite) → 0           */
-#define SYS_MG_SPRITE_MOVE        1191  /* (slot, x, y) → 0                */
-#define SYS_MG_SPRITE_HIDE        1192  /* (slot) → 0                      */
-#define SYS_MG_SPRITE_GET         1193  /* (slot, *out_MgSprite) → 0       */
-#define SYS_MG_SPRITES_CLEAR_ALL  1194  /* () → 0                          */
-#define SYS_MG_SPRITE_SIZES       1195  /* (MgSpriteSizes pair) → 0        */
-#define SYS_MG_SPRITE_CHR_BASE    1196  /* (base0_word, base1_word) → 0    */
-#define SYS_MG_SPRITE_ALLOC       1197  /* (count) → first slot or -1      */
-#define SYS_MG_SPRITE_FREE        1198  /* (first, count) → 0              */
-#define SYS_MG_OAM_SNAP_RESTORE   1199  /* (op, *buf_544): op 0=snap 1=rst */
-
-/* BG (1200..1209) — modes, tilemap shadow + direct, scroll, effects. */
-#define SYS_MG_BG_MODE            1200  /* (MgBgMode) → 0                  */
-#define SYS_MG_BG_SETUP           1201  /* (layer, tmap_w, size, chr_w)→0  */
-#define SYS_MG_BG_ENABLE          1202  /* (layer, main_bit | sub_bit) → 0 */
-#define SYS_MG_BG_SET_TILE        1203  /* (layer, x, y, cell_word) → 0    */
-#define SYS_MG_BG_GET_TILE        1204  /* (layer, x, y, *out_cell) → 0    */
-#define SYS_MG_BG_BLIT            1205  /* (layer, x, y, *cells, n) → 0    */
-#define SYS_MG_BG_UPLOAD          1206  /* (layer, x, y, *cells, n) → res  */
-#define SYS_MG_BG_SCROLL          1207  /* (layer, hx, vy) → 0             */
-#define SYS_MG_BG_MOSAIC          1208  /* (size, layer_mask) → 0          */
-#define SYS_MG_BG_MAIN_PRIORITY   1209  /* (layer, hi_flag) → 0            */
-
-/* Mode 7 + HDMA (1210..1214). */
-#define SYS_MG_MODE7_SET          1210  /* (*MgMode7Params) → 0            */
-#define SYS_MG_MODE7_WRAP         1211  /* (MgMode7Wrap) → 0               */
-#define SYS_MG_HDMA_SETUP         1212  /* (*MgHdmaCfg) → 0                */
-#define SYS_MG_HDMA_UPLOAD        1213  /* (channel, *table, len) → res    */
-#define SYS_MG_HDMA_ENABLE        1214  /* (channel, on_bit) → 0           */
-
-/* GFX (1215..1218) + panic (1219). */
-#define SYS_MG_CHR_UPLOAD         1215  /* (vram_word, *src, bytes) → res  */
-#define SYS_MG_PALETTE_WRITE      1216  /* (start, count, *src, fmt) → 0
-                                         *   fmt: 0=bgr555 word source,
-                                         *        1=rgb24 byte source.    */
-#define SYS_MG_PALETTE_SNAP_RESTORE 1217 /* (op, *buf_512): 0=snap, 1=rst */
-#define SYS_MG_PACK_CHR           1218  /* (*dst, *src_linear, tiles, bpp) */
-#define SYS_MG_PANIC              1219  /* (*msg_cstr) → noreturn          */
-
-/* Frame-state introspection + force-blank (1220). One multiplexed
- * ecall to keep the SYS_MG_* range tight; op-code in a0:
- *
- *   op 0  get slots_remaining   → uint8  (0..8)
- *   op 1  get bytes_remaining   → uint16 (0..~6479)
- *   op 2  get force_blank_top   → uint8
- *   op 3  get force_blank_bot   → uint8
- *   op 4  set force_blank       (a1 = top, a2 = bottom) → 0
- */
-#define SYS_MG_FRAME_STATE        1220
-
-/* Opt-in PPU reset (1221). A child VM calls this when it wants to
- * start from a known-zero PPU state regardless of what the parent left
- * behind. The next mg_frame_commit's DMA list will include CGRAM/OAM
- * full-zero writes plus a VRAM-fill slot that wipes all 32K VRAM words
- * to $0000. Skip the call if you want to inherit parent graphics
- * (e.g., for sub-window blits or shared-overlay UIs). */
-#define SYS_MG_PPU_CLEAN_SLATE    1221  /* () → 0 */
-
-/* --- Stream arbiter (1223..1226) ---
- *
- * Guest registers an already-open vm_host_fs fd as a streaming
- * source with the host-side round-robin arbiter (see
- * include/io/stream_arbiter.h). The arbiter reads chunk_bytes at
- * a time into a per-stream SPSC ring, ahead of the guest's
- * consumption — so the guest's per-iter consume returns
- * immediately if the ring has a chunk staged, or returns "empty"
- * for the guest to poll with sleep_ticks.
- *
- * Motivation: matches the music-stream pattern (file→ring→mixer)
- * for any guest, and on the MCU port becomes the single SD-bus
- * scheduler that prevents one stream from starving another.
- */
-#define SYS_STREAM_REGISTER  1223  /* (fd, chunk_bytes, depth) → handle/-errno */
-#define SYS_STREAM_CONSUME   1224  /* (handle, dst, dst_cap) → bytes copied (=chunk_bytes), 0=empty, -1=EOF */
-#define SYS_STREAM_CLOSE     1225  /* (handle) → 0 or -errno */
-#define SYS_STREAM_EOF       1226  /* (handle) → 1 if drained and EOF, else 0 */
-
-/* v2.18: install a per-app custom NMI handler. Guest passes a buffer
- * of 65816 machine code; host copies into the cart-window NMI region
- * and bumps a version counter the SNES kernel polls in @loop. The
- * kernel copies to WRAM at $0E00 and updates RAMVEC_NMI on next poll
- * (within one frame). Handler bytes are run from WRAM (no cart-bus
- * read per instruction). See include/mg_nmi.h for the builder API.
- *   args: (const void *code, uint32_t size)
- *   ret:  0 on success; -EINVAL if size > 1024 or code is bad. */
-#define SYS_MG_NMI_INSTALL   1227  /* (code, size) → 0 or -errno */
-#define SYS_MG_HIRQ_INSTALL  1228  /* (code, size) → 0 or -errno, v2.26 */
-#define SYS_MG_HIRQ_CONFIGURE 1229 /* (vtime, htime, nmitimen_bits) → 0, v2.26 */
-#define SYS_MG_KERNEL_LAYOUT  1230 /* (top_lb, bottom_lb) → 0, v2.29 Phase 3a */
-#define SYS_MG_SIPHON_CONFIGURE 1231 /* (bytes_per_line, src_off, wram_dst) → 0 */
-
-/* v2.40: host-driven FMV playback. The guest opens the .fmv via fs_open
- * and hands the fd to SYS_FMV_PLAY; the host FMV player parses the header,
- * spins up the FMV_VIDEO stream producer (frames built ahead into a ring),
- * and drives the cart window directly from the FRAME_DONE consumer. The
- * player owns the fd after PLAY (closes it on STOP). The guest loop shrinks
- * to: play; while(status != EOF){ poll input; mg_wait_frame; }; stop. */
-#define SYS_FMV_PLAY    1232  /* (fd) → 0 or -errno; player takes the fd */
-#define SYS_FMV_STOP    1233  /* () → 0 */
-#define SYS_FMV_STATUS  1234  /* () → 0 idle / 1 playing / 2 eof */
-#define SYS_FMV_SET_HTIME 1235 /* (htime 1..254) → 0; live siphon force-blank tune */
-
-/* Port-2 SNES Mouse read (1236). Drains the same mouse mailbox the FMV
- * overlay uses (cart_window_consume_mouse). Returns packed: bits 0-7 =
- * buttons (bit0 = left, bit1 = right), bits 8-15 = dx (int8), bits 16-23
- * = dy (int8). Lets a guest menu act on clicks without a PuTTY shell. */
-#define SYS_MG_READ_MOUSE 1236  /* () → packed buttons|dx<<8|dy<<16 */
-
-/* --- Native 3D renderer service (1240..1246) ---
- * The renderer runs in firmware (host-side r3d); the guest issues scene
- * commands and asks for a frame. See examples/common/guest/mg_r3d.h and
- * src/mgapi/copro_r3d.{c,h}. Coords/angles are Q16.16. */
-#define SYS_R3D_RESET   1240  /* () → 0; clear scene, default camera, clean-slate */
-#define SYS_R3D_CAMERA  1241  /* (ex,ey,ez, yaw,pitch,roll, focal) → 0 */
-#define SYS_R3D_ADD     1242  /* (mesh_id) → object handle (>=0) or -1 */
-#define SYS_R3D_MOVE    1243  /* (obj, x,y,z) → 0; translate */
-#define SYS_R3D_ROTATE  1244  /* (obj, rx,ry,rz) → 0; Euler radians */
-#define SYS_R3D_SHOW    1245  /* (obj, visible) → 0 */
-#define SYS_R3D_RENDER  1246  /* () → 0 staged / -1 in-flight (retry after wait) */
+/* 1180..1279 were the retired SNES-cartridge APIs (coprocessor staging,
+ * game PPU/OAM/BG calls, stream arbiter, FMV, 3D renderer). The numbers
+ * stay unused so old guest binaries fail with ENOSYS rather than hitting
+ * something new. */
 
 /* --- Cooperative scheduling (1040..1055) --- */
 #define SYS_YIELD           1040   /* relinquish remainder of quantum */

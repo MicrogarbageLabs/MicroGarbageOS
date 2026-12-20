@@ -5,6 +5,10 @@
  *
  *  Public domain (CC0). No warranty.
  * ============================================================ */
+#if !defined(_WIN32)
+#  define _XOPEN_SOURCE 700    /* posix_openpt, grantpt, unlockpt, ptsname */
+#  define _DEFAULT_SOURCE 1    /* cfmakeraw */
+#endif
 #include "host_pty.h"
 
 #ifdef PTY_MODE_SUPPORTED
@@ -13,6 +17,7 @@
 #include "vm/vm_host_stdio.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
@@ -124,7 +129,7 @@ static VmHostTransport g_pty_transport = {
     .ctx           = NULL,
 };
 
-bool pty_install(struct VmSystem *sys) {
+bool pty_install(VmSystem *sys) {
     (void)sys;   /* stdio install happens in main() before this */
     int master = posix_openpt(O_RDWR | O_NOCTTY);
     if (master < 0) {

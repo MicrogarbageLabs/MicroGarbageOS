@@ -6,7 +6,9 @@
  * fit a few syscalls and check a register state.
  * Public domain (CC0). No warranty. */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "vm_system"
+#include "hxtests.h"
 #include "vm/vm_system.h"
 
 #include <stdint.h>
@@ -111,21 +113,6 @@ static uint32_t ecall(void) { return 0x00000073u; }
  * terminates the VM). */
 static uint32_t ebreak(void) { return 0x00100073u; }
 
-/* sw rs2, imm(rs1) */
-static uint32_t sw_(uint32_t rs2, uint32_t rs1, int32_t imm) {
-    uint32_t uimm = ((uint32_t)imm) & 0xFFFu;
-    uint32_t hi = (uimm >> 5) & 0x7Fu;
-    uint32_t lo = uimm & 0x1Fu;
-    return (hi << 25) | (rs2 << 20) | (rs1 << 15) |
-           (2u << 12) | (lo << 7) | 0x23u;
-}
-
-/* lw rd, imm(rs1) */
-static uint32_t lw_(uint32_t rd, uint32_t rs1, int32_t imm) {
-    return ((((uint32_t)imm) & 0xFFFu) << 20) | (rs1 << 15) |
-           (2u << 12) | (rd << 7) | 0x03u;
-}
-
 #define REG_A0  10
 #define REG_A1  11
 #define REG_A2  12
@@ -151,7 +138,7 @@ static size_t load_imm32(uint8_t *buf, uint32_t rd, uint32_t value) {
  *  Init / destroy
  * ============================================================ */
 
-static void test_init_succeeds(void) {
+HXTEST(init_succeeds) {
     VmSystem sys;
     VmSystemConfig cfg = {
         .shared_storage = g_shared_storage,
@@ -161,25 +148,25 @@ static void test_init_succeeds(void) {
         .max_vms = 2,
         .spawn_data_kb = 4,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
-    ASSERT(sys.ecall_router != NULL);
-    ASSERT(sys.sched != NULL);
-    ASSERT(sys.shared_slab != NULL);
-    ASSERT(sys.local_slab != NULL);
+    HXREQUIRE(sys.ecall_router != NULL);
+    HXREQUIRE(sys.sched != NULL);
+    HXREQUIRE(sys.shared_slab != NULL);
+    HXREQUIRE(sys.local_slab != NULL);
     /* Defaults filled in */
-    ASSERT_EQ_INT(5000, (int)sys.config.baseline_quantum);
+    HXREQUIRE_EQ_INT(5000, (int)sys.config.baseline_quantum);
 
     vm_system_destroy(&sys);
 }
 
-static void test_init_rejects_missing_storage(void) {
+HXTEST(init_rejects_missing_storage) {
     VmSystem sys;
     VmSystemConfig cfg = {0};   /* no storage pointers */
-    ASSERT(!vm_system_init(&sys, &cfg));
+    HXREQUIRE(!vm_system_init(&sys, &cfg));
 }
 
-static void test_init_rejects_null_args(void) {
+HXTEST(init_rejects_null_args) {
     VmSystemConfig cfg = {
         .shared_storage = g_shared_storage,
         .shared_storage_size = SHARED_BYTES,
@@ -188,17 +175,17 @@ static void test_init_rejects_null_args(void) {
         .max_vms = 2,
         .spawn_data_kb = 4,
     };
-    ASSERT(!vm_system_init(NULL, &cfg));
+    HXREQUIRE(!vm_system_init(NULL, &cfg));
 
     VmSystem sys;
-    ASSERT(!vm_system_init(&sys, NULL));
+    HXREQUIRE(!vm_system_init(&sys, NULL));
 }
 
 /* ============================================================
  *  Load a tiny VM and run it
  * ============================================================ */
 
-static void test_load_and_run_exit_vm(void) {
+HXTEST(load_and_run_exit_vm) {
     /* Program: set a7=SYS_EXIT, ecall.
      *   addi a7, x0, 93
      *   ecall
@@ -212,7 +199,7 @@ static void test_load_and_run_exit_vm(void) {
 
     uint8_t elf[256];
     size_t elf_size = build_code_only_elf(elf, sizeof(elf), code, pos);
-    ASSERT(elf_size > 0);
+    HXREQUIRE(elf_size > 0);
 
     VmSystem sys;
     VmSystemConfig cfg = {
@@ -224,23 +211,23 @@ static void test_load_and_run_exit_vm(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size,
                                            /*data_region=*/4096,
                                            VM_BACKING_COPY_RAM,
                                            VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr.code);
-    ASSERT_EQ_INT(0, lr.assigned_vm_id);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
+    HXREQUIRE_EQ_INT(0, lr.assigned_vm_id);
 
     /* Run the system; should complete (all halted) very quickly. */
     bool done = vm_system_run(&sys, 100);
-    ASSERT(done);
+    HXREQUIRE(done);
 
     vm_system_destroy(&sys);
 }
 
-static void test_load_and_run_self_vm(void) {
+HXTEST(load_and_run_self_vm) {
     /* Program: a7 = SYS_SELF, ecall, then a7 = SYS_EXIT, ecall.
      * After exit, the VM should have its vm_id in a0 (from SELF). */
     uint8_t code[64];
@@ -265,19 +252,19 @@ static void test_load_and_run_self_vm(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
     VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size, 4096,
                                            VM_BACKING_COPY_RAM,
                                            VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
 
     bool done = vm_system_run(&sys, 100);
-    ASSERT(done);
+    HXREQUIRE(done);
 
     /* a1 should hold the vm_id (=0) */
     VmCpu *cpu = vm_sched_get(sys.sched, (uint16_t)lr.assigned_vm_id);
-    ASSERT(cpu != NULL);
-    ASSERT_EQ_INT(0, (int)cpu->regs[REG_A1]);
+    HXREQUIRE(cpu != NULL);
+    HXREQUIRE_EQ_INT(0, (int)cpu->regs[REG_A1]);
 
     vm_system_destroy(&sys);
 }
@@ -286,7 +273,7 @@ static void test_load_and_run_self_vm(void) {
  *  Alloc and free
  * ============================================================ */
 
-static void test_alloc_and_free(void) {
+HXTEST(alloc_and_free) {
     /* Program: SYS_ALLOC 64 bytes, save pointer, SYS_FREE, exit.
      *
      *   addi a0, x0, 64
@@ -326,27 +313,27 @@ static void test_alloc_and_free(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
     VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size, 4096,
                                            VM_BACKING_COPY_RAM,
                                            VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
 
     bool done = vm_system_run(&sys, 200);
-    ASSERT(done);
+    HXREQUIRE(done);
 
     VmCpu *cpu = vm_sched_get(sys.sched, (uint16_t)lr.assigned_vm_id);
-    ASSERT(cpu != NULL);
+    HXREQUIRE(cpu != NULL);
     /* a1 saved the alloc result; should be a valid shared-region address
      * (≥ 0xC0000000) */
-    ASSERT((cpu->regs[REG_A1] & 0xC0000000u) == 0xC0000000u);
+    HXREQUIRE((cpu->regs[REG_A1] & 0xC0000000u) == 0xC0000000u);
     /* a2 saved the free result; should be 0 */
-    ASSERT_EQ_INT(0, (int)cpu->regs[REG_A2]);
+    HXREQUIRE_EQ_INT(0, (int)cpu->regs[REG_A2]);
 
     vm_system_destroy(&sys);
 }
 
-static void test_alloc_zero_returns_einval(void) {
+HXTEST(alloc_zero_returns_einval) {
     /* SYS_ALLOC with size=0 should return -EINVAL */
     uint8_t code[128];
     size_t pos = 0;
@@ -370,16 +357,16 @@ static void test_alloc_zero_returns_einval(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
     VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size, 4096,
                                            VM_BACKING_COPY_RAM,
                                            VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
     vm_system_run(&sys, 100);
 
     VmCpu *cpu = vm_sched_get(sys.sched, (uint16_t)lr.assigned_vm_id);
     /* a1 saved the alloc result; should be -EINVAL = -22 = 0xFFFFFFEA */
-    ASSERT_EQ_INT(-22, (int32_t)cpu->regs[REG_A1]);
+    HXREQUIRE_EQ_INT(-22, (int32_t)cpu->regs[REG_A1]);
 
     vm_system_destroy(&sys);
 }
@@ -388,7 +375,7 @@ static void test_alloc_zero_returns_einval(void) {
  *  Unload / auto-cleanup
  * ============================================================ */
 
-static void test_unload_releases_local_slab(void) {
+HXTEST(unload_releases_local_slab) {
     /* A trivial guest that immediately calls SYS_EXIT. We're testing
      * the host's reclaim path, not guest behavior. */
     uint8_t code[32];
@@ -409,32 +396,32 @@ static void test_unload_releases_local_slab(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     size_t baseline = sys.local_slab->total_bytes_in_use;
 
     VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size, 4096,
                                            VM_BACKING_COPY_RAM,
                                            VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
 
     /* After load: usage should be above baseline (VmCpu + mailbox +
      * text + data). */
-    ASSERT(sys.local_slab->total_bytes_in_use > baseline);
+    HXREQUIRE(sys.local_slab->total_bytes_in_use > baseline);
 
     vm_system_run(&sys, 200);
 
     /* After unload: should return exactly to baseline. */
-    ASSERT(vm_system_unload_vm(&sys, (uint16_t)lr.assigned_vm_id));
-    ASSERT_EQ_INT((int)baseline, (int)sys.local_slab->total_bytes_in_use);
+    HXREQUIRE(vm_system_unload_vm(&sys, (uint16_t)lr.assigned_vm_id));
+    HXREQUIRE_EQ_INT((int)baseline, (int)sys.local_slab->total_bytes_in_use);
 
     /* Slot should now be free — sys.vms[id] cleared. */
-    ASSERT(sys.vms[lr.assigned_vm_id] == NULL);
+    HXREQUIRE(sys.vms[lr.assigned_vm_id] == NULL);
 
     vm_system_destroy(&sys);
 }
 
-static void test_unload_auto_cleans_leaked_sys_alloc(void) {
+HXTEST(unload_auto_cleans_leaked_sys_alloc) {
     /* Guest:
      *   SYS_ALLOC(64) → ptr in shared region
      *   (deliberately don't free it)
@@ -463,33 +450,32 @@ static void test_unload_auto_cleans_leaked_sys_alloc(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     size_t shared_baseline = sys.shared_slab->total_bytes_in_use;
 
     VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size, 4096,
                                            VM_BACKING_COPY_RAM,
                                            VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
     vm_system_run(&sys, 200);
 
     /* While loaded with the leak: shared slab usage above baseline. */
-    ASSERT(sys.shared_slab->total_bytes_in_use > shared_baseline);
+    HXREQUIRE(sys.shared_slab->total_bytes_in_use > shared_baseline);
 
     /* Verify the tracking recorded the leak. */
-    ASSERT_EQ_INT(1, (int)sys.alloc_tracking[lr.assigned_vm_id].count);
+    HXREQUIRE_EQ_INT(1, (int)sys.alloc_tracking[lr.assigned_vm_id].count);
 
     /* Unload — auto-cleanup should free the leaked block. */
-    ASSERT(vm_system_unload_vm(&sys, (uint16_t)lr.assigned_vm_id));
-    ASSERT_EQ_INT((int)shared_baseline,
-                  (int)sys.shared_slab->total_bytes_in_use);
+    HXREQUIRE(vm_system_unload_vm(&sys, (uint16_t)lr.assigned_vm_id));
+    HXREQUIRE_EQ_INT((int)shared_baseline, (int)sys.shared_slab->total_bytes_in_use);
     /* Tracking cleared. */
-    ASSERT_EQ_INT(0, (int)sys.alloc_tracking[lr.assigned_vm_id].count);
+    HXREQUIRE_EQ_INT(0, (int)sys.alloc_tracking[lr.assigned_vm_id].count);
 
     vm_system_destroy(&sys);
 }
 
-static void test_unload_concurrent_non_lifo(void) {
+HXTEST(unload_concurrent_non_lifo) {
     /* Load two VMs, unload them in NON-LIFO order (newer first).
      * The slab makes this trivially correct (any order works);
      * the bump arena couldn't have. */
@@ -511,41 +497,41 @@ static void test_unload_concurrent_non_lifo(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     size_t baseline = sys.local_slab->total_bytes_in_use;
 
     VmLoadVmResult lr0 = vm_system_load_vm(&sys, elf, elf_size, 4096,
                                             VM_BACKING_COPY_RAM,
                                             VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr0.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr0.code);
 
     VmLoadVmResult lr1 = vm_system_load_vm(&sys, elf, elf_size, 4096,
                                             VM_BACKING_COPY_RAM,
                                             VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr1.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr1.code);
 
     size_t loaded = sys.local_slab->total_bytes_in_use;
-    ASSERT(loaded > baseline);
+    HXREQUIRE(loaded > baseline);
 
     /* Run both to exit. */
     vm_system_run(&sys, 1000);
 
     /* Unload OLDER first (non-LIFO) — bump couldn't do this. */
-    ASSERT(vm_system_unload_vm(&sys, (uint16_t)lr0.assigned_vm_id));
+    HXREQUIRE(vm_system_unload_vm(&sys, (uint16_t)lr0.assigned_vm_id));
     /* Half-way: less usage than before, more than baseline. */
-    ASSERT(sys.local_slab->total_bytes_in_use < loaded);
-    ASSERT(sys.local_slab->total_bytes_in_use > baseline);
+    HXREQUIRE(sys.local_slab->total_bytes_in_use < loaded);
+    HXREQUIRE(sys.local_slab->total_bytes_in_use > baseline);
 
     /* Unload the other. */
-    ASSERT(vm_system_unload_vm(&sys, (uint16_t)lr1.assigned_vm_id));
+    HXREQUIRE(vm_system_unload_vm(&sys, (uint16_t)lr1.assigned_vm_id));
     /* All the way back to baseline. */
-    ASSERT_EQ_INT((int)baseline, (int)sys.local_slab->total_bytes_in_use);
+    HXREQUIRE_EQ_INT((int)baseline, (int)sys.local_slab->total_bytes_in_use);
 
     vm_system_destroy(&sys);
 }
 
-static void test_unload_invalid_args(void) {
+HXTEST(unload_invalid_args) {
     VmSystem sys;
     VmSystemConfig cfg = {
         .shared_storage = g_shared_storage,
@@ -555,15 +541,15 @@ static void test_unload_invalid_args(void) {
         .max_vms = 1,
         .spawn_data_kb = 4,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     /* NULL sys */
-    ASSERT(!vm_system_unload_vm(NULL, 0));
+    HXREQUIRE(!vm_system_unload_vm(NULL, 0));
     /* Invalid vm_id (out of range) */
-    ASSERT(!vm_system_unload_vm(&sys, VM_SCHED_MAX_VMS));
-    ASSERT(!vm_system_unload_vm(&sys, VM_SCHED_MAX_VMS + 5));
+    HXREQUIRE(!vm_system_unload_vm(&sys, VM_SCHED_MAX_VMS));
+    HXREQUIRE(!vm_system_unload_vm(&sys, VM_SCHED_MAX_VMS + 5));
     /* vm_id in range but not loaded */
-    ASSERT(!vm_system_unload_vm(&sys, 0));
+    HXREQUIRE(!vm_system_unload_vm(&sys, 0));
 
     vm_system_destroy(&sys);
 }
@@ -572,7 +558,7 @@ static void test_unload_invalid_args(void) {
  *  Mailbox info
  * ============================================================ */
 
-static void test_mailbox_info_on_self(void) {
+HXTEST(mailbox_info_on_self) {
     /* Program: add x0 to whitelist (self-whitelist), SYS_MAILBOX_INFO on self,
      * save result in a2 (so SYS_EXIT's a0 doesn't clobber).
      *
@@ -605,21 +591,21 @@ static void test_mailbox_info_on_self(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
     VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size, 4096,
                                            VM_BACKING_COPY_RAM,
                                            VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
     vm_system_run(&sys, 200);
 
     VmCpu *cpu = vm_sched_get(sys.sched, (uint16_t)lr.assigned_vm_id);
     /* a2 should hold slot_size (the default = 32) */
-    ASSERT_EQ_INT(32, (int)cpu->regs[REG_A2]);
+    HXREQUIRE_EQ_INT(32, (int)cpu->regs[REG_A2]);
 
     vm_system_destroy(&sys);
 }
 
-static void test_mailbox_info_without_whitelist_returns_eperm(void) {
+HXTEST(mailbox_info_without_whitelist_returns_eperm) {
     /* MAILBOX_INFO on a VM that hasn't whitelisted us */
     uint8_t code[128];
     size_t pos = 0;
@@ -644,16 +630,16 @@ static void test_mailbox_info_without_whitelist_returns_eperm(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
     VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size, 4096,
                                            VM_BACKING_COPY_RAM,
                                            VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr.code);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
     vm_system_run(&sys, 200);
 
     VmCpu *cpu = vm_sched_get(sys.sched, (uint16_t)lr.assigned_vm_id);
     /* a2 should be -EPERM = -1 = 0xFFFFFFFF */
-    ASSERT_EQ_INT(-1, (int32_t)cpu->regs[REG_A2]);
+    HXREQUIRE_EQ_INT(-1, (int32_t)cpu->regs[REG_A2]);
 
     vm_system_destroy(&sys);
 }
@@ -662,7 +648,7 @@ static void test_mailbox_info_without_whitelist_returns_eperm(void) {
  *  Multi-VM: load several VMs, verify they all run
  * ============================================================ */
 
-static void test_three_vms_all_exit(void) {
+HXTEST(three_vms_all_exit) {
     /* Three VMs, each just SYS_EXIT */
     uint8_t code[64];
     size_t pos = 0;
@@ -682,23 +668,23 @@ static void test_three_vms_all_exit(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     for (int i = 0; i < 3; i++) {
         VmLoadVmResult lr = vm_system_load_vm(&sys, elf, elf_size, 4096,
                                                VM_BACKING_COPY_RAM,
                                                VM_BACKING_COPY_RAM);
-        ASSERT_EQ_INT(VM_SYS_OK, lr.code);
-        ASSERT_EQ_INT(i, lr.assigned_vm_id);
+        HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
+        HXREQUIRE_EQ_INT(i, lr.assigned_vm_id);
     }
 
-    ASSERT_EQ_INT(3, (int)vm_system_ready_count(&sys));
+    HXREQUIRE_EQ_INT(3, (int)vm_system_ready_count(&sys));
 
     bool done = vm_system_run(&sys, 100);
-    ASSERT(done);
+    HXREQUIRE(done);
 
     /* All VMs halted */
-    ASSERT_EQ_INT(0, (int)vm_system_ready_count(&sys));
+    HXREQUIRE_EQ_INT(0, (int)vm_system_ready_count(&sys));
 
     vm_system_destroy(&sys);
 }
@@ -721,7 +707,7 @@ static void test_three_vms_all_exit(void) {
  *  manipulation, since hand-assembling a full poll loop is tedious.
  * ============================================================ */
 
-static void test_send_and_recv_direct(void) {
+HXTEST(send_and_recv_direct) {
     /* Exercise the per-VM mailbox API directly (bypasses ECALL).
      * The full ECALL round-trip is tested below in
      * test_send_and_recv_blocking. */
@@ -743,7 +729,7 @@ static void test_send_and_recv_direct(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     vm_system_load_vm(&sys, elf, elf_size, 4096,
                        VM_BACKING_COPY_RAM, VM_BACKING_COPY_RAM);
@@ -752,9 +738,9 @@ static void test_send_and_recv_direct(void) {
 
     VmMailbox *mbox_a = vm_system_get_mailbox(&sys, 0);
     VmMailbox *mbox_b = vm_system_get_mailbox(&sys, 1);
-    ASSERT(mbox_a != NULL);
-    ASSERT(mbox_b != NULL);
-    ASSERT(mbox_a != mbox_b);
+    HXREQUIRE(mbox_a != NULL);
+    HXREQUIRE(mbox_b != NULL);
+    HXREQUIRE(mbox_a != mbox_b);
 
     /* B allows A as a sender */
     vm_mailbox_whitelist_set(mbox_b, 0);
@@ -765,18 +751,18 @@ static void test_send_and_recv_direct(void) {
     payload[0] = 'H'; payload[1] = 'i';
     VmMailboxResult r = vm_mailbox_send(mbox_b, /*sender=*/0,
                                           payload, 32);
-    ASSERT_EQ_INT(VM_MBOX_OK, r);
-    ASSERT_EQ_INT(1, (int)vm_mailbox_count(mbox_b));
+    HXREQUIRE_EQ_INT(VM_MBOX_OK, r);
+    HXREQUIRE_EQ_INT(1, (int)vm_mailbox_count(mbox_b));
 
     /* B receives it */
     uint8_t received[32];
     uint16_t sender = 0xFFFF;
     r = vm_mailbox_recv(mbox_b, received, &sender);
-    ASSERT_EQ_INT(VM_MBOX_OK, r);
-    ASSERT_EQ_INT(0, (int)sender);
-    ASSERT_EQ_INT('H', received[0]);
-    ASSERT_EQ_INT('i', received[1]);
-    ASSERT_EQ_INT(0xAB, received[31]);
+    HXREQUIRE_EQ_INT(VM_MBOX_OK, r);
+    HXREQUIRE_EQ_INT(0, (int)sender);
+    HXREQUIRE_EQ_INT('H', received[0]);
+    HXREQUIRE_EQ_INT('i', received[1]);
+    HXREQUIRE_EQ_INT(0xAB, received[31]);
 
     vm_system_destroy(&sys);
 }
@@ -794,7 +780,7 @@ static void test_send_and_recv_direct(void) {
  *  buffer and unblocks VM 0. Then VM 1 exits.
  * ============================================================ */
 
-static void test_send_and_recv_blocking(void) {
+HXTEST(send_and_recv_blocking) {
     /* ===== Receiver program (VM 0) ===== */
     /* Layout (data region starts at 0x80000000):
      *   We use vaddr 0x80000000 as our recv dest buffer (top of
@@ -827,7 +813,7 @@ static void test_send_and_recv_blocking(void) {
     uint8_t recv_elf[512];
     size_t recv_elf_size = build_code_only_elf(recv_elf, sizeof(recv_elf),
                                                 recv_code, pos);
-    ASSERT(recv_elf_size > 0);
+    HXREQUIRE(recv_elf_size > 0);
 
     /* ===== Sender program (VM 1) ===== */
     uint8_t send_code[256];
@@ -855,7 +841,7 @@ static void test_send_and_recv_blocking(void) {
     uint8_t send_elf[512];
     size_t send_elf_size = build_code_only_elf(send_elf, sizeof(send_elf),
                                                 send_code, pos);
-    ASSERT(send_elf_size > 0);
+    HXREQUIRE(send_elf_size > 0);
 
     /* ===== Set up system and load both VMs ===== */
     VmSystem sys;
@@ -868,41 +854,41 @@ static void test_send_and_recv_blocking(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 200,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     VmLoadVmResult lr0 = vm_system_load_vm(&sys, recv_elf, recv_elf_size,
                                             4096, VM_BACKING_COPY_RAM,
                                             VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr0.code);
-    ASSERT_EQ_INT(0, lr0.assigned_vm_id);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr0.code);
+    HXREQUIRE_EQ_INT(0, lr0.assigned_vm_id);
 
     VmLoadVmResult lr1 = vm_system_load_vm(&sys, send_elf, send_elf_size,
                                             4096, VM_BACKING_COPY_RAM,
                                             VM_BACKING_COPY_RAM);
-    ASSERT_EQ_INT(VM_SYS_OK, lr1.code);
-    ASSERT_EQ_INT(1, lr1.assigned_vm_id);
+    HXREQUIRE_EQ_INT(VM_SYS_OK, lr1.code);
+    HXREQUIRE_EQ_INT(1, lr1.assigned_vm_id);
 
     /* Run until everyone halts (or cap). */
     bool done = vm_system_run(&sys, 500);
-    ASSERT(done);
+    HXREQUIRE(done);
 
     /* ===== Verify results ===== */
     VmCpu *recv_cpu = vm_sched_get(sys.sched, 0);
     VmCpu *send_cpu = vm_sched_get(sys.sched, 1);
 
     /* Receiver: s0 should hold sender id (= 1). */
-    ASSERT_EQ_INT(1, (int)recv_cpu->regs[8]);
+    HXREQUIRE_EQ_INT(1, (int)recv_cpu->regs[8]);
     /* Receiver: s1 should hold the first payload byte (0x5A). */
-    ASSERT_EQ_INT(0x5A, (int)recv_cpu->regs[9]);
+    HXREQUIRE_EQ_INT(0x5A, (int)recv_cpu->regs[9]);
     /* Sender: s0 should hold the send result (0 = success). */
-    ASSERT_EQ_INT(0, (int)send_cpu->regs[8]);
+    HXREQUIRE_EQ_INT(0, (int)send_cpu->regs[8]);
 }
 
 /* ============================================================
  *  Bump arena bookkeeping
  * ============================================================ */
 
-static void test_local_bytes_used_grows(void) {
+HXTEST(local_bytes_used_grows) {
     /* Loading VMs should consume bump arena space proportionally. */
     uint8_t code[64];
     size_t pos = 0;
@@ -922,25 +908,25 @@ static void test_local_bytes_used_grows(void) {
         .spawn_data_kb = 4,
         .baseline_quantum = 100,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     size_t used0 = vm_system_local_bytes_used(&sys);
     vm_system_load_vm(&sys, elf, elf_size, 4096,
                        VM_BACKING_COPY_RAM, VM_BACKING_COPY_RAM);
     size_t used1 = vm_system_local_bytes_used(&sys);
-    ASSERT(used1 > used0);
+    HXREQUIRE(used1 > used0);
 
     vm_system_load_vm(&sys, elf, elf_size, 4096,
                        VM_BACKING_COPY_RAM, VM_BACKING_COPY_RAM);
     size_t used2 = vm_system_local_bytes_used(&sys);
-    ASSERT(used2 > used1);
+    HXREQUIRE(used2 > used1);
 
     /* Each load consumes a similar amount (VmCpu + mailbox storage
      * + data region of 4096) */
     size_t per_vm = used1 - used0;
     size_t second_vm = used2 - used1;
     /* Should be the same size for both VMs */
-    ASSERT_EQ_INT((int)per_vm, (int)second_vm);
+    HXREQUIRE_EQ_INT((int)per_vm, (int)second_vm);
 
     vm_system_destroy(&sys);
 }
@@ -964,7 +950,7 @@ static uint32_t fake_tick_source(void *userdata) {
     return g_fake_ticks;
 }
 
-static void test_tick_hz_zero_without_source(void) {
+HXTEST(tick_hz_zero_without_source) {
     /* No tick_source configured → SYS_TICK_HZ returns 0. */
     VmSystem sys;
     VmSystemConfig cfg = {
@@ -975,18 +961,18 @@ static void test_tick_hz_zero_without_source(void) {
         .max_vms = 2,
         .spawn_data_kb = 4,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     VmCpu cpu;
     vm_init(&cpu, 0);
     cpu.regs[REG_A7] = 1044;  /* SYS_TICK_HZ */
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
-    ASSERT_EQ_INT(0, (int)cpu.regs[REG_A0]);
+    HXREQUIRE_EQ_INT(0, (int)cpu.regs[REG_A0]);
 
     vm_system_destroy(&sys);
 }
 
-static void test_tick_hz_returns_configured_value(void) {
+HXTEST(tick_hz_returns_configured_value) {
     g_fake_ticks = 0;
     VmSystem sys;
     VmSystemConfig cfg = {
@@ -999,18 +985,18 @@ static void test_tick_hz_returns_configured_value(void) {
         .tick_source = fake_tick_source,
         .ticks_per_second = 1000,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     VmCpu cpu;
     vm_init(&cpu, 0);
     cpu.regs[REG_A7] = 1044;  /* SYS_TICK_HZ */
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
-    ASSERT_EQ_INT(1000, (int)cpu.regs[REG_A0]);
+    HXREQUIRE_EQ_INT(1000, (int)cpu.regs[REG_A0]);
 
     vm_system_destroy(&sys);
 }
 
-static void test_ticks_now_reads_scheduler_tick(void) {
+HXTEST(ticks_now_reads_scheduler_tick) {
     g_fake_ticks = 0;
     VmSystem sys;
     VmSystemConfig cfg = {
@@ -1023,7 +1009,7 @@ static void test_ticks_now_reads_scheduler_tick(void) {
         .tick_source = fake_tick_source,
         .ticks_per_second = 1000,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
 
     /* Seed scheduler's global_tick (would normally be set on next
      * scheduler step). For this direct-handler test we set it
@@ -1034,12 +1020,12 @@ static void test_ticks_now_reads_scheduler_tick(void) {
     vm_init(&cpu, 0);
     cpu.regs[REG_A7] = 1043;  /* SYS_TICKS_NOW */
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
-    ASSERT_EQ_INT(12345, (int)cpu.regs[REG_A0]);
+    HXREQUIRE_EQ_INT(12345, (int)cpu.regs[REG_A0]);
 
     vm_system_destroy(&sys);
 }
 
-static void test_sleep_ticks_sets_block_sleep(void) {
+HXTEST(sleep_ticks_sets_block_sleep) {
     g_fake_ticks = 100;
     VmSystem sys;
     VmSystemConfig cfg = {
@@ -1052,7 +1038,7 @@ static void test_sleep_ticks_sets_block_sleep(void) {
         .tick_source = fake_tick_source,
         .ticks_per_second = 1000,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
     sys.sched->global_tick = 100;
 
     VmCpu cpu;
@@ -1062,13 +1048,13 @@ static void test_sleep_ticks_sets_block_sleep(void) {
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
 
     /* Should be set to BLOCK_SLEEP with deadline = now + 50. */
-    ASSERT_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
-    ASSERT_EQ_INT(150, (int)cpu.block_deadline);
+    HXREQUIRE_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
+    HXREQUIRE_EQ_INT(150, (int)cpu.block_deadline);
 
     vm_system_destroy(&sys);
 }
 
-static void test_sleep_ticks_zero_yields(void) {
+HXTEST(sleep_ticks_zero_yields) {
     g_fake_ticks = 100;
     VmSystem sys;
     VmSystemConfig cfg = {
@@ -1081,7 +1067,7 @@ static void test_sleep_ticks_zero_yields(void) {
         .tick_source = fake_tick_source,
         .ticks_per_second = 1000,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
     sys.sched->global_tick = 100;
 
     VmCpu cpu;
@@ -1091,13 +1077,13 @@ static void test_sleep_ticks_zero_yields(void) {
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
 
     /* n=0 is YIELD. */
-    ASSERT_EQ_INT((int)BLOCK_YIELDED, (int)cpu.block_reason);
-    ASSERT_EQ_INT(0, (int)cpu.regs[REG_A0]);
+    HXREQUIRE_EQ_INT((int)BLOCK_YIELDED, (int)cpu.block_reason);
+    HXREQUIRE_EQ_INT(0, (int)cpu.regs[REG_A0]);
 
     vm_system_destroy(&sys);
 }
 
-static void test_sleep_until_future_blocks(void) {
+HXTEST(sleep_until_future_blocks) {
     g_fake_ticks = 100;
     VmSystem sys;
     VmSystemConfig cfg = {
@@ -1110,7 +1096,7 @@ static void test_sleep_until_future_blocks(void) {
         .tick_source = fake_tick_source,
         .ticks_per_second = 1000,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
     sys.sched->global_tick = 100;
 
     VmCpu cpu;
@@ -1119,13 +1105,13 @@ static void test_sleep_until_future_blocks(void) {
     cpu.regs[REG_A7] = 1046;  /* SYS_SLEEP_UNTIL */
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
 
-    ASSERT_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
-    ASSERT_EQ_INT(200, (int)cpu.block_deadline);
+    HXREQUIRE_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
+    HXREQUIRE_EQ_INT(200, (int)cpu.block_deadline);
 
     vm_system_destroy(&sys);
 }
 
-static void test_sleep_until_past_yields(void) {
+HXTEST(sleep_until_past_yields) {
     g_fake_ticks = 100;
     VmSystem sys;
     VmSystemConfig cfg = {
@@ -1138,7 +1124,7 @@ static void test_sleep_until_past_yields(void) {
         .tick_source = fake_tick_source,
         .ticks_per_second = 1000,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
     sys.sched->global_tick = 100;
 
     VmCpu cpu;
@@ -1148,13 +1134,13 @@ static void test_sleep_until_past_yields(void) {
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
 
     /* Past deadline → yield instead of indefinite block. */
-    ASSERT_EQ_INT((int)BLOCK_YIELDED, (int)cpu.block_reason);
-    ASSERT_EQ_INT(0, (int)cpu.regs[REG_A0]);
+    HXREQUIRE_EQ_INT((int)BLOCK_YIELDED, (int)cpu.block_reason);
+    HXREQUIRE_EQ_INT(0, (int)cpu.regs[REG_A0]);
 
     vm_system_destroy(&sys);
 }
 
-static void test_sleep_until_wraparound_safe(void) {
+HXTEST(sleep_until_wraparound_safe) {
     /* If global_tick is near UINT32_MAX and deadline is just past
      * the wrap (e.g., 5), we should treat the deadline as in the
      * future, not the past. Tested via the signed-subtract idiom. */
@@ -1170,7 +1156,7 @@ static void test_sleep_until_wraparound_safe(void) {
         .tick_source = fake_tick_source,
         .ticks_per_second = 1000,
     };
-    ASSERT(vm_system_init(&sys, &cfg));
+    HXREQUIRE(vm_system_init(&sys, &cfg));
     sys.sched->global_tick = 0xFFFFFFF0;
 
     VmCpu cpu;
@@ -1180,8 +1166,8 @@ static void test_sleep_until_wraparound_safe(void) {
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
 
     /* Should treat as 21 ticks in the future, not "way in the past." */
-    ASSERT_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
-    ASSERT_EQ_INT(5, (int)cpu.block_deadline);
+    HXREQUIRE_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
+    HXREQUIRE_EQ_INT(5, (int)cpu.block_deadline);
 
     vm_system_destroy(&sys);
 }
@@ -1203,12 +1189,12 @@ static void reload_setup(VmSystem *sys, VmCpu *cpu, uint32_t at_tick) {
         .tick_source = fake_tick_source,
         .ticks_per_second = 1000,
     };
-    ASSERT(vm_system_init(sys, &cfg));
+    HXREQUIRE(vm_system_init(sys, &cfg));
     sys->sched->global_tick = at_tick;
     vm_init(cpu, 0);
 }
 
-static void test_set_reload_period_anchors_deadline(void) {
+HXTEST(set_reload_period_anchors_deadline) {
     /* set_reload_period(p) should anchor reload_next_deadline at
      * now + p so the first yield_until_reload sleeps one period. */
     VmSystem sys;
@@ -1219,14 +1205,14 @@ static void test_set_reload_period_anchors_deadline(void) {
     cpu.regs[REG_A7] = 1047;             /* SYS_SET_RELOAD_PERIOD */
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
 
-    ASSERT_EQ_INT(125, (int)cpu.reload_period);
-    ASSERT_EQ_INT(225, (int)cpu.reload_next_deadline);  /* 100 + 125 */
-    ASSERT_EQ_INT(0, (int)cpu.regs[REG_A0]);
+    HXREQUIRE_EQ_INT(125, (int)cpu.reload_period);
+    HXREQUIRE_EQ_INT(225, (int)cpu.reload_next_deadline);  /* 100 + 125 */
+    HXREQUIRE_EQ_INT(0, (int)cpu.regs[REG_A0]);
 
     vm_system_destroy(&sys);
 }
 
-static void test_set_reload_period_zero_clears(void) {
+HXTEST(set_reload_period_zero_clears) {
     VmSystem sys;
     VmCpu cpu;
     reload_setup(&sys, &cpu, 100);
@@ -1235,20 +1221,20 @@ static void test_set_reload_period_zero_clears(void) {
     cpu.regs[REG_A0] = 125;
     cpu.regs[REG_A7] = 1047;
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
-    ASSERT_EQ_INT(125, (int)cpu.reload_period);
+    HXREQUIRE_EQ_INT(125, (int)cpu.reload_period);
 
     /* ...then clear it. */
     cpu.regs[REG_A0] = 0;
     cpu.regs[REG_A7] = 1047;
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
 
-    ASSERT_EQ_INT(0, (int)cpu.reload_period);
-    ASSERT_EQ_INT(0, (int)cpu.reload_next_deadline);
+    HXREQUIRE_EQ_INT(0, (int)cpu.reload_period);
+    HXREQUIRE_EQ_INT(0, (int)cpu.reload_next_deadline);
 
     vm_system_destroy(&sys);
 }
 
-static void test_yield_until_reload_blocks_until_first_deadline(void) {
+HXTEST(yield_until_reload_blocks_until_first_deadline) {
     /* First yield after set_reload_period: deadline is in the
      * future, so BLOCK_SLEEP until that tick. Next deadline is
      * advanced by one period for the subsequent yield. */
@@ -1266,14 +1252,14 @@ static void test_yield_until_reload_blocks_until_first_deadline(void) {
     cpu.regs[REG_A7] = 1048;             /* SYS_YIELD_UNTIL_RELOAD */
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
 
-    ASSERT_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
-    ASSERT_EQ_INT(225, (int)cpu.block_deadline);
-    ASSERT_EQ_INT(350, (int)cpu.reload_next_deadline);
+    HXREQUIRE_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
+    HXREQUIRE_EQ_INT(225, (int)cpu.block_deadline);
+    HXREQUIRE_EQ_INT(350, (int)cpu.reload_next_deadline);
 
     vm_system_destroy(&sys);
 }
 
-static void test_yield_until_reload_subsequent_cycles(void) {
+HXTEST(yield_until_reload_subsequent_cycles) {
     /* Simulate a sequence of yields where the guest is on time
      * each frame. Each yield should target the next boundary
      * exactly. */
@@ -1289,8 +1275,8 @@ static void test_yield_until_reload_subsequent_cycles(void) {
     /* Yield 1: tick=100, sleep until 150, next=200 */
     cpu.regs[REG_A7] = 1048;
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
-    ASSERT_EQ_INT(150, (int)cpu.block_deadline);
-    ASSERT_EQ_INT(200, (int)cpu.reload_next_deadline);
+    HXREQUIRE_EQ_INT(150, (int)cpu.block_deadline);
+    HXREQUIRE_EQ_INT(200, (int)cpu.reload_next_deadline);
 
     /* Advance to tick 150 (the deadline we just hit) and reset
      * block state as if the scheduler woke us. */
@@ -1301,21 +1287,21 @@ static void test_yield_until_reload_subsequent_cycles(void) {
     /* Yield 2: tick=150, sleep until 200, next=250 */
     cpu.regs[REG_A7] = 1048;
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
-    ASSERT_EQ_INT(200, (int)cpu.block_deadline);
-    ASSERT_EQ_INT(250, (int)cpu.reload_next_deadline);
+    HXREQUIRE_EQ_INT(200, (int)cpu.block_deadline);
+    HXREQUIRE_EQ_INT(250, (int)cpu.reload_next_deadline);
 
     /* Yield 3: tick=200, sleep until 250, next=300 */
     cpu.block_reason = BLOCK_NONE;
     sys.sched->global_tick = 200;
     cpu.regs[REG_A7] = 1048;
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
-    ASSERT_EQ_INT(250, (int)cpu.block_deadline);
-    ASSERT_EQ_INT(300, (int)cpu.reload_next_deadline);
+    HXREQUIRE_EQ_INT(250, (int)cpu.block_deadline);
+    HXREQUIRE_EQ_INT(300, (int)cpu.reload_next_deadline);
 
     vm_system_destroy(&sys);
 }
 
-static void test_yield_until_reload_catchup_skips_to_future(void) {
+HXTEST(yield_until_reload_catchup_skips_to_future) {
     /* If the guest is multiple periods past the deadline, the
      * kernel skips ahead to the next FUTURE boundary and blocks
      * until it. Phase preserved on the original tick grid;
@@ -1347,14 +1333,14 @@ static void test_yield_until_reload_catchup_skips_to_future(void) {
     /* Sleep until the next future boundary: 100, 200, 300, 400
      * — first future is 400. reload_next_deadline advances by
      * one more period (500) so the call AFTER this targets it. */
-    ASSERT_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
-    ASSERT_EQ_INT(400, (int)cpu.block_deadline);
-    ASSERT_EQ_INT(500, (int)cpu.reload_next_deadline);
+    HXREQUIRE_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
+    HXREQUIRE_EQ_INT(400, (int)cpu.block_deadline);
+    HXREQUIRE_EQ_INT(500, (int)cpu.reload_next_deadline);
 
     vm_system_destroy(&sys);
 }
 
-static void test_yield_until_reload_small_overshoot_still_sleeps(void) {
+HXTEST(yield_until_reload_small_overshoot_still_sleeps) {
     /* Regression test for the 'goes fast' bug: when the host
      * oversleeps by even a small amount (here 5 ticks past the
      * 100-tick period), the kernel must still BLOCK_SLEEP until
@@ -1379,14 +1365,14 @@ static void test_yield_until_reload_small_overshoot_still_sleeps(void) {
     /* Should sleep until 200, NOT yield. The 5-tick slack is
      * absorbed into the next frame's deadline, which lands at
      * the original-grid 200. */
-    ASSERT_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
-    ASSERT_EQ_INT(200, (int)cpu.block_deadline);
-    ASSERT_EQ_INT(300, (int)cpu.reload_next_deadline);
+    HXREQUIRE_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
+    HXREQUIRE_EQ_INT(200, (int)cpu.block_deadline);
+    HXREQUIRE_EQ_INT(300, (int)cpu.reload_next_deadline);
 
     vm_system_destroy(&sys);
 }
 
-static void test_yield_until_reload_without_period_yields(void) {
+HXTEST(yield_until_reload_without_period_yields) {
     /* Calling yield_until_reload before set_reload_period
      * should NOT block forever (which would be the result of a
      * naive "wait until tick 0" interpretation). Instead treat
@@ -1396,18 +1382,18 @@ static void test_yield_until_reload_without_period_yields(void) {
     reload_setup(&sys, &cpu, 100);
 
     /* No set_reload_period was called → reload_period is 0. */
-    ASSERT_EQ_INT(0, (int)cpu.reload_period);
+    HXREQUIRE_EQ_INT(0, (int)cpu.reload_period);
 
     cpu.regs[REG_A7] = 1048;
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
 
-    ASSERT_EQ_INT((int)BLOCK_YIELDED, (int)cpu.block_reason);
-    ASSERT_EQ_INT(0, (int)cpu.regs[REG_A0]);
+    HXREQUIRE_EQ_INT((int)BLOCK_YIELDED, (int)cpu.block_reason);
+    HXREQUIRE_EQ_INT(0, (int)cpu.regs[REG_A0]);
 
     vm_system_destroy(&sys);
 }
 
-static void test_yield_until_reload_independent_of_sleep_until(void) {
+HXTEST(yield_until_reload_independent_of_sleep_until) {
     /* SYS_SLEEP_UNTIL should NOT touch the reload state, and
      * vice versa. A guest mixing the two should see them as
      * independent timers. */
@@ -1427,11 +1413,11 @@ static void test_yield_until_reload_independent_of_sleep_until(void) {
     vm_ecall_dispatch(sys.ecall_router, &cpu, &sys);
 
     /* sleep_until set block state — that's expected */
-    ASSERT_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
-    ASSERT_EQ_INT(999, (int)cpu.block_deadline);
+    HXREQUIRE_EQ_INT((int)BLOCK_SLEEP, (int)cpu.block_reason);
+    HXREQUIRE_EQ_INT(999, (int)cpu.block_deadline);
     /* But reload state untouched */
-    ASSERT_EQ_INT(50, (int)cpu.reload_period);
-    ASSERT_EQ_INT(150, (int)cpu.reload_next_deadline);
+    HXREQUIRE_EQ_INT(50, (int)cpu.reload_period);
+    HXREQUIRE_EQ_INT(150, (int)cpu.reload_next_deadline);
 
     vm_system_destroy(&sys);
 }
@@ -1442,64 +1428,4 @@ static void test_yield_until_reload_independent_of_sleep_until(void) {
  *  Test runner
  * ============================================================ */
 
-int main(void) {
-    TEST_SUITE("vm_system");
-
-    /* Lifecycle */
-    RUN(test_init_succeeds);
-    RUN(test_init_rejects_missing_storage);
-    RUN(test_init_rejects_null_args);
-
-    /* Loading + running VMs */
-    RUN(test_load_and_run_exit_vm);
-    RUN(test_load_and_run_self_vm);
-
-    /* Alloc/free */
-    RUN(test_alloc_and_free);
-    RUN(test_alloc_zero_returns_einval);
-
-    /* Unload / auto-cleanup */
-    RUN(test_unload_releases_local_slab);
-    RUN(test_unload_auto_cleans_leaked_sys_alloc);
-    RUN(test_unload_concurrent_non_lifo);
-    RUN(test_unload_invalid_args);
-
-    /* Mailbox info */
-    RUN(test_mailbox_info_on_self);
-    RUN(test_mailbox_info_without_whitelist_returns_eperm);
-
-    /* Multi-VM */
-    RUN(test_three_vms_all_exit);
-
-    /* Send/recv */
-    RUN(test_send_and_recv_direct);
-    RUN(test_send_and_recv_blocking);
-
-    /* Arena */
-    RUN(test_local_bytes_used_grows);
-
-    /* Timer / clock syscalls */
-    RUN(test_tick_hz_zero_without_source);
-    RUN(test_tick_hz_returns_configured_value);
-    RUN(test_ticks_now_reads_scheduler_tick);
-    RUN(test_sleep_ticks_sets_block_sleep);
-    RUN(test_sleep_ticks_zero_yields);
-    RUN(test_sleep_until_future_blocks);
-    RUN(test_sleep_until_past_yields);
-    RUN(test_sleep_until_wraparound_safe);
-
-    /* Auto-reload periodic timer */
-    RUN(test_set_reload_period_anchors_deadline);
-    RUN(test_set_reload_period_zero_clears);
-    RUN(test_yield_until_reload_blocks_until_first_deadline);
-    RUN(test_yield_until_reload_subsequent_cycles);
-    RUN(test_yield_until_reload_catchup_skips_to_future);
-    RUN(test_yield_until_reload_small_overshoot_still_sleeps);
-    RUN(test_yield_until_reload_without_period_yields);
-    RUN(test_yield_until_reload_independent_of_sleep_until);
-
-    /* Suppress unused warnings */
-    (void)sw_; (void)lw_;
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

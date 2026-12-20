@@ -1,7 +1,9 @@
 /* Tests for audio_mixer, stage 2.
  * Public domain (CC0). No warranty. */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "audio_mixer"
+#include "hxtests.h"
 #include "audio/audio_mixer.h"
 
 #include <stdint.h>
@@ -59,35 +61,35 @@ static MixerOutputFormat fmt_12u_stereo(void) {
  *  Lifecycle
  * ============================================================ */
 
-static void test_create_and_destroy(void) {
+HXTEST(create_and_destroy) {
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
                                 .buffer_samples = 64,
                                 .volume = Q15_ONE };
     AudioMixer *m = mixer_create(&cfg, 1, 44100, fmt_q15_stereo(), 0);
-    ASSERT_NOT_NULL(m);
+    HXREQUIRE((m) != NULL);
     mixer_destroy(m);
 }
 
-static void test_destroy_null_safe(void) {
+HXTEST(destroy_null_safe) {
     mixer_destroy(NULL);
 }
 
-static void test_create_invalid_format_returns_null(void) {
+HXTEST(create_invalid_format_returns_null) {
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
                                 .buffer_samples = 64,
                                 .volume = Q15_ONE };
     MixerOutputFormat bad = { .bits = 0, .is_signed = true, .storage_bits = 16, .channels = 2 };
     AudioMixer *m = mixer_create(&cfg, 1, 44100, bad, 0);
-    ASSERT_NULL(m);
+    HXREQUIRE((m) == NULL);
 
     /* storage_bits = 8 with bits = 12 — also invalid */
     bad.bits = 12;
     bad.storage_bits = 8;
     m = mixer_create(&cfg, 1, 44100, bad, 0);
-    ASSERT_NULL(m);
+    HXREQUIRE((m) == NULL);
 }
 
-static void test_custom_allocator_routes_through(void) {
+HXTEST(custom_allocator_routes_through) {
     reset_alloc_tracking();
 
     MixerChannelConfig cfg[2] = {
@@ -97,24 +99,24 @@ static void test_custom_allocator_routes_through(void) {
     AudioMixer *m = mixer_create_with_allocator(cfg, 2, 44100,
                                                  fmt_q15_stereo(), 0,
                                                  tracking_alloc, tracking_free);
-    ASSERT_NOT_NULL(m);
+    HXREQUIRE((m) != NULL);
     /* Expected allocs: mixer struct, channels array, channel_buffers array,
      * 2 per-channel buffers = 5. */
-    ASSERT_EQ_INT(5, g_alloc_calls);
+    HXREQUIRE_EQ_INT(5, g_alloc_calls);
 
     mixer_destroy(m);
     /* Destroy frees everything it allocated. */
-    ASSERT_EQ_INT(g_alloc_calls, g_free_calls);
+    HXREQUIRE_EQ_INT(g_alloc_calls, g_free_calls);
 }
 
-static void test_null_allocator_uses_default(void) {
+HXTEST(null_allocator_uses_default) {
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
                                 .buffer_samples = 64,
                                 .volume = Q15_ONE };
     AudioMixer *m = mixer_create_with_allocator(&cfg, 1, 44100,
                                                  fmt_q15_stereo(), 0,
                                                  NULL, NULL);
-    ASSERT_NOT_NULL(m);
+    HXREQUIRE((m) != NULL);
     mixer_destroy(m);
 }
 
@@ -136,7 +138,7 @@ static AudioMixer *make_simple_mixer(MixerSourceFormat src_fmt,
  *  Basic stereo output with 16-bit mono source
  * ============================================================ */
 
-static void test_16mono_to_q15_stereo(void) {
+HXTEST(16mono_to_q15_stereo) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_q15_stereo(), 0);
     int16_t samples[8] = { 100, 200, 300, 400, 500, 600, 700, 800 };
@@ -148,8 +150,8 @@ static void test_16mono_to_q15_stereo(void) {
 
     /* Mono source → stereo output: same value on L and R. */
     for (int f = 0; f < 8; f++) {
-        ASSERT_EQ_INT(samples[f], out[f*2]);
-        ASSERT_EQ_INT(samples[f], out[f*2 + 1]);
+        HXREQUIRE_EQ_INT(samples[f], out[f*2]);
+        HXREQUIRE_EQ_INT(samples[f], out[f*2 + 1]);
     }
     mixer_destroy(m);
 }
@@ -158,7 +160,7 @@ static void test_16mono_to_q15_stereo(void) {
  *  8-bit source formats
  * ============================================================ */
 
-static void test_8s_mono_source(void) {
+HXTEST(8s_mono_source) {
     /* 8-bit signed: -128..127 maps to q15 range. */
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM8S_MONO, 64,
                                        fmt_q15_stereo(), 0);
@@ -170,14 +172,14 @@ static void test_8s_mono_source(void) {
     mixer_render(m, out, 4);
 
     /* 8s → q15: sign-extend, shift left 8 → value * 256. */
-    ASSERT_EQ_INT(100  * 256, out[0]);
-    ASSERT_EQ_INT(50   * 256, out[2]);
-    ASSERT_EQ_INT(-50  * 256, out[4]);
-    ASSERT_EQ_INT(-100 * 256, out[6]);
+    HXREQUIRE_EQ_INT(100  * 256, out[0]);
+    HXREQUIRE_EQ_INT(50   * 256, out[2]);
+    HXREQUIRE_EQ_INT(-50  * 256, out[4]);
+    HXREQUIRE_EQ_INT(-100 * 256, out[6]);
     mixer_destroy(m);
 }
 
-static void test_8u_mono_source(void) {
+HXTEST(8u_mono_source) {
     /* 8-bit unsigned: 128 is silence. */
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM8U_MONO, 64,
                                        fmt_q15_stereo(), 0);
@@ -189,10 +191,10 @@ static void test_8u_mono_source(void) {
     mixer_render(m, out, 4);
 
     /* 8u → q15: (s - 128) << 8. */
-    ASSERT_EQ_INT(((int)128 - 128) * 256, out[0]);  /* 0 */
-    ASSERT_EQ_INT(((int)200 - 128) * 256, out[2]);  /* 18432 */
-    ASSERT_EQ_INT(((int)64  - 128) * 256, out[4]);  /* -16384 */
-    ASSERT_EQ_INT(((int)0   - 128) * 256, out[6]);  /* -32768 */
+    HXREQUIRE_EQ_INT(((int)128 - 128) * 256, out[0]);  /* 0 */
+    HXREQUIRE_EQ_INT(((int)200 - 128) * 256, out[2]);  /* 18432 */
+    HXREQUIRE_EQ_INT(((int)64  - 128) * 256, out[4]);  /* -16384 */
+    HXREQUIRE_EQ_INT(((int)0   - 128) * 256, out[6]);  /* -32768 */
     mixer_destroy(m);
 }
 
@@ -200,7 +202,7 @@ static void test_8u_mono_source(void) {
  *  Stereo source formats
  * ============================================================ */
 
-static void test_16stereo_source(void) {
+HXTEST(16stereo_source) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_STEREO, 64,
                                        fmt_q15_stereo(), 0);
     /* 4 frames, each L R interleaved. */
@@ -213,13 +215,13 @@ static void test_16stereo_source(void) {
 
     /* Stereo source → stereo out: L stays L, R stays R. */
     for (int f = 0; f < 4; f++) {
-        ASSERT_EQ_INT(samples[f*2],     out[f*2]);
-        ASSERT_EQ_INT(samples[f*2 + 1], out[f*2 + 1]);
+        HXREQUIRE_EQ_INT(samples[f*2], out[f*2]);
+        HXREQUIRE_EQ_INT(samples[f*2 + 1], out[f*2 + 1]);
     }
     mixer_destroy(m);
 }
 
-static void test_8s_stereo_source(void) {
+HXTEST(8s_stereo_source) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM8S_STEREO, 64,
                                        fmt_q15_stereo(), 0);
     int8_t samples[8] = { 10, 20,   30, 40,   -10, -20,   100, -100 };
@@ -230,13 +232,13 @@ static void test_8s_stereo_source(void) {
     mixer_render(m, out, 4);
 
     for (int f = 0; f < 4; f++) {
-        ASSERT_EQ_INT(samples[f*2]     * 256, out[f*2]);
-        ASSERT_EQ_INT(samples[f*2 + 1] * 256, out[f*2 + 1]);
+        HXREQUIRE_EQ_INT(samples[f*2]     * 256, out[f*2]);
+        HXREQUIRE_EQ_INT(samples[f*2 + 1] * 256, out[f*2 + 1]);
     }
     mixer_destroy(m);
 }
 
-static void test_8u_stereo_source(void) {
+HXTEST(8u_stereo_source) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM8U_STEREO, 64,
                                        fmt_q15_stereo(), 0);
     uint8_t samples[4] = { 128, 200,   64, 0 };   /* 2 frames */
@@ -247,11 +249,11 @@ static void test_8u_stereo_source(void) {
     mixer_render(m, out, 2);
 
     /* Frame 0: silence (128 = 0), 200 = (200-128)<<8 = 18432 */
-    ASSERT_EQ_INT(0, out[0]);
-    ASSERT_EQ_INT(18432, out[1]);
+    HXREQUIRE_EQ_INT(0, out[0]);
+    HXREQUIRE_EQ_INT(18432, out[1]);
     /* Frame 1: 64 = (64-128)<<8 = -16384, 0 = (0-128)<<8 = -32768 */
-    ASSERT_EQ_INT(-16384, out[2]);
-    ASSERT_EQ_INT(-32768, out[3]);
+    HXREQUIRE_EQ_INT(-16384, out[2]);
+    HXREQUIRE_EQ_INT(-32768, out[3]);
     mixer_destroy(m);
 }
 
@@ -259,7 +261,7 @@ static void test_8u_stereo_source(void) {
  *  Channel-conversion tests
  * ============================================================ */
 
-static void test_stereo_source_to_mono_output(void) {
+HXTEST(stereo_source_to_mono_output) {
     /* Stereo source → mono out: output is (L+R)/2. */
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_STEREO, 64,
                                        fmt_q15_mono(), 0);
@@ -270,12 +272,12 @@ static void test_stereo_source_to_mono_output(void) {
     int16_t out[2];
     mixer_render(m, out, 2);
 
-    ASSERT_EQ_INT(150, out[0]);   /* (100 + 200) / 2 */
-    ASSERT_EQ_INT(500, out[1]);   /* (400 + 600) / 2 */
+    HXREQUIRE_EQ_INT(150, out[0]);   /* (100 + 200) / 2 */
+    HXREQUIRE_EQ_INT(500, out[1]);   /* (400 + 600) / 2 */
     mixer_destroy(m);
 }
 
-static void test_mono_source_to_mono_output(void) {
+HXTEST(mono_source_to_mono_output) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_q15_mono(), 0);
     int16_t samples[4] = { 100, 200, 300, 400 };
@@ -285,7 +287,7 @@ static void test_mono_source_to_mono_output(void) {
     int16_t out[4];
     mixer_render(m, out, 4);
 
-    for (int i = 0; i < 4; i++) ASSERT_EQ_INT(samples[i], out[i]);
+    for (int i = 0; i < 4; i++) HXREQUIRE_EQ_INT(samples[i], out[i]);
     mixer_destroy(m);
 }
 
@@ -293,7 +295,7 @@ static void test_mono_source_to_mono_output(void) {
  *  Output bit-depth conversions
  * ============================================================ */
 
-static void test_q15_to_8u_output(void) {
+HXTEST(q15_to_8u_output) {
     /* q15 silence (0) → 8u silence (128). */
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_8u_stereo(), 0);
@@ -309,14 +311,14 @@ static void test_q15_to_8u_output(void) {
      * 16384  → 64 + 128 = 192.
      * -16384 → -64 + 128 = 64.
      * 32767  → 127 + 128 = 255. */
-    ASSERT_EQ_INT(128, out[0]);
-    ASSERT_EQ_INT(192, out[2]);
-    ASSERT_EQ_INT(64,  out[4]);
-    ASSERT_EQ_INT(255, out[6]);
+    HXREQUIRE_EQ_INT(128, out[0]);
+    HXREQUIRE_EQ_INT(192, out[2]);
+    HXREQUIRE_EQ_INT(64, out[4]);
+    HXREQUIRE_EQ_INT(255, out[6]);
     mixer_destroy(m);
 }
 
-static void test_q15_to_8s_output(void) {
+HXTEST(q15_to_8s_output) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_8s_stereo(), 0);
     int16_t samples[4] = { 0, 12800, -12800, 32767 };
@@ -331,14 +333,14 @@ static void test_q15_to_8s_output(void) {
      * 12800  → 50
      * -12800 → -50
      * 32767  → 127 */
-    ASSERT_EQ_INT(0,    out[0]);
-    ASSERT_EQ_INT(50,   out[2]);
-    ASSERT_EQ_INT(-50,  out[4]);
-    ASSERT_EQ_INT(127,  out[6]);
+    HXREQUIRE_EQ_INT(0, out[0]);
+    HXREQUIRE_EQ_INT(50, out[2]);
+    HXREQUIRE_EQ_INT(-50, out[4]);
+    HXREQUIRE_EQ_INT(127, out[6]);
     mixer_destroy(m);
 }
 
-static void test_q15_to_12u_output(void) {
+HXTEST(q15_to_12u_output) {
     /* 12-bit unsigned in uint16. */
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_12u_stereo(), 0);
@@ -354,10 +356,10 @@ static void test_q15_to_12u_output(void) {
      * 16384  → 1024 + 2048 = 3072.
      * -16384 → -1024 + 2048 = 1024.
      * 32767  → 2047 + 2048 = 4095. */
-    ASSERT_EQ_INT(2048, out[0]);
-    ASSERT_EQ_INT(3072, out[2]);
-    ASSERT_EQ_INT(1024, out[4]);
-    ASSERT_EQ_INT(4095, out[6]);
+    HXREQUIRE_EQ_INT(2048, out[0]);
+    HXREQUIRE_EQ_INT(3072, out[2]);
+    HXREQUIRE_EQ_INT(1024, out[4]);
+    HXREQUIRE_EQ_INT(4095, out[6]);
     mixer_destroy(m);
 }
 
@@ -365,13 +367,13 @@ static void test_q15_to_12u_output(void) {
  *  Multi-channel mixing
  * ============================================================ */
 
-static void test_two_channels_summed(void) {
+HXTEST(two_channels_summed) {
     MixerChannelConfig cfg[2] = {
         { .format = MIXER_SRC_PCM16_MONO, .buffer_samples = 64, .volume = Q15_ONE },
         { .format = MIXER_SRC_PCM16_MONO, .buffer_samples = 64, .volume = Q15_ONE },
     };
     AudioMixer *m = mixer_create(cfg, 2, 44100, fmt_q15_stereo(), 0);
-    ASSERT_NOT_NULL(m);
+    HXREQUIRE((m) != NULL);
 
     int16_t a[4] = { 100, 200, 300, 400 };
     int16_t b[4] = { 50, 50, 50, 50 };
@@ -383,10 +385,10 @@ static void test_two_channels_summed(void) {
     int16_t out[8];
     mixer_render(m, out, 4);
 
-    ASSERT_EQ_INT(150, out[0]);
-    ASSERT_EQ_INT(250, out[2]);
-    ASSERT_EQ_INT(350, out[4]);
-    ASSERT_EQ_INT(450, out[6]);
+    HXREQUIRE_EQ_INT(150, out[0]);
+    HXREQUIRE_EQ_INT(250, out[2]);
+    HXREQUIRE_EQ_INT(350, out[4]);
+    HXREQUIRE_EQ_INT(450, out[6]);
     mixer_destroy(m);
 }
 
@@ -394,7 +396,7 @@ static void test_two_channels_summed(void) {
  *  Headroom and saturation
  * ============================================================ */
 
-static void test_saturation_no_headroom(void) {
+HXTEST(saturation_no_headroom) {
     MixerChannelConfig cfg[4] = {0};
     for (int i = 0; i < 4; i++) {
         cfg[i].format = MIXER_SRC_PCM16_MONO;
@@ -413,13 +415,13 @@ static void test_saturation_no_headroom(void) {
 
     /* 4 * Q15_MAX overflows q15; saturates. */
     for (int f = 0; f < 4; f++) {
-        ASSERT_EQ_INT(Q15_MAX, out[f*2]);
-        ASSERT_EQ_INT(Q15_MAX, out[f*2 + 1]);
+        HXREQUIRE_EQ_INT(Q15_MAX, out[f*2]);
+        HXREQUIRE_EQ_INT(Q15_MAX, out[f*2 + 1]);
     }
     mixer_destroy(m);
 }
 
-static void test_headroom_prevents_clipping(void) {
+HXTEST(headroom_prevents_clipping) {
     MixerChannelConfig cfg[4] = {0};
     for (int i = 0; i < 4; i++) {
         cfg[i].format = MIXER_SRC_PCM16_MONO;
@@ -438,7 +440,7 @@ static void test_headroom_prevents_clipping(void) {
     mixer_render(m, out, 4);
 
     for (int f = 0; f < 4; f++) {
-        ASSERT(out[f*2] >= 16370 && out[f*2] <= 16390);
+        HXREQUIRE(out[f*2] >= 16370 && out[f*2] <= 16390);
     }
     mixer_destroy(m);
 }
@@ -447,7 +449,7 @@ static void test_headroom_prevents_clipping(void) {
  *  Channel control
  * ============================================================ */
 
-static void test_inactive_channel_silent(void) {
+HXTEST(inactive_channel_silent) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_q15_stereo(), 0);
     int16_t samples[4] = { 1000, 2000, 3000, 4000 };
@@ -456,11 +458,11 @@ static void test_inactive_channel_silent(void) {
 
     int16_t out[8];
     mixer_render(m, out, 4);
-    for (int i = 0; i < 8; i++) ASSERT_EQ_INT(0, out[i]);
+    for (int i = 0; i < 8; i++) HXREQUIRE_EQ_INT(0, out[i]);
     mixer_destroy(m);
 }
 
-static void test_muted_channel_consumes_samples(void) {
+HXTEST(muted_channel_consumes_samples) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_q15_stereo(), 0);
     int16_t samples[16] = {0};
@@ -469,26 +471,26 @@ static void test_muted_channel_consumes_samples(void) {
     mixer_channel_start(m, 0);
     mixer_mute(m, 0, true);
 
-    ASSERT_EQ_INT(16, (int)mixer_channel_buffered(m, 0));
+    HXREQUIRE_EQ_INT(16, (int)mixer_channel_buffered(m, 0));
 
     int16_t out[16];
     mixer_render(m, out, 8);
 
     /* Output is silent, but buffer drained */
-    for (int i = 0; i < 16; i++) ASSERT_EQ_INT(0, out[i]);
-    ASSERT_EQ_INT(8, (int)mixer_channel_buffered(m, 0));
+    for (int i = 0; i < 16; i++) HXREQUIRE_EQ_INT(0, out[i]);
+    HXREQUIRE_EQ_INT(8, (int)mixer_channel_buffered(m, 0));
 
     /* Unmute, render the rest — these should be the *later* samples
      * (1008..1015), since 1000..1007 were consumed while muted. */
     mixer_mute(m, 0, false);
     mixer_render(m, out, 8);
     for (int f = 0; f < 8; f++) {
-        ASSERT_EQ_INT(1008 + f, out[f*2]);
+        HXREQUIRE_EQ_INT(1008 + f, out[f*2]);
     }
     mixer_destroy(m);
 }
 
-static void test_buffer_underrun_silent(void) {
+HXTEST(buffer_underrun_silent) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_q15_stereo(), 0);
     int16_t samples[2] = { 500, 600 };
@@ -498,15 +500,15 @@ static void test_buffer_underrun_silent(void) {
     int16_t out[8];
     mixer_render(m, out, 4);
 
-    ASSERT_EQ_INT(500, out[0]);
-    ASSERT_EQ_INT(600, out[2]);
+    HXREQUIRE_EQ_INT(500, out[0]);
+    HXREQUIRE_EQ_INT(600, out[2]);
     /* Remaining frames are silence (underrun). */
-    ASSERT_EQ_INT(0, out[4]);
-    ASSERT_EQ_INT(0, out[6]);
+    HXREQUIRE_EQ_INT(0, out[4]);
+    HXREQUIRE_EQ_INT(0, out[6]);
     mixer_destroy(m);
 }
 
-static void test_channel_reset_clears_buffer(void) {
+HXTEST(channel_reset_clears_buffer) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_q15_stereo(), 0);
     int16_t samples[8] = {1, 2, 3, 4, 5, 6, 7, 8};
@@ -514,7 +516,7 @@ static void test_channel_reset_clears_buffer(void) {
     mixer_channel_start(m, 0);
     mixer_channel_reset(m, 0);
 
-    ASSERT_EQ_INT(0, (int)mixer_channel_buffered(m, 0));
+    HXREQUIRE_EQ_INT(0, (int)mixer_channel_buffered(m, 0));
     mixer_destroy(m);
 }
 
@@ -522,7 +524,7 @@ static void test_channel_reset_clears_buffer(void) {
  *  Out-of-range safety
  * ============================================================ */
 
-static void test_out_of_range_indices_safe(void) {
+HXTEST(out_of_range_indices_safe) {
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
                                 .buffer_samples = 64,
                                 .volume = Q15_ONE };
@@ -535,8 +537,8 @@ static void test_out_of_range_indices_safe(void) {
     mixer_channel_reset(m, 999);
 
     int16_t sample = 0;
-    ASSERT_EQ_INT(0, (int)mixer_write_channel(m, 999, &sample, 1));
-    ASSERT_EQ_INT(0, (int)mixer_channel_buffered(m, 999));
+    HXREQUIRE_EQ_INT(0, (int)mixer_write_channel(m, 999, &sample, 1));
+    HXREQUIRE_EQ_INT(0, (int)mixer_channel_buffered(m, 999));
 
     mixer_destroy(m);
 }
@@ -545,7 +547,7 @@ static void test_out_of_range_indices_safe(void) {
  *  Volume control
  * ============================================================ */
 
-static void test_volume_zero(void) {
+HXTEST(volume_zero) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_q15_stereo(), 0);
     mixer_set_volume(m, 0, 0);
@@ -555,11 +557,11 @@ static void test_volume_zero(void) {
 
     int16_t out[8];
     mixer_render(m, out, 4);
-    for (int i = 0; i < 8; i++) ASSERT_EQ_INT(0, out[i]);
+    for (int i = 0; i < 8; i++) HXREQUIRE_EQ_INT(0, out[i]);
     mixer_destroy(m);
 }
 
-static void test_volume_half(void) {
+HXTEST(volume_half) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_q15_stereo(), 0);
     mixer_set_volume(m, 0, Q15_ONE / 2);
@@ -571,7 +573,7 @@ static void test_volume_half(void) {
     mixer_render(m, out, 4);
     /* Roughly 0x4000 * 0.5 = 0x2000, with q15 quantization slack. */
     for (int f = 0; f < 4; f++) {
-        ASSERT(out[f*2] >= 0x1FF0 && out[f*2] <= 0x2010);
+        HXREQUIRE(out[f*2] >= 0x1FF0 && out[f*2] <= 0x2010);
     }
     mixer_destroy(m);
 }
@@ -580,7 +582,7 @@ static void test_volume_half(void) {
  *  Stage 3: pan
  * ============================================================ */
 
-static void test_pan_center_unchanged(void) {
+HXTEST(pan_center_unchanged) {
     /* Pan at 0 should not affect output. */
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_q15_stereo(), 0);
@@ -593,13 +595,13 @@ static void test_pan_center_unchanged(void) {
     mixer_render(m, out, 4);
 
     for (int i = 0; i < 4; i++) {
-        ASSERT_EQ_INT(samples[i], out[i*2]);     /* L */
-        ASSERT_EQ_INT(samples[i], out[i*2 + 1]); /* R */
+        HXREQUIRE_EQ_INT(samples[i], out[i*2]);     /* L */
+        HXREQUIRE_EQ_INT(samples[i], out[i*2 + 1]); /* R */
     }
     mixer_destroy(m);
 }
 
-static void test_pan_full_left(void) {
+HXTEST(pan_full_left) {
     /* Pan = -Q15_ONE: L gets full, R gets zero. */
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_q15_stereo(), 0);
@@ -612,13 +614,13 @@ static void test_pan_full_left(void) {
     mixer_render(m, out, 4);
 
     for (int i = 0; i < 4; i++) {
-        ASSERT_EQ_INT(samples[i], out[i*2]);   /* L unchanged */
-        ASSERT_EQ_INT(0,          out[i*2+1]); /* R silenced */
+        HXREQUIRE_EQ_INT(samples[i], out[i*2]);   /* L unchanged */
+        HXREQUIRE_EQ_INT(0, out[i*2+1]); /* R silenced */
     }
     mixer_destroy(m);
 }
 
-static void test_pan_full_right(void) {
+HXTEST(pan_full_right) {
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_q15_stereo(), 0);
     mixer_set_pan(m, 0, Q15_ONE);
@@ -630,8 +632,8 @@ static void test_pan_full_right(void) {
     mixer_render(m, out, 4);
 
     for (int i = 0; i < 4; i++) {
-        ASSERT_EQ_INT(0,          out[i*2]);   /* L silenced */
-        ASSERT_EQ_INT(samples[i], out[i*2+1]); /* R unchanged */
+        HXREQUIRE_EQ_INT(0, out[i*2]);   /* L silenced */
+        HXREQUIRE_EQ_INT(samples[i], out[i*2+1]); /* R unchanged */
     }
     mixer_destroy(m);
 }
@@ -640,7 +642,7 @@ static void test_pan_full_right(void) {
  *  Stage 3: looping
  * ============================================================ */
 
-static void test_loop_no_resample_wraps(void) {
+HXTEST(loop_no_resample_wraps) {
     /* Load 4 samples and set loop. Render 12 frames. Output should
      * repeat the 4 samples 3 times. */
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
@@ -660,7 +662,7 @@ static void test_loop_no_resample_wraps(void) {
 
     /* Frames 0..3 should be the loop content; 4..7 same again; 8..11 same. */
     for (int f = 0; f < 12; f++) {
-        ASSERT_EQ_INT(loop_samples[f % 4], out[f*2]);
+        HXREQUIRE_EQ_INT(loop_samples[f % 4], out[f*2]);
     }
     mixer_destroy(m);
 }
@@ -671,7 +673,7 @@ static void test_loop_no_resample_wraps(void) {
  *  These are the easy cases where expected output is exact.
  * ============================================================ */
 
-static void test_2x_upsample_linear(void) {
+HXTEST(2x_upsample_linear) {
     /* Source rate = 22050, output = 44100. Step = 0.5 (each source
      * sample played twice). Linear interpolation produces:
      *   frame 0: tap[0] (source sample 0)
@@ -700,14 +702,14 @@ static void test_2x_upsample_linear(void) {
      * Frame 2: phase 1.0 (advance) → linear(s1, s2, 0) = s1 = 1000
      * Frame 3: phase 1.5 → (1000 + 2000)/2 = 1500
      * etc. */
-    ASSERT_EQ_INT(0,    out[0]);
-    ASSERT(out[2] >= 499 && out[2] <= 500);     /* allow rounding */
-    ASSERT_EQ_INT(1000, out[4]);
-    ASSERT(out[6] >= 1499 && out[6] <= 1500);
+    HXREQUIRE_EQ_INT(0, out[0]);
+    HXREQUIRE(out[2] >= 499 && out[2] <= 500);     /* allow rounding */
+    HXREQUIRE_EQ_INT(1000, out[4]);
+    HXREQUIRE(out[6] >= 1499 && out[6] <= 1500);
     mixer_destroy(m);
 }
 
-static void test_2x_downsample_linear(void) {
+HXTEST(2x_downsample_linear) {
     /* Source rate = 88200, output = 44100. Step = 2.0 (every other
      * source sample). Linear: frame N reads sample 2N. */
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
@@ -729,12 +731,12 @@ static void test_2x_downsample_linear(void) {
     /* Linear at integer step: frame N reads sample 2N exactly (frac=0). */
     for (int f = 0; f < 8; f++) {
         int16_t expected = (int16_t)(100 * 2 * f);
-        ASSERT_EQ_INT(expected, out[f*2]);
+        HXREQUIRE_EQ_INT(expected, out[f*2]);
     }
     mixer_destroy(m);
 }
 
-static void test_cubic_at_integer_phase(void) {
+HXTEST(cubic_at_integer_phase) {
     /* Cubic interpolation at frac=0 should give p1 (no change). */
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
                                 .buffer_samples = 32,
@@ -761,7 +763,7 @@ static void test_cubic_at_integer_phase(void) {
         /* Allow tolerance — first frame uses zero-history which can
          * slightly affect cubic output, but at frac=0 the result is
          * still p1 regardless. */
-        ASSERT(out[f*2] >= expected - 1 && out[f*2] <= expected + 1);
+        HXREQUIRE(out[f*2] >= expected - 1 && out[f*2] <= expected + 1);
     }
     mixer_destroy(m);
 }
@@ -770,7 +772,7 @@ static void test_cubic_at_integer_phase(void) {
  *  Stage 3: loop + resample
  * ============================================================ */
 
-static void test_loop_with_2x_upsample(void) {
+HXTEST(loop_with_2x_upsample) {
     /* Loop 4 samples at half the output rate. Each loop iteration
      * takes 8 output frames. */
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
@@ -795,7 +797,7 @@ static void test_loop_with_2x_upsample(void) {
     for (int f = 0; f < 32; f++) {
         if (out[f*2] != 0) nonzero_count++;
     }
-    ASSERT(nonzero_count > 25);  /* most samples should be nonzero */
+    HXREQUIRE(nonzero_count > 25);  /* most samples should be nonzero */
     mixer_destroy(m);
 }
 
@@ -806,7 +808,7 @@ static void test_loop_with_2x_upsample(void) {
  *  at integer-phase degenerate cases.
  * ============================================================ */
 
-static void test_linear_constant_signal(void) {
+HXTEST(linear_constant_signal) {
     /* A constant signal should remain exactly constant under any
      * resampling ratio. Linear interpolation between equal values
      * is the value itself. */
@@ -829,12 +831,12 @@ static void test_linear_constant_signal(void) {
     /* Every sample should be exactly 5000 (or extremely close;
      * linear at frac on a constant signal returns the constant). */
     for (int f = 0; f < 16; f++) {
-        ASSERT(out[f*2] >= 4999 && out[f*2] <= 5001);
+        HXREQUIRE(out[f*2] >= 4999 && out[f*2] <= 5001);
     }
     mixer_destroy(m);
 }
 
-static void test_cubic_constant_signal(void) {
+HXTEST(cubic_constant_signal) {
     /* Cubic interpolation of a constant signal should also remain
      * constant (cubic reproduces constants exactly). The exception
      * is the very first sample, where tap[0] is initialized to 0
@@ -859,12 +861,12 @@ static void test_cubic_constant_signal(void) {
     /* Skip the first 2 frames (history settles in). Remaining frames
      * should be the constant within q15 rounding tolerance. */
     for (int f = 3; f < 16; f++) {
-        ASSERT(out[f*2] >= 4990 && out[f*2] <= 5010);
+        HXREQUIRE(out[f*2] >= 4990 && out[f*2] <= 5010);
     }
     mixer_destroy(m);
 }
 
-static void test_linear_ramp_at_half_phase(void) {
+HXTEST(linear_ramp_at_half_phase) {
     /* At exactly 2x upsample (step = 0.5), every other output sample
      * has frac=0.5. For a linear ramp source (samples = [0, 100, 200,
      * 300, ...]), linear interpolation at frac=0.5 between two
@@ -889,12 +891,12 @@ static void test_linear_ramp_at_half_phase(void) {
      * at every position. Output should be 0, 50, 100, 150, ... */
     for (int f = 0; f < 16; f++) {
         int16_t expected = (int16_t)(50 * f);
-        ASSERT(out[f*2] >= expected - 1 && out[f*2] <= expected + 1);
+        HXREQUIRE(out[f*2] >= expected - 1 && out[f*2] <= expected + 1);
     }
     mixer_destroy(m);
 }
 
-static void test_cubic_linear_ramp(void) {
+HXTEST(cubic_linear_ramp) {
     /* Cubic interpolation of a linear ramp should produce the ramp
      * exactly (cubic polynomials reproduce affine functions). */
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
@@ -917,12 +919,12 @@ static void test_cubic_linear_ramp(void) {
      * be exact within q15 rounding. */
     for (int f = 3; f < 16; f++) {
         int16_t expected = (int16_t)(50 * f);
-        ASSERT(out[f*2] >= expected - 2 && out[f*2] <= expected + 2);
+        HXREQUIRE(out[f*2] >= expected - 2 && out[f*2] <= expected + 2);
     }
     mixer_destroy(m);
 }
 
-static void test_linear_specific_fractional_values(void) {
+HXTEST(linear_specific_fractional_values) {
     /* Test linear interpolation at specific known fractional phases.
      * Use source_rate = 11025, output = 44100 — step = 0.25. Each
      * output frame's phase advances by 0.25. The first 4 outputs
@@ -960,7 +962,7 @@ static void test_linear_specific_fractional_values(void) {
     int expected[] = { 1000, 1250, 1500, 1750, 2000, 2250, 2500, 2750,
                        3000, 3250, 3500, 3750, 4000, 4250, 4500, 4750 };
     for (int f = 0; f < 16; f++) {
-        ASSERT(out[f*2] >= expected[f] - 2 && out[f*2] <= expected[f] + 2);
+        HXREQUIRE(out[f*2] >= expected[f] - 2 && out[f*2] <= expected[f] + 2);
     }
     mixer_destroy(m);
 }
@@ -970,7 +972,7 @@ static void test_linear_specific_fractional_values(void) {
  * ============================================================ */
 
 static MixerSyncConfig default_sync_config(void) {
-    /* SNES master clock for the test setup: 21477272 Hz (nominal). */
+    /* An arbitrary external master clock for the tests: 21477272 Hz. */
     MixerSyncConfig s = {
         .external_ticks_per_second = 21477272,
         .correction_smoothing      = Q15_ONE / 4,   /* fast convergence */
@@ -979,17 +981,17 @@ static MixerSyncConfig default_sync_config(void) {
     return s;
 }
 
-static void test_sync_observe_on_nonsync_mixer_is_noop(void) {
+HXTEST(sync_observe_on_nonsync_mixer_is_noop) {
     /* Calling mixer_observe_sync on a non-sync mixer should return 0
      * and do nothing. */
     AudioMixer *m = make_simple_mixer(MIXER_SRC_PCM16_MONO, 64,
                                        fmt_q15_stereo(), 0);
     int32_t ppm = mixer_observe_sync(m, 1000, 12345);
-    ASSERT_EQ_INT(0, (int)ppm);
+    HXREQUIRE_EQ_INT(0, (int)ppm);
     mixer_destroy(m);
 }
 
-static void test_sync_create_with_null_config_fails(void) {
+HXTEST(sync_create_with_null_config_fails) {
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
                                 .buffer_samples = 64,
                                 .volume = Q15_ONE,
@@ -1000,10 +1002,10 @@ static void test_sync_create_with_null_config_fails(void) {
     AudioMixer *m = mixer_create_with_sync(&cfg, 1, 44100,
                                             fmt_q15_stereo(), 0,
                                             NULL, NULL, NULL);
-    ASSERT_NULL(m);
+    HXREQUIRE((m) == NULL);
 }
 
-static void test_sync_create_and_destroy(void) {
+HXTEST(sync_create_and_destroy) {
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
                                 .buffer_samples = 64,
                                 .volume = Q15_ONE,
@@ -1015,9 +1017,9 @@ static void test_sync_create_and_destroy(void) {
     AudioMixer *m = mixer_create_with_sync(&cfg, 1, 44100,
                                             fmt_q15_stereo(), 0,
                                             &sc, NULL, NULL);
-    ASSERT_NOT_NULL(m);
+    HXREQUIRE((m) != NULL);
     /* Before any observations, correction is 0. */
-    ASSERT_EQ_INT(0, (int)mixer_observe_sync(m, 0, 0));
+    HXREQUIRE_EQ_INT(0, (int)mixer_observe_sync(m, 0, 0));
     mixer_destroy(m);
 }
 
@@ -1036,7 +1038,7 @@ static uint64_t external_for(uint64_t internal_frames,
     return nominal + (uint64_t)adjustment;
 }
 
-static void test_sync_zero_drift_correction_stays_near_zero(void) {
+HXTEST(sync_zero_drift_correction_stays_near_zero) {
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
                                 .buffer_samples = 64,
                                 .volume = Q15_ONE,
@@ -1058,11 +1060,11 @@ static void test_sync_zero_drift_correction_stays_near_zero(void) {
         last_ppm = mixer_observe_sync(m, internal, external);
     }
     /* Correction should be small — within ±100 PPM of zero. */
-    ASSERT(last_ppm > -100 && last_ppm < 100);
+    HXREQUIRE(last_ppm > -100 && last_ppm < 100);
     mixer_destroy(m);
 }
 
-static void test_sync_positive_drift_converges_positive(void) {
+HXTEST(sync_positive_drift_converges_positive) {
     /* External clock is 500 PPM faster than nominal. After many
      * observations the correction should converge near +500 PPM. */
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
@@ -1085,11 +1087,11 @@ static void test_sync_positive_drift_converges_positive(void) {
     }
     /* Should have converged toward +500 PPM. With smoothing=Q15/4 and
      * 50 observations, we should be well into the target range. */
-    ASSERT(last_ppm > 300 && last_ppm < 700);
+    HXREQUIRE(last_ppm > 300 && last_ppm < 700);
     mixer_destroy(m);
 }
 
-static void test_sync_negative_drift_converges_negative(void) {
+HXTEST(sync_negative_drift_converges_negative) {
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
                                 .buffer_samples = 64,
                                 .volume = Q15_ONE,
@@ -1108,11 +1110,11 @@ static void test_sync_negative_drift_converges_negative(void) {
         uint64_t external = external_for(internal, 44100, 21477272, -300);
         last_ppm = mixer_observe_sync(m, internal, external);
     }
-    ASSERT(last_ppm < -150 && last_ppm > -500);
+    HXREQUIRE(last_ppm < -150 && last_ppm > -500);
     mixer_destroy(m);
 }
 
-static void test_sync_clamps_to_max_correction(void) {
+HXTEST(sync_clamps_to_max_correction) {
     /* Even with extreme drift, correction shouldn't exceed max_correction.
      * max = Q15_ONE/100 = ~10000 PPM. */
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
@@ -1136,11 +1138,11 @@ static void test_sync_clamps_to_max_correction(void) {
         last_ppm = mixer_observe_sync(m, internal, external);
     }
     /* Should be clamped near +10000 PPM (max), not running off. */
-    ASSERT(last_ppm > 9000 && last_ppm <= 11000);
+    HXREQUIRE(last_ppm > 9000 && last_ppm <= 11000);
     mixer_destroy(m);
 }
 
-static void test_sync_reset_clears_correction(void) {
+HXTEST(sync_reset_clears_correction) {
     MixerChannelConfig cfg = { .format = MIXER_SRC_PCM16_MONO,
                                 .buffer_samples = 64,
                                 .volume = Q15_ONE,
@@ -1166,11 +1168,11 @@ static void test_sync_reset_clears_correction(void) {
     /* After reset, the next single observation returns 0 (the
      * baseline-setting call) and correction is 0. */
     int32_t ppm = mixer_observe_sync(m, 100000, 48700000);
-    ASSERT_EQ_INT(0, (int)ppm);
+    HXREQUIRE_EQ_INT(0, (int)ppm);
     mixer_destroy(m);
 }
 
-static void test_sync_audio_still_plays_correctly(void) {
+HXTEST(sync_audio_still_plays_correctly) {
     /* With sync enabled and zero drift, the mixer should produce
      * the same audio as a non-sync mixer (modulo tiny rounding from
      * the interpolation path being engaged). Drift correction = 0
@@ -1197,88 +1199,10 @@ static void test_sync_audio_still_plays_correctly(void) {
     /* Linear interpolator with step=1.0 and frac=0 gives the exact
      * sample (no rounding). */
     for (int f = 0; f < 8; f++) {
-        ASSERT_EQ_INT(samples[f], out[f*2]);
-        ASSERT_EQ_INT(samples[f], out[f*2 + 1]);
+        HXREQUIRE_EQ_INT(samples[f], out[f*2]);
+        HXREQUIRE_EQ_INT(samples[f], out[f*2 + 1]);
     }
     mixer_destroy(m);
 }
 
-int main(void) {
-    TEST_SUITE("audio_mixer (v2)");
-
-    /* Lifecycle */
-    RUN(test_create_and_destroy);
-    RUN(test_destroy_null_safe);
-    RUN(test_create_invalid_format_returns_null);
-    RUN(test_custom_allocator_routes_through);
-    RUN(test_null_allocator_uses_default);
-
-    /* Source format conversions */
-    RUN(test_16mono_to_q15_stereo);
-    RUN(test_8s_mono_source);
-    RUN(test_8u_mono_source);
-    RUN(test_16stereo_source);
-    RUN(test_8s_stereo_source);
-    RUN(test_8u_stereo_source);
-
-    /* Channel mapping */
-    RUN(test_stereo_source_to_mono_output);
-    RUN(test_mono_source_to_mono_output);
-
-    /* Output format conversions */
-    RUN(test_q15_to_8u_output);
-    RUN(test_q15_to_8s_output);
-    RUN(test_q15_to_12u_output);
-
-    /* Mixing */
-    RUN(test_two_channels_summed);
-    RUN(test_saturation_no_headroom);
-    RUN(test_headroom_prevents_clipping);
-
-    /* Channel control */
-    RUN(test_inactive_channel_silent);
-    RUN(test_muted_channel_consumes_samples);
-    RUN(test_buffer_underrun_silent);
-    RUN(test_channel_reset_clears_buffer);
-    RUN(test_out_of_range_indices_safe);
-
-    /* Volume */
-    RUN(test_volume_zero);
-    RUN(test_volume_half);
-
-    /* Stage 3: pan */
-    RUN(test_pan_center_unchanged);
-    RUN(test_pan_full_left);
-    RUN(test_pan_full_right);
-
-    /* Stage 3: looping */
-    RUN(test_loop_no_resample_wraps);
-
-    /* Stage 3: resampling */
-    RUN(test_2x_upsample_linear);
-    RUN(test_2x_downsample_linear);
-    RUN(test_cubic_at_integer_phase);
-
-    /* Stage 3: combination */
-    RUN(test_loop_with_2x_upsample);
-
-    /* Stage 3: interpolation correctness */
-    RUN(test_linear_constant_signal);
-    RUN(test_cubic_constant_signal);
-    RUN(test_linear_ramp_at_half_phase);
-    RUN(test_cubic_linear_ramp);
-    RUN(test_linear_specific_fractional_values);
-
-    /* v2: sync */
-    RUN(test_sync_observe_on_nonsync_mixer_is_noop);
-    RUN(test_sync_create_with_null_config_fails);
-    RUN(test_sync_create_and_destroy);
-    RUN(test_sync_zero_drift_correction_stays_near_zero);
-    RUN(test_sync_positive_drift_converges_positive);
-    RUN(test_sync_negative_drift_converges_negative);
-    RUN(test_sync_clamps_to_max_correction);
-    RUN(test_sync_reset_clears_correction);
-    RUN(test_sync_audio_still_plays_correctly);
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

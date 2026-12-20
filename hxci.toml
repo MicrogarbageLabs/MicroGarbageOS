@@ -1,0 +1,15 @@
+# hxci (github.com/MicrogarbageLabs/hxci) runs the test programs hxide built
+# as one dependency graph: in parallel, one process per test, with a timeout,
+# and a failure's dependents reported as blocked.
+#
+#   hxide test -t linux                (and -t linux-presched, -t linux-audio-small)
+#   hxci run --junit build/junit.xml   all three targets' tests, as CI runs them
+#
+# These are the Linux programs, built in the debug config. The Windows
+# ones (hxide's windows* targets, cross-built with MinGW-w64) are run on
+# Windows with hxci --config hxci-windows.toml.
+temp = "build"
+
+[[binaries]]
+glob = "build/linux*/debug/run_tests_*"
+depfiles = "build/obj/linux*/debug/**/*.d"

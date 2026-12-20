@@ -5,8 +5,8 @@
  *  Every function is a thin rename over the existing SYS_AUDIO_*
  *  ecalls (1160-1170 in vm_ecall.h). The arbiter, pool, and stream
  *  machinery were already in place from the existing audio service —
- *  this file is purely an ergonomic wrapper layer for cart-side
- *  games.
+ *  this file is purely an ergonomic wrapper layer for guest
+ *  apps.
  *
  *  Public domain (CC0). No warranty.
  * ============================================================ */

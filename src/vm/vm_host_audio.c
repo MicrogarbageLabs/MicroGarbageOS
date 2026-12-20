@@ -310,8 +310,7 @@ static void handle_stream_wav(VmCpu *cpu, void *system) {
  * Opens a guest-fed streaming voice for raw int16 stereo audio. v2.02
  * accepts channels=2 only (caller duplicates mono → L=R before feeding).
  * The mixer's per-channel source-rate interpolator handles any rate
- * mismatch with the mixer output rate. Used by demo_fmv for the
- * per-FMV-frame audio chunk path. */
+ * mismatch with the mixer output rate. */
 static void handle_pcm_stream_open(VmCpu *cpu, void *system) {
     (void)system;
     uint32_t rate     = cpu->regs[VM_REG_A0];
@@ -381,24 +380,6 @@ void vm_host_audio_sweep_vm(uint16_t vm_id) {
     if (!g_channel) return;   /* audio never installed */
     uint32_t status = 0, h = 0;
     audio_call(REQ_AUDIO_SWEEP_VM, vm_id, 0, 0, 0, &status, &h);
-}
-
-/* ---- Host-driven FMV clip audio (#73, no VM) — the FMV player opens/closes a
- * music_player voice fed by the audio service's fmv_ring (the FMV video
- * producer pushes the clip's audio into that ring directly). owner_vm = 0
- * (host-owned); the player closes it explicitly. */
-uint32_t vm_host_audio_fmv_open(void) {
-    if (!g_channel) return 0;
-    uint32_t status = 0, voice = 0;
-    if (!audio_call(REQ_AUDIO_FMV_OPEN, 0u, 0u, 0u, 0u, &status, &voice))
-        return 0;
-    return (status == 0) ? voice : 0;
-}
-
-void vm_host_audio_fmv_close(uint32_t voice) {
-    if (!g_channel) return;
-    uint32_t status = 0, h = 0;
-    audio_call(REQ_AUDIO_FMV_CLOSE, voice, 0u, 0u, 0u, &status, &h);
 }
 
 uint32_t vm_host_audio_sfx_load(const char *host_relname) {

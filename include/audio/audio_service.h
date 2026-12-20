@@ -44,7 +44,6 @@
 #include "audio/audio_arbiter.h"
 #include "audio/audio_pool_stream.h"
 #include "audio/audio_file_stream.h"
-#include "audio/audio_ring_stream.h"
 #include "audio/audio_mixer.h"
 #include "audio/music_player.h"
 
@@ -123,12 +122,7 @@ AudioPool    *audio_service_pool(AudioService *svc);
 AudioArbiter *audio_service_arbiter(AudioService *svc);
 AudioMixer   *audio_service_mixer(AudioService *svc);
 
-/* #73: the FMV clip-audio ring. The FMV video producer pushes the clip's
- * muxed audio (interleaved stereo PCM16) into it; the FMV music voice
- * (REQ_AUDIO_FMV_OPEN) drains it. Valid for the life of the service. */
-AudioRingStream *audio_service_fmv_ring(AudioService *svc);
-
-/* Host-side FFT band-meter access (FMV spectrum overlay). hold(true/false) is a
+/* Host-side FFT band-meter access (host-drawn spectrum display). hold(true/false) is a
  * refcounted enable (balance the calls); read() copies up to `max` of the
  * AUDIO_FFT_BANDS latest levels (0..255) and returns the count. Lock-free /
  * visualizer-grade — see the .c for the threading note. */

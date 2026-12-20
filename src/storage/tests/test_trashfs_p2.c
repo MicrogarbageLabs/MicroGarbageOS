@@ -16,7 +16,9 @@
  * Public domain (CC0). No warranty.
  */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "trashfs_p2"
+#include "hxtests.h"
 #include "storage/trashfs.h"
 
 #include <stdint.h>
@@ -150,38 +152,38 @@ static uint32_t plant_file(uint8_t *region, const char *name,
 }
 
 static void fresh_volume(void) {
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_format(g_region, sizeof(g_region), 0, 0));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_format(g_region, sizeof(g_region), 0, 0));
 }
 
 /* ============================================================
  *  open
  * ============================================================ */
 
-static void test_open_missing_fails(void) {
+HXTEST(open_missing_fails) {
     fresh_volume();
     TrashfsVolume vol; trashfs_mount(&vol, g_region, sizeof(g_region));
     TrashfsFile f;
-    ASSERT_EQ_INT(TRASHFS_ERR_NOT_FOUND, (int)trashfs_open(&vol, "nope.txt", 0, &f));
+    HXREQUIRE_EQ_INT(TRASHFS_ERR_NOT_FOUND, (int)trashfs_open(&vol, "nope.txt", 0, &f));
 }
 
-static void test_open_existing(void) {
+HXTEST(open_existing) {
     fresh_volume();
     const char *msg = "hello, trashfs";
     plant_file(g_region, "hello.txt", (const uint8_t*)msg, (uint32_t)strlen(msg));
     TrashfsVolume vol; trashfs_mount(&vol, g_region, sizeof(g_region));
     TrashfsFile f;
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_open(&vol, "hello.txt", 0, &f));
-    ASSERT_EQ_INT((int)strlen(msg), (int)f.size);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_open(&vol, "hello.txt", 0, &f));
+    HXREQUIRE_EQ_INT((int)strlen(msg), (int)f.size);
     trashfs_close(&f);
 }
 
-static void test_open_leading_slash(void) {
+HXTEST(open_leading_slash) {
     fresh_volume();
     const char *msg = "x";
     plant_file(g_region, "a.bin", (const uint8_t*)msg, 1);
     TrashfsVolume vol; trashfs_mount(&vol, g_region, sizeof(g_region));
     TrashfsFile f;
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_open(&vol, "/a.bin", 0, &f));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_open(&vol, "/a.bin", 0, &f));
     trashfs_close(&f);
 }
 
@@ -189,7 +191,7 @@ static void test_open_leading_slash(void) {
  *  read
  * ============================================================ */
 
-static void test_read_small_file(void) {
+HXTEST(read_small_file) {
     fresh_volume();
     const char *msg = "hello, trashfs";
     uint32_t mlen = (uint32_t)strlen(msg);
@@ -198,14 +200,14 @@ static void test_read_small_file(void) {
     TrashfsFile f; trashfs_open(&vol, "hello.txt", 0, &f);
 
     char buf[64]; uint32_t got = 0;
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_read(&f, buf, sizeof(buf), &got));
-    ASSERT_EQ_INT((int)mlen, (int)got);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_read(&f, buf, sizeof(buf), &got));
+    HXREQUIRE_EQ_INT((int)mlen, (int)got);
     buf[got] = '\0';
-    ASSERT_EQ_STR(msg, buf);
+    HXREQUIRE_EQ_STR(msg, buf);
     trashfs_close(&f);
 }
 
-static void test_read_eof_returns_zero(void) {
+HXTEST(read_eof_returns_zero) {
     fresh_volume();
     const char *msg = "abc";
     plant_file(g_region, "abc.txt", (const uint8_t*)msg, 3);
@@ -214,31 +216,31 @@ static void test_read_eof_returns_zero(void) {
 
     char buf[16]; uint32_t got = 0;
     trashfs_read(&f, buf, sizeof(buf), &got);   /* reads all 3 */
-    ASSERT_EQ_INT(3, (int)got);
+    HXREQUIRE_EQ_INT(3, (int)got);
     trashfs_read(&f, buf, sizeof(buf), &got);   /* now at EOF */
-    ASSERT_EQ_INT(0, (int)got);
+    HXREQUIRE_EQ_INT(0, (int)got);
     trashfs_close(&f);
 }
 
 /* A file spanning multiple blocks AND into single-indirect, to
  * exercise the block-walk past the 8 direct pointers (8*128 = 1024
  * bytes is the direct limit). 2000 bytes needs direct + single. */
-static void test_read_multiblock_indirect(void) {
+HXTEST(read_multiblock_indirect) {
     fresh_volume();
     uint8_t pattern[2000];
     for (uint32_t i = 0; i < sizeof(pattern); i++) pattern[i] = (uint8_t)(i * 7 + 1);
     plant_file(g_region, "big.dat", pattern, sizeof(pattern));
     TrashfsVolume vol; trashfs_mount(&vol, g_region, sizeof(g_region));
     TrashfsFile f; trashfs_open(&vol, "big.dat", 0, &f);
-    ASSERT_EQ_INT((int)sizeof(pattern), (int)f.size);
+    HXREQUIRE_EQ_INT((int)sizeof(pattern), (int)f.size);
 
     uint8_t out[2000]; uint32_t total = 0, got = 0;
     do {
         trashfs_read(&f, out + total, (uint32_t)sizeof(out) - total, &got);
         total += got;
     } while (got > 0 && total < sizeof(out));
-    ASSERT_EQ_INT((int)sizeof(pattern), (int)total);
-    ASSERT_EQ_INT(0, memcmp(pattern, out, sizeof(pattern)));
+    HXREQUIRE_EQ_INT((int)sizeof(pattern), (int)total);
+    HXREQUIRE_EQ_INT(0, memcmp(pattern, out, sizeof(pattern)));
     trashfs_close(&f);
 }
 
@@ -246,7 +248,7 @@ static void test_read_multiblock_indirect(void) {
  *  lseek
  * ============================================================ */
 
-static void test_lseek_set_and_read(void) {
+HXTEST(lseek_set_and_read) {
     fresh_volume();
     const char *msg = "0123456789";
     plant_file(g_region, "n.txt", (const uint8_t*)msg, 10);
@@ -254,17 +256,17 @@ static void test_lseek_set_and_read(void) {
     TrashfsFile f; trashfs_open(&vol, "n.txt", 0, &f);
 
     uint32_t pos = 0;
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_lseek(&f, 5, TRASHFS_SEEK_SET, &pos));
-    ASSERT_EQ_INT(5, (int)pos);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_lseek(&f, 5, TRASHFS_SEEK_SET, &pos));
+    HXREQUIRE_EQ_INT(5, (int)pos);
     char buf[8]; uint32_t got = 0;
     trashfs_read(&f, buf, sizeof(buf), &got);
-    ASSERT_EQ_INT(5, (int)got);
+    HXREQUIRE_EQ_INT(5, (int)got);
     buf[got] = '\0';
-    ASSERT_EQ_STR("56789", buf);
+    HXREQUIRE_EQ_STR("56789", buf);
     trashfs_close(&f);
 }
 
-static void test_lseek_cur_and_end(void) {
+HXTEST(lseek_cur_and_end) {
     fresh_volume();
     const char *msg = "ABCDEFGH";
     plant_file(g_region, "m.txt", (const uint8_t*)msg, 8);
@@ -274,23 +276,22 @@ static void test_lseek_cur_and_end(void) {
     uint32_t pos = 0;
     trashfs_lseek(&f, 2, TRASHFS_SEEK_SET, &pos);
     trashfs_lseek(&f, 3, TRASHFS_SEEK_CUR, &pos);
-    ASSERT_EQ_INT(5, (int)pos);
+    HXREQUIRE_EQ_INT(5, (int)pos);
     trashfs_lseek(&f, -2, TRASHFS_SEEK_END, &pos);
-    ASSERT_EQ_INT(6, (int)pos);
+    HXREQUIRE_EQ_INT(6, (int)pos);
     char buf[8]; uint32_t got = 0;
     trashfs_read(&f, buf, sizeof(buf), &got);
-    ASSERT_EQ_INT(2, (int)got);     /* "GH" */
+    HXREQUIRE_EQ_INT(2, (int)got);     /* "GH" */
     trashfs_close(&f);
 }
 
-static void test_lseek_negative_fails(void) {
+HXTEST(lseek_negative_fails) {
     fresh_volume();
     plant_file(g_region, "z.txt", (const uint8_t*)"z", 1);
     TrashfsVolume vol; trashfs_mount(&vol, g_region, sizeof(g_region));
     TrashfsFile f; trashfs_open(&vol, "z.txt", 0, &f);
     uint32_t pos = 0;
-    ASSERT_EQ_INT(TRASHFS_ERR_INVALID_ARG,
-                  (int)trashfs_lseek(&f, -5, TRASHFS_SEEK_SET, &pos));
+    HXREQUIRE_EQ_INT(TRASHFS_ERR_INVALID_ARG, (int)trashfs_lseek(&f, -5, TRASHFS_SEEK_SET, &pos));
     trashfs_close(&f);
 }
 
@@ -298,17 +299,17 @@ static void test_lseek_negative_fails(void) {
  *  readdir
  * ============================================================ */
 
-static void test_readdir_empty(void) {
+HXTEST(readdir_empty) {
     fresh_volume();
     TrashfsVolume vol; trashfs_mount(&vol, g_region, sizeof(g_region));
-    TrashfsDir d; ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_opendir(&vol, "/", &d));
+    TrashfsDir d; HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_opendir(&vol, "/", &d));
     TrashfsDirent_Out ent; bool have = true;
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_readdir(&d, &ent, &have));
-    ASSERT(!have);   /* empty directory */
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_readdir(&d, &ent, &have));
+    HXREQUIRE(!have);   /* empty directory */
     trashfs_closedir(&d);
 }
 
-static void test_readdir_lists_files(void) {
+HXTEST(readdir_lists_files) {
     fresh_volume();
     plant_file(g_region, "one.txt",  (const uint8_t*)"1", 1);
     plant_file(g_region, "two.txt",  (const uint8_t*)"22", 2);
@@ -319,56 +320,36 @@ static void test_readdir_lists_files(void) {
     int count = 0; bool saw_two = false; bool have = false;
     TrashfsDirent_Out ent;
     for (;;) {
-        ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_readdir(&d, &ent, &have));
+        HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_readdir(&d, &ent, &have));
         if (!have) break;
         count++;
         if (strcmp(ent.name, "two.txt") == 0) {
             saw_two = true;
-            ASSERT_EQ_INT(2, (int)ent.size);
-            ASSERT_EQ_INT(TRASHFS_TYPE_FILE, (int)ent.type);
+            HXREQUIRE_EQ_INT(2, (int)ent.size);
+            HXREQUIRE_EQ_INT(TRASHFS_TYPE_FILE, (int)ent.type);
         }
     }
-    ASSERT_EQ_INT(3, count);
-    ASSERT(saw_two);
+    HXREQUIRE_EQ_INT(3, count);
+    HXREQUIRE(saw_two);
     trashfs_closedir(&d);
 }
 
-static void test_readdir_32char_name(void) {
+HXTEST(readdir_32char_name) {
     fresh_volume();
     /* exactly 32 chars */
     const char *n32 = "abcdefghijklmnopqrstuvwxyz012345";
-    ASSERT_EQ_INT(32, (int)strlen(n32));
+    HXREQUIRE_EQ_INT(32, (int)strlen(n32));
     plant_file(g_region, n32, (const uint8_t*)"x", 1);
     TrashfsVolume vol; trashfs_mount(&vol, g_region, sizeof(g_region));
     TrashfsDir d; trashfs_opendir(&vol, "/", &d);
     TrashfsDirent_Out ent; bool have = false;
     trashfs_readdir(&d, &ent, &have);
-    ASSERT(have);
-    ASSERT_EQ_INT(32, (int)ent.name_len);
-    ASSERT_EQ_STR(n32, ent.name);
+    HXREQUIRE(have);
+    HXREQUIRE_EQ_INT(32, (int)ent.name_len);
+    HXREQUIRE_EQ_STR(n32, ent.name);
     trashfs_closedir(&d);
 }
 
 /* ============================================================ */
 
-int main(void) {
-    TEST_SUITE("trashfs (Phase 2: read path)");
-
-    RUN(test_open_missing_fails);
-    RUN(test_open_existing);
-    RUN(test_open_leading_slash);
-
-    RUN(test_read_small_file);
-    RUN(test_read_eof_returns_zero);
-    RUN(test_read_multiblock_indirect);
-
-    RUN(test_lseek_set_and_read);
-    RUN(test_lseek_cur_and_end);
-    RUN(test_lseek_negative_fails);
-
-    RUN(test_readdir_empty);
-    RUN(test_readdir_lists_files);
-    RUN(test_readdir_32char_name);
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

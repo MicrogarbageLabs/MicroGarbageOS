@@ -14,7 +14,9 @@
  * Public domain (CC0). No warranty.
  */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "trashfs_p3"
+#include "hxtests.h"
 #include "storage/trashfs.h"
 
 #include <stdint.h>
@@ -24,8 +26,8 @@
 static uint8_t g_region[64 * 1024];
 
 static void fresh(TrashfsVolume *vol) {
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_format(g_region, sizeof(g_region), 0, 0));
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_mount(vol, g_region, sizeof(g_region)));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_format(g_region, sizeof(g_region), 0, 0));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mount(vol, g_region, sizeof(g_region)));
 }
 
 /* Helper: write a whole buffer (loops on short writes). */
@@ -48,35 +50,33 @@ static TrashfsResult write_all(TrashfsFile *f, const void *buf, uint32_t n,
  *  create + write + read-back
  * ============================================================ */
 
-static void test_create_write_read(void) {
+HXTEST(create_write_read) {
     TrashfsVolume vol; fresh(&vol);
     TrashfsFile f;
-    ASSERT_EQ_INT(TRASHFS_OK,
-        (int)trashfs_open(&vol, "hello.txt", TRASHFS_O_CREAT, &f));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_open(&vol, "hello.txt", TRASHFS_O_CREAT, &f));
     const char *msg = "hello, write path";
     uint32_t w = 0;
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_write(&f, msg, (uint32_t)strlen(msg), &w, 0));
-    ASSERT_EQ_INT((int)strlen(msg), (int)w);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_write(&f, msg, (uint32_t)strlen(msg), &w, 0));
+    HXREQUIRE_EQ_INT((int)strlen(msg), (int)w);
     trashfs_close(&f);
 
     /* Reopen and read back. */
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_open(&vol, "hello.txt", 0, &f));
-    ASSERT_EQ_INT((int)strlen(msg), (int)f.size);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_open(&vol, "hello.txt", 0, &f));
+    HXREQUIRE_EQ_INT((int)strlen(msg), (int)f.size);
     char buf[64]; uint32_t got = 0;
     trashfs_read(&f, buf, sizeof(buf), &got);
     buf[got] = '\0';
-    ASSERT_EQ_STR(msg, buf);
+    HXREQUIRE_EQ_STR(msg, buf);
     trashfs_close(&f);
 }
 
-static void test_create_missing_without_creat_fails(void) {
+HXTEST(create_missing_without_creat_fails) {
     TrashfsVolume vol; fresh(&vol);
     TrashfsFile f;
-    ASSERT_EQ_INT(TRASHFS_ERR_NOT_FOUND,
-        (int)trashfs_open(&vol, "ghost.txt", 0, &f));
+    HXREQUIRE_EQ_INT(TRASHFS_ERR_NOT_FOUND, (int)trashfs_open(&vol, "ghost.txt", 0, &f));
 }
 
-static void test_free_counts_change_on_create(void) {
+HXTEST(free_counts_change_on_create) {
     TrashfsVolume vol; fresh(&vol);
     uint32_t fi0 = trashfs_free_inodes(&vol);
     uint32_t fb0 = trashfs_free_blocks(&vol);
@@ -85,15 +85,15 @@ static void test_free_counts_change_on_create(void) {
     trashfs_write(&f, "data", 4, NULL, 0);
     trashfs_close(&f);
     /* One inode consumed; at least one data block consumed. */
-    ASSERT_EQ_INT((int)(fi0 - 1), (int)trashfs_free_inodes(&vol));
-    ASSERT(trashfs_free_blocks(&vol) < fb0);
+    HXREQUIRE_EQ_INT((int)(fi0 - 1), (int)trashfs_free_inodes(&vol));
+    HXREQUIRE(trashfs_free_blocks(&vol) < fb0);
 }
 
 /* ============================================================
  *  growth across the indirect boundary
  * ============================================================ */
 
-static void test_write_spans_indirect(void) {
+HXTEST(write_spans_indirect) {
     TrashfsVolume vol; fresh(&vol);
     /* 3000 bytes: 8 direct (1024) + 16 single-indirect blocks. */
     uint8_t pattern[3000];
@@ -102,17 +102,17 @@ static void test_write_spans_indirect(void) {
     TrashfsFile f;
     trashfs_open(&vol, "big.dat", TRASHFS_O_CREAT, &f);
     uint32_t w = 0;
-    ASSERT_EQ_INT(TRASHFS_OK, (int)write_all(&f, pattern, sizeof(pattern), &w));
-    ASSERT_EQ_INT((int)sizeof(pattern), (int)w);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)write_all(&f, pattern, sizeof(pattern), &w));
+    HXREQUIRE_EQ_INT((int)sizeof(pattern), (int)w);
     trashfs_close(&f);
 
     trashfs_open(&vol, "big.dat", 0, &f);
-    ASSERT_EQ_INT((int)sizeof(pattern), (int)f.size);
+    HXREQUIRE_EQ_INT((int)sizeof(pattern), (int)f.size);
     uint8_t out[3000]; uint32_t total = 0, got = 0;
     do { trashfs_read(&f, out+total, (uint32_t)sizeof(out)-total, &got); total += got; }
     while (got > 0 && total < sizeof(out));
-    ASSERT_EQ_INT((int)sizeof(pattern), (int)total);
-    ASSERT_EQ_INT(0, memcmp(pattern, out, sizeof(pattern)));
+    HXREQUIRE_EQ_INT((int)sizeof(pattern), (int)total);
+    HXREQUIRE_EQ_INT(0, memcmp(pattern, out, sizeof(pattern)));
     trashfs_close(&f);
 }
 
@@ -120,14 +120,14 @@ static void test_write_spans_indirect(void) {
  *  in-place overwrite (the pre-allocate + write-in-place idiom)
  * ============================================================ */
 
-static void test_in_place_overwrite(void) {
+HXTEST(in_place_overwrite) {
     TrashfsVolume vol; fresh(&vol);
     /* Pre-allocate: write 500 zero bytes. */
     uint8_t zeros[500]; memset(zeros, 0, sizeof(zeros));
     TrashfsFile f;
     trashfs_open(&vol, "log.bin", TRASHFS_O_CREAT, &f);
     uint32_t w = 0; write_all(&f, zeros, sizeof(zeros), &w);
-    ASSERT_EQ_INT(500, (int)w);
+    HXREQUIRE_EQ_INT(500, (int)w);
     uint32_t blocks_after_prealloc = trashfs_free_blocks(&vol);
 
     /* Seek into the middle and overwrite a record in place. */
@@ -135,11 +135,11 @@ static void test_in_place_overwrite(void) {
     trashfs_lseek(&f, 200, TRASHFS_SEEK_SET, &pos);
     const char *rec = "RECORD";
     trashfs_write(&f, rec, 6, &w, 0);
-    ASSERT_EQ_INT(6, (int)w);
+    HXREQUIRE_EQ_INT(6, (int)w);
 
     /* In-place write must NOT have changed size or allocated blocks. */
-    ASSERT_EQ_INT(500, (int)f.size);
-    ASSERT_EQ_INT((int)blocks_after_prealloc, (int)trashfs_free_blocks(&vol));
+    HXREQUIRE_EQ_INT(500, (int)f.size);
+    HXREQUIRE_EQ_INT((int)blocks_after_prealloc, (int)trashfs_free_blocks(&vol));
     trashfs_close(&f);
 
     /* Verify the record landed at offset 200 and the rest is intact. */
@@ -147,10 +147,10 @@ static void test_in_place_overwrite(void) {
     uint8_t out[500]; uint32_t total = 0, got = 0;
     do { trashfs_read(&f, out+total, (uint32_t)sizeof(out)-total, &got); total += got; }
     while (got > 0 && total < sizeof(out));
-    ASSERT_EQ_INT(500, (int)total);
-    ASSERT_EQ_INT(0, memcmp(out + 200, rec, 6));
-    ASSERT_EQ_INT(0, out[199]);   /* byte before record untouched */
-    ASSERT_EQ_INT(0, out[206]);   /* byte after record untouched */
+    HXREQUIRE_EQ_INT(500, (int)total);
+    HXREQUIRE_EQ_INT(0, memcmp(out + 200, rec, 6));
+    HXREQUIRE_EQ_INT(0, out[199]);   /* byte before record untouched */
+    HXREQUIRE_EQ_INT(0, out[206]);   /* byte after record untouched */
     trashfs_close(&f);
 }
 
@@ -158,7 +158,7 @@ static void test_in_place_overwrite(void) {
  *  O_TRUNC and O_APPEND
  * ============================================================ */
 
-static void test_o_trunc(void) {
+HXTEST(o_trunc) {
     TrashfsVolume vol; fresh(&vol);
     TrashfsFile f;
     trashfs_open(&vol, "t.txt", TRASHFS_O_CREAT, &f);
@@ -168,12 +168,12 @@ static void test_o_trunc(void) {
 
     /* Reopen with O_TRUNC -> size 0, blocks freed. */
     trashfs_open(&vol, "t.txt", TRASHFS_O_TRUNC, &f);
-    ASSERT_EQ_INT(0, (int)f.size);
+    HXREQUIRE_EQ_INT(0, (int)f.size);
     trashfs_close(&f);
-    ASSERT(trashfs_free_blocks(&vol) > fb_before);   /* reclaimed */
+    HXREQUIRE(trashfs_free_blocks(&vol) > fb_before);   /* reclaimed */
 }
 
-static void test_o_append(void) {
+HXTEST(o_append) {
     TrashfsVolume vol; fresh(&vol);
     TrashfsFile f;
     trashfs_open(&vol, "a.log", TRASHFS_O_CREAT, &f);
@@ -182,16 +182,16 @@ static void test_o_append(void) {
 
     /* Reopen O_APPEND -> writes go to the end. */
     trashfs_open(&vol, "a.log", TRASHFS_O_APPEND, &f);
-    ASSERT_EQ_INT(3, (int)f.pos);   /* positioned at EOF */
+    HXREQUIRE_EQ_INT(3, (int)f.pos);   /* positioned at EOF */
     write_all(&f, "BBB", 3, NULL);
     trashfs_close(&f);
 
     trashfs_open(&vol, "a.log", 0, &f);
-    ASSERT_EQ_INT(6, (int)f.size);
+    HXREQUIRE_EQ_INT(6, (int)f.size);
     char buf[8]; uint32_t got = 0;
     trashfs_read(&f, buf, sizeof(buf), &got);
     buf[got] = '\0';
-    ASSERT_EQ_STR("AAABBB", buf);
+    HXREQUIRE_EQ_STR("AAABBB", buf);
     trashfs_close(&f);
 }
 
@@ -199,7 +199,7 @@ static void test_o_append(void) {
  *  unlink + reclamation
  * ============================================================ */
 
-static void test_unlink_reclaims(void) {
+HXTEST(unlink_reclaims) {
     TrashfsVolume vol; fresh(&vol);
     uint32_t fi0 = trashfs_free_inodes(&vol);
     uint32_t fb0 = trashfs_free_blocks(&vol);
@@ -209,30 +209,30 @@ static void test_unlink_reclaims(void) {
     uint8_t big[1500]; memset(big, 0xAA, sizeof(big));
     write_all(&f, big, sizeof(big), NULL);
     trashfs_close(&f);
-    ASSERT(trashfs_free_inodes(&vol) < fi0);
-    ASSERT(trashfs_free_blocks(&vol) < fb0);
+    HXREQUIRE(trashfs_free_inodes(&vol) < fi0);
+    HXREQUIRE(trashfs_free_blocks(&vol) < fb0);
 
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_unlink(&vol, "gone.dat"));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_unlink(&vol, "gone.dat"));
     /* Everything reclaimed: counts back to the fresh values. */
-    ASSERT_EQ_INT((int)fi0, (int)trashfs_free_inodes(&vol));
-    ASSERT_EQ_INT((int)fb0, (int)trashfs_free_blocks(&vol));
+    HXREQUIRE_EQ_INT((int)fi0, (int)trashfs_free_inodes(&vol));
+    HXREQUIRE_EQ_INT((int)fb0, (int)trashfs_free_blocks(&vol));
 
     /* And it's really gone. */
-    ASSERT_EQ_INT(TRASHFS_ERR_NOT_FOUND, (int)trashfs_open(&vol, "gone.dat", 0, &f));
+    HXREQUIRE_EQ_INT(TRASHFS_ERR_NOT_FOUND, (int)trashfs_open(&vol, "gone.dat", 0, &f));
 }
 
-static void test_unlink_missing_fails(void) {
+HXTEST(unlink_missing_fails) {
     TrashfsVolume vol; fresh(&vol);
-    ASSERT_EQ_INT(TRASHFS_ERR_NOT_FOUND, (int)trashfs_unlink(&vol, "nope"));
+    HXREQUIRE_EQ_INT(TRASHFS_ERR_NOT_FOUND, (int)trashfs_unlink(&vol, "nope"));
 }
 
-static void test_create_after_unlink_reuses(void) {
+HXTEST(create_after_unlink_reuses) {
     TrashfsVolume vol; fresh(&vol);
     TrashfsFile f;
     trashfs_open(&vol, "x", TRASHFS_O_CREAT, &f); trashfs_write(&f,"1",1,NULL,0); trashfs_close(&f);
     trashfs_unlink(&vol, "x");
     /* Re-create: should succeed and reuse the freed inode/dir slot. */
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_open(&vol, "y", TRASHFS_O_CREAT, &f));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_open(&vol, "y", TRASHFS_O_CREAT, &f));
     trashfs_write(&f, "2", 1, NULL, 0);
     trashfs_close(&f);
     /* Only one file present. */
@@ -240,19 +240,19 @@ static void test_create_after_unlink_reuses(void) {
     int count = 0; bool have = false; TrashfsDirent_Out e;
     while (trashfs_readdir(&d, &e, &have) == TRASHFS_OK && have) count++;
     trashfs_closedir(&d);
-    ASSERT_EQ_INT(1, count);
+    HXREQUIRE_EQ_INT(1, count);
 }
 
 /* ============================================================
  *  ENOSPC
  * ============================================================ */
 
-static void test_enospc_on_full(void) {
+HXTEST(enospc_on_full) {
     /* Use a small 16 KB volume and write until it fills. */
     static uint8_t small[16 * 1024];
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_format(small, sizeof(small), 0, 0));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_format(small, sizeof(small), 0, 0));
     TrashfsVolume vol;
-    ASSERT_EQ_INT(TRASHFS_OK, (int)trashfs_mount(&vol, small, sizeof(small)));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mount(&vol, small, sizeof(small)));
 
     TrashfsFile f;
     trashfs_open(&vol, "fill.dat", TRASHFS_O_CREAT, &f);
@@ -265,38 +265,17 @@ static void test_enospc_on_full(void) {
         total += w;
         if (r == TRASHFS_ERR_NO_SPACE || w == 0) { hit_limit = 1; break; }
     }
-    ASSERT(hit_limit);            /* we did hit the ceiling */
-    ASSERT(total > 0);            /* but wrote a meaningful amount first */
-    ASSERT_EQ_INT(0, (int)trashfs_free_blocks(&vol));  /* genuinely full */
+    HXREQUIRE(hit_limit);            /* we did hit the ceiling */
+    HXREQUIRE(total > 0);            /* but wrote a meaningful amount first */
+    HXREQUIRE_EQ_INT(0, (int)trashfs_free_blocks(&vol));  /* genuinely full */
     trashfs_close(&f);
 
     /* The data we did write is readable and correct. */
     trashfs_open(&vol, "fill.dat", 0, &f);
-    ASSERT_EQ_INT((int)total, (int)f.size);
+    HXREQUIRE_EQ_INT((int)total, (int)f.size);
     trashfs_close(&f);
 }
 
 /* ============================================================ */
 
-int main(void) {
-    TEST_SUITE("trashfs (Phase 3: write path)");
-
-    RUN(test_create_write_read);
-    RUN(test_create_missing_without_creat_fails);
-    RUN(test_free_counts_change_on_create);
-
-    RUN(test_write_spans_indirect);
-
-    RUN(test_in_place_overwrite);
-
-    RUN(test_o_trunc);
-    RUN(test_o_append);
-
-    RUN(test_unlink_reclaims);
-    RUN(test_unlink_missing_fails);
-    RUN(test_create_after_unlink_reuses);
-
-    RUN(test_enospc_on_full);
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

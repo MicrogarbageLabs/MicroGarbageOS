@@ -13,22 +13,20 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "spsc_ring"
+#include "hxtests.h"
 #include "containers/spsc_ring.h"
 
 #include <stdio.h>
 #include <string.h>
 
-static int g_pass = 0, g_fail = 0;
-
-#define CHECK(cond, msg) do {                                   \
-    if (cond) { g_pass++; }                                     \
-    else { g_fail++; printf("  FAIL  %s  (%s:%d)\n",            \
-                            msg, __FILE__, __LINE__); }         \
-} while (0)
+/* CHECK(cond, why): a check that keeps going; why shows in its failure. */
+#define CHECK(cond, why) HXCHECK((cond) && (why))
 
 /* ---- init validation ---- */
 
-static void test_init_rejects_bad_args(void) {
+HXTEST(init_rejects_bad_args) {
     SpscRing r;
     uint32_t buf[8];
     CHECK(!spsc_ring_init(NULL, buf, 8, 4), "init NULL ring rejected");
@@ -40,7 +38,7 @@ static void test_init_rejects_bad_args(void) {
     CHECK(spsc_ring_init(&r, buf, 8, 4), "init valid power-of-two accepted");
 }
 
-static void test_capacity_reserves_one_slot(void) {
+HXTEST(capacity_reserves_one_slot) {
     SpscRing r;
     uint32_t buf[8];
     spsc_ring_init(&r, buf, 8, sizeof(uint32_t));
@@ -52,7 +50,7 @@ static void test_capacity_reserves_one_slot(void) {
 
 /* ---- basic push/pop FIFO ---- */
 
-static void test_push_pop_fifo_order(void) {
+HXTEST(push_pop_fifo_order) {
     SpscRing r;
     uint32_t buf[8];
     spsc_ring_init(&r, buf, 8, sizeof(uint32_t));
@@ -72,7 +70,7 @@ static void test_push_pop_fifo_order(void) {
 
 /* ---- full rejection (no overwrite) ---- */
 
-static void test_full_rejects_no_overwrite(void) {
+HXTEST(full_rejects_no_overwrite) {
     SpscRing r;
     uint32_t buf[4];                 /* 4 slots -> 3 usable */
     spsc_ring_init(&r, buf, 4, sizeof(uint32_t));
@@ -92,7 +90,7 @@ static void test_full_rejects_no_overwrite(void) {
 
 /* ---- empty detection ---- */
 
-static void test_pop_empty_returns_false(void) {
+HXTEST(pop_empty_returns_false) {
     SpscRing r;
     uint32_t buf[8];
     spsc_ring_init(&r, buf, 8, sizeof(uint32_t));
@@ -103,7 +101,7 @@ static void test_pop_empty_returns_false(void) {
 
 /* ---- wrap-around: indices cycle through storage many times ---- */
 
-static void test_wrap_around(void) {
+HXTEST(wrap_around) {
     SpscRing r;
     uint32_t buf[4];                 /* 3 usable */
     spsc_ring_init(&r, buf, 4, sizeof(uint32_t));
@@ -131,7 +129,7 @@ static void test_wrap_around(void) {
 
 typedef struct { uint32_t a, b, c, d; } Msg16;
 
-static void test_struct_payload(void) {
+HXTEST(struct_payload) {
     SpscRing r;
     Msg16 buf[8];
     spsc_ring_init(&r, buf, 8, sizeof(Msg16));
@@ -147,7 +145,7 @@ static void test_struct_payload(void) {
 
 /* ---- reset ---- */
 
-static void test_reset_empties(void) {
+HXTEST(reset_empties) {
     SpscRing r;
     uint32_t buf[8];
     spsc_ring_init(&r, buf, 8, sizeof(uint32_t));
@@ -160,16 +158,5 @@ static void test_reset_empties(void) {
     CHECK(spsc_ring_count(&r) == 0, "count 0 after reset");
 }
 
-int main(void) {
-    test_init_rejects_bad_args();
-    test_capacity_reserves_one_slot();
-    test_push_pop_fifo_order();
-    test_full_rejects_no_overwrite();
-    test_pop_empty_returns_false();
-    test_wrap_around();
-    test_struct_payload();
-    test_reset_empties();
+HXTESTS_MAIN()
 
-    printf("%d passed, %d failed\n", g_pass, g_fail);
-    return g_fail ? 1 : 0;
-}

@@ -1,5 +1,5 @@
 /* ============================================================
- *  mg_audio.h — sound effects + streaming music for cart-side games.
+ *  mg_audio.h — sound effects + streaming music for guest apps.
  *
  *  Thin renames over the existing SYS_AUDIO_* ecalls (1160-1170).
  *  The audio_arbiter handles admission and eviction automatically;
@@ -38,7 +38,7 @@ typedef int32_t MgVoice;
 
 /* -------- SFX (short, fully resident) -------- */
 
-/* Load a .wav from path (`/cart/foo.wav` or `/host/...`). Returns an
+/* Load a .wav from path (`/td0/foo.wav` or `/host/...`). Returns an
  * MgSfx handle for later mg_sfx_play / mg_sfx_free, or 0 if the load
  * failed (file missing, malformed, audio pool out of space). */
 MgSfx   mg_sfx_load       (const char *path);
@@ -67,8 +67,7 @@ MgVoice mg_stream_play    (const char *path, uint32_t flags);
 /* -------- PCM streaming (live-fed) --------
  *
  * Open a voice the guest pushes raw int16 STEREO samples into one chunk
- * at a time. Used for FMV2 playback (the muxed video file holds one
- * audio chunk per video frame) and other live-PCM sources. The mixer's
+ * at a time, for live-PCM sources (decoded streams, synthesis). The mixer's
  * per-channel interpolator handles any sample-rate mismatch with the
  * mixer's output rate.
  *

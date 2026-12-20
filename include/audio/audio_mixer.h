@@ -24,7 +24,7 @@
  *
  *  "Channel" in this header means an input voice — one independent
  *  audio stream that gets mixed into the output. Think mixing-board
- *  channel strips. A typical SNES cart setup might have:
+ *  channel strips. A typical game or UI setup might have:
  *    channel 0: streaming BGM, 16-bit stereo, large buffer
  *    channel 1: SFX slot, 8-bit unsigned mono, small buffer
  *    channel 2: SFX slot, 8-bit unsigned mono, small buffer
@@ -277,7 +277,7 @@ typedef void  (*mixer_free_fn)(void *p);
 
 typedef struct {
     /* The expected rate of the external clock, in ticks per second.
-     * For an SNES at 21.477 MHz this would be 21477272. */
+     * For a 21.477 MHz master clock this would be 21477272. */
     uint64_t external_ticks_per_second;
 
     /* Low-pass filter coefficient as q15. Smaller = smoother but
@@ -424,7 +424,7 @@ void mixer_reset_sync(AudioMixer *m);
 /* Set the playback-rate correction DIRECTLY, in parts-per-million (positive =
  * play faster, negative = slower), bypassing the observe_sync drift estimator.
  * For callers that derive the correction from their own control loop — e.g. an
- * FMV A/V sync that steers playback to hold a producer ring at a steady fill
+ * A/V sync that steers playback to hold a producer ring at a steady fill
  * (a smooth signal), rather than from noisy clock-counter snapshots. Clamped to
  * the mixer's max_correction. No-op for non-sync mixers. */
 void mixer_set_drift_ppm(AudioMixer *m, int32_t ppm);

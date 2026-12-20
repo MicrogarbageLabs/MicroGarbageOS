@@ -195,7 +195,7 @@ typedef struct {
      * background music / SFX, where output latency is irrelevant). A
      * small non-zero value caps the channel-buffering LATENCY, which
      * matters when the audio must stay phase-aligned with an external
-     * clock (e.g. FMV A/V sync): the upstream source ring is the real
+     * clock (e.g. A/V sync): the upstream source ring is the real
      * underrun cushion, so the channel need only hold a few render
      * quanta. Clamped to the channel capacity. */
     size_t            max_channel_fill_samples;

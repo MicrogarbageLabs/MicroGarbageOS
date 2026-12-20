@@ -30,6 +30,9 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "spsc_ring_stress"
+#include "hxtests.h"
 #include "containers/spsc_ring.h"
 
 #include <stdio.h>
@@ -94,12 +97,11 @@ static void *consumer(void *arg) {
     return NULL;
 }
 
-int main(void) {
+HXTEST(producer_consumer_order) {
     SpscRing ring;
     uint32_t storage[RING_SLOTS];
     if (!spsc_ring_init(&ring, storage, RING_SLOTS, sizeof(uint32_t))) {
-        printf("  FAIL  init\n");
-        return 1;
+        HXREQUIRE(!"spsc_ring_init");
     }
 
     Args args = { &ring };
@@ -112,12 +114,8 @@ int main(void) {
     pthread_join(tp, NULL);
     pthread_join(tc, NULL);
 
-    if (g_order_ok) {
-        printf("1 passed, 0 failed (%u messages, ring %d slots)\n",
-               N_MESSAGES, RING_SLOTS);
-        return 0;
-    } else {
-        printf("0 passed, 1 failed\n");
-        return 1;
-    }
+    hxtests_note("%u messages through a %d-slot ring", N_MESSAGES, RING_SLOTS);
+    HXCHECK(g_order_ok);
 }
+
+HXTESTS_MAIN()

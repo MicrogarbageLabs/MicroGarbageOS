@@ -2,15 +2,15 @@
  *  audio_ring_stream.h — a music_player stream source backed by a
  *  push-fed SPSC ring of interleaved stereo PCM16.
  *
- *  One thread PUSHES (e.g. the FMV video producer extracting each
- *  unit's muxed audio chunk on the mgapi worker thread); the audio
- *  service's music_update PULLS via the music_stream_fn contract.
- *  This decouples a producer that delivers audio in bursts from the
- *  mixer that consumes it smoothly, and it lets the FMV clip's audio
- *  drop into the SAME machinery as the file/pool sources (so it gets
- *  the pinned head + streaming buffer + drift handling for free).
+ *  One thread PUSHES (e.g. a decoder or network task delivering
+ *  audio in chunks); the audio service's music_update PULLS via the
+ *  music_stream_fn contract. This decouples a producer that delivers
+ *  audio in bursts from the mixer that consumes it smoothly, and it
+ *  lets live audio drop into the SAME machinery as the file/pool
+ *  sources (so it gets the pinned head + streaming buffer + drift
+ *  handling for free).
  *
- *  Generic — not FMV-specific. Single-producer / single-consumer:
+ *  Single-producer / single-consumer:
  *  exactly one thread calls push/set_eof, exactly one calls read.
  *
  *  Output is INTERLEAVED STEREO PCM16 (the mixer's music format).
@@ -43,11 +43,10 @@ typedef struct {
 
     /* External master-clock feedback for A/V drift sync. The platform
      * writes a cumulative tick count, in the mixer's sample-rate units,
-     * representing how far the *video/SNES* clock has advanced (on the
-     * desktop: bsnes' audio-pull cadence; on the H745: the M4's SNES
-     * master-clock feedback). The audio service reads it each render and
-     * feeds the mixer's drift PLL so WASAPI-paced playback tracks the
-     * SNES clock instead of free-running. Monotonic; survives reset(). */
+     * representing how far the producer's clock (e.g. a video or
+     * network clock) has advanced. A consumer can feed it to the mixer's
+     * drift PLL so device-paced playback tracks that clock instead of
+     * free-running. Monotonic; survives reset(). */
     _Atomic uint64_t external_clock;
 } AudioRingStream;
 
@@ -65,8 +64,7 @@ size_t audio_ring_stream_free(const AudioRingStream *s);
 void audio_ring_stream_set_eof(AudioRingStream *s);
 
 /* PLATFORM: publish the external master clock (cumulative ticks, mixer
- * sample-rate units). Called from the audio-output cadence (e.g. each
- * bsnes audio pull). Lock-free; safe to call from a different thread than
+ * sample-rate units). Called from the producer's own cadence. Lock-free; safe to call from a different thread than
  * the reader. */
 void audio_ring_stream_set_external_clock(AudioRingStream *s, uint64_t ticks);
 

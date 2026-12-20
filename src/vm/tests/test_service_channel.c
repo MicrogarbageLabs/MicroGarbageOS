@@ -29,6 +29,9 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "service_channel"
+#include "hxtests.h"
 #include "vm/service_channel.h"
 #include "vm/channel_thread.h"
 
@@ -36,12 +39,8 @@
 #include <stdatomic.h>
 #include <pthread.h>
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, msg) do {                                   \
-    if (cond) { g_pass++; }                                     \
-    else { g_fail++; printf("  FAIL  %s  (%s:%d)\n",            \
-                            msg, __FILE__, __LINE__); }         \
-} while (0)
+/* CHECK(cond, why): a check that keeps going; why shows in its failure. */
+#define CHECK(cond, why) HXCHECK((cond) && (why))
 
 #define SLOTS 8   /* 7 usable — deliberately small */
 
@@ -70,14 +69,14 @@ static void *provider_thread(void *arg) {
     return NULL;
 }
 
-int main(void) {
+HXTEST(round_trips) {
     ChannelMsg req_storage[SLOTS], resp_storage[SLOTS];
     ChannelTransport tr;
     if (!channel_thread_transport_make(&tr)) {
-        printf("  FAIL  transport make\n"); return 1;
+        HXREQUIRE(!"transport make");
     }
     if (!service_channel_init(&g_ch, req_storage, resp_storage, SLOTS, &tr)) {
-        printf("  FAIL  channel init\n"); return 1;
+        HXREQUIRE(!"channel init");
     }
 
     pthread_t prov;
@@ -163,6 +162,6 @@ int main(void) {
     pthread_join(prov, NULL);
     service_channel_destroy(&g_ch);
 
-    printf("%d passed, %d failed\n", g_pass, g_fail);
-    return g_fail ? 1 : 0;
 }
+
+HXTESTS_MAIN()

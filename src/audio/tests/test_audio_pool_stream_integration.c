@@ -21,6 +21,9 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "audio_pool_stream_integration"
+#include "hxtests.h"
 #include "audio/audio_pool_stream.h"
 #include "audio/music_player.h"
 #include "audio/audio_mixer.h"
@@ -29,12 +32,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, msg) do {                                   \
-    if (cond) { g_pass++; }                                     \
-    else { g_fail++; printf("  FAIL  %s  (%s:%d)\n",            \
-                            msg, __FILE__, __LINE__); }         \
-} while (0)
+/* CHECK(cond, why): a check that keeps going; why shows in its failure. */
+#define CHECK(cond, why) HXCHECK((cond) && (why))
 
 #define MIXER_BUF_SAMPLES   64
 #define STREAM_BUF_SAMPLES  32
@@ -47,12 +46,12 @@ static MixerOutputFormat fmt_q15_stereo(void) {
     return f;
 }
 
-int main(void) {
+HXTEST(pool_to_mixer) {
     /* ---- pool with one mono16 object holding a ramp ---- */
     AudioPool pool;
     uint8_t *region = malloc(POOL_REGION_BYTES);
     if (audio_pool_init(&pool, region, POOL_REGION_BYTES) != AUDIO_POOL_OK) {
-        printf("  pool init failed\n"); return 2;
+        HXREQUIRE(!"pool init failed");
     }
 
     /* 256 mono16 frames = 512 bytes, a rising ramp so output is
@@ -62,7 +61,7 @@ int main(void) {
     for (int i = 0; i < NFRAMES; i++) ramp[i] = (int16_t)(i * 64); /* up to ~16k */
     AudioObjHandle obj;
     if (audio_pool_alloc(&pool, sizeof(ramp), 1, &obj) != AUDIO_POOL_OK) {
-        printf("  obj alloc failed\n"); return 2;
+        HXREQUIRE(!"obj alloc failed");
     }
     uint32_t wrote = 0;
     audio_pool_write(&pool, obj, 0, ramp, sizeof(ramp), &wrote);
@@ -133,6 +132,6 @@ int main(void) {
     audio_pool_destroy(&pool);
     free(region);
 
-    printf("%d passed, %d failed\n", g_pass, g_fail);
-    return g_fail ? 1 : 0;
 }
+
+HXTESTS_MAIN()

@@ -59,16 +59,9 @@ bool vm_host_install_audio(VmSystem *sys, const VmHostAudioConfig *cfg);
  * worker thread, so it's serialized against the mixer pump. */
 void vm_host_audio_sweep_vm(uint16_t vm_id);
 
-/* #73: host-driven FMV clip audio — open/close a music_player voice fed by the
- * audio service's fmv_ring (the FMV video producer pushes the clip's audio into
- * it). open: returns a voice handle (0 = fail/none); close: stops it. Called by
- * the FMV player (open at video kickoff so play lines up with the first frame). */
-uint32_t vm_host_audio_fmv_open(void);
-void     vm_host_audio_fmv_close(uint32_t voice);
-
-/* Host-driven one-shot SFX (e.g. the FMV player's bullet sound on left-click),
- * loaded into the SAME 4 MB audio pool and mixed on a free channel — layering
- * over the FMV music voice exactly like the audio_mixer demo's guest SFX.
+/* Host-driven one-shot SFX (a UI click, a notification), loaded into the
+ * SAME 4 MB audio pool and mixed on a free channel — layering over any
+ * music voice exactly like a guest's SFX.
  * _load resolves "<name>" under the /host root, parses the WAV, stages it into
  * the pool (owner vm 0); returns an object handle (0 = fail) — load once and
  * cache. _trigger plays it one-shot on a free mixer track (gain Q15, pan Q15

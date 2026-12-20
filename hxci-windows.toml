@@ -1,0 +1,10 @@
+# The Windows test programs, for hxci on Windows (see hxci.toml):
+#
+#   hxide test -t windows   (and windows-presched, windows-audio-small; on Linux,
+#                            with MinGW-w64; HXIDE_WINE=none builds without running)
+#   hxci --config hxci-windows.toml run --junit build/junit-windows.xml
+temp = "build"
+
+[[binaries]]
+glob = "build/windows*/debug/run_tests_*.exe"
+depfiles = "build/obj/windows*/debug/**/*.d"

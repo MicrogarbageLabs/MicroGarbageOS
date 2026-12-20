@@ -11,7 +11,9 @@
 
 #define _POSIX_C_SOURCE 200809L
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "vm_host_platform"
+#include "hxtests.h"
 #include "test_portable.h"
 #include "vm/vm_system.h"
 #include "vm/vm_host_stdio.h"
@@ -180,81 +182,81 @@ static char *capture_end(FdCapture *c, int target_fd, size_t *out_len) {
  *  SYS_FORMAT_TO_BUF tests (easier — no fd capture needed)
  * ============================================================ */
 
-static void test_format_to_buf_literal(void) {
-    ASSERT(fixture_init(false));
+HXTEST(format_to_buf_literal) {
+    HXREQUIRE(fixture_init(false));
     uint32_t buf  = 0x80000000 + 0;
     uint32_t fmt  = put_string("hello world", 256);
     uint32_t args = 0;   /* no args needed for literal */
     int32_t r = invoke_syscall(SYS_FORMAT_TO_BUF, buf, 64, fmt, args, 0);
-    ASSERT_EQ_INT(11, r);
-    ASSERT_EQ_STR("hello world", (const char *)g_data);
+    HXREQUIRE_EQ_INT(11, r);
+    HXREQUIRE_EQ_STR("hello world", (const char *)g_data);
     fixture_teardown();
 }
 
-static void test_format_to_buf_int(void) {
-    ASSERT(fixture_init(false));
+HXTEST(format_to_buf_int) {
+    HXREQUIRE(fixture_init(false));
     uint32_t buf  = 0x80000000 + 0;
     uint32_t fmt  = put_string("count=%d", 256);
     uint32_t args_arr[] = { 42 };
     uint32_t args = put_u32_array(args_arr, 1, 512);
     int32_t r = invoke_syscall(SYS_FORMAT_TO_BUF, buf, 64, fmt, args, 1);
-    ASSERT_EQ_INT(8, r);
-    ASSERT_EQ_STR("count=42", (const char *)g_data);
+    HXREQUIRE_EQ_INT(8, r);
+    HXREQUIRE_EQ_STR("count=42", (const char *)g_data);
     fixture_teardown();
 }
 
-static void test_format_to_buf_negative_int(void) {
-    ASSERT(fixture_init(false));
+HXTEST(format_to_buf_negative_int) {
+    HXREQUIRE(fixture_init(false));
     uint32_t buf  = 0x80000000 + 0;
     uint32_t fmt  = put_string("v=%d", 256);
     uint32_t args_arr[] = { (uint32_t)-17 };
     uint32_t args = put_u32_array(args_arr, 1, 512);
     int32_t r = invoke_syscall(SYS_FORMAT_TO_BUF, buf, 64, fmt, args, 1);
-    ASSERT_EQ_INT(5, r);
-    ASSERT_EQ_STR("v=-17", (const char *)g_data);
+    HXREQUIRE_EQ_INT(5, r);
+    HXREQUIRE_EQ_STR("v=-17", (const char *)g_data);
     fixture_teardown();
 }
 
-static void test_format_to_buf_hex(void) {
-    ASSERT(fixture_init(false));
+HXTEST(format_to_buf_hex) {
+    HXREQUIRE(fixture_init(false));
     uint32_t buf  = 0x80000000 + 0;
     uint32_t fmt  = put_string("0x%08x", 256);
     uint32_t args_arr[] = { 0xdeadbeef };
     uint32_t args = put_u32_array(args_arr, 1, 512);
     int32_t r = invoke_syscall(SYS_FORMAT_TO_BUF, buf, 64, fmt, args, 1);
-    ASSERT_EQ_INT(10, r);
-    ASSERT_EQ_STR("0xdeadbeef", (const char *)g_data);
+    HXREQUIRE_EQ_INT(10, r);
+    HXREQUIRE_EQ_STR("0xdeadbeef", (const char *)g_data);
     fixture_teardown();
 }
 
-static void test_format_to_buf_string(void) {
-    ASSERT(fixture_init(false));
+HXTEST(format_to_buf_string) {
+    HXREQUIRE(fixture_init(false));
     uint32_t buf      = 0x80000000 + 0;
     uint32_t fmt      = put_string("hello %s!", 256);
     uint32_t the_name = put_string("world", 512);
     uint32_t args_arr[] = { the_name };
     uint32_t args = put_u32_array(args_arr, 1, 1024);
     int32_t r = invoke_syscall(SYS_FORMAT_TO_BUF, buf, 64, fmt, args, 1);
-    ASSERT_EQ_INT(12, r);
-    ASSERT_EQ_STR("hello world!", (const char *)g_data);
+    HXREQUIRE_EQ_INT(12, r);
+    HXREQUIRE_EQ_STR("hello world!", (const char *)g_data);
     fixture_teardown();
 }
 
-static void test_format_to_buf_mixed(void) {
-    ASSERT(fixture_init(false));
+HXTEST(format_to_buf_mixed) {
+    HXREQUIRE(fixture_init(false));
     uint32_t buf      = 0x80000000 + 0;
     uint32_t fmt      = put_string("[%s] %d frames @ %u fps", 256);
     uint32_t game     = put_string("snake", 512);
     uint32_t args_arr[] = { game, 20, 8 };
     uint32_t args = put_u32_array(args_arr, 3, 1024);
     int32_t r = invoke_syscall(SYS_FORMAT_TO_BUF, buf, 64, fmt, args, 3);
-    ASSERT_EQ_INT(25, r);
-    ASSERT_EQ_STR("[snake] 20 frames @ 8 fps", (const char *)g_data);
+    HXREQUIRE_EQ_INT(25, r);
+    HXREQUIRE_EQ_STR("[snake] 20 frames @ 8 fps", (const char *)g_data);
     fixture_teardown();
 }
 
-static void test_format_to_buf_truncated(void) {
-    ASSERT(fixture_init(false));
+HXTEST(format_to_buf_truncated) {
+    HXREQUIRE(fixture_init(false));
     /* Cap small to force truncation. */
     uint32_t buf  = 0x80000000 + 0;
     uint32_t fmt  = put_string("abcdefghij", 256);
@@ -262,43 +264,43 @@ static void test_format_to_buf_truncated(void) {
     int32_t r = invoke_syscall(SYS_FORMAT_TO_BUF, buf, 5, fmt, 0, 0);
     /* The return value should be the count the formatter WOULD have
      * written (10), not the truncated count. */
-    ASSERT_EQ_INT(10, r);
+    HXREQUIRE_EQ_INT(10, r);
     /* Buffer should be "abcd" + null. */
-    ASSERT_EQ_STR("abcd", (const char *)g_data);
+    HXREQUIRE_EQ_STR("abcd", (const char *)g_data);
     fixture_teardown();
 }
 
-static void test_format_to_buf_percent(void) {
-    ASSERT(fixture_init(false));
+HXTEST(format_to_buf_percent) {
+    HXREQUIRE(fixture_init(false));
     uint32_t buf  = 0x80000000 + 0;
     uint32_t fmt  = put_string("100%% complete", 256);
     int32_t r = invoke_syscall(SYS_FORMAT_TO_BUF, buf, 64, fmt, 0, 0);
-    ASSERT_EQ_INT(13, r);
-    ASSERT_EQ_STR("100% complete", (const char *)g_data);
+    HXREQUIRE_EQ_INT(13, r);
+    HXREQUIRE_EQ_STR("100% complete", (const char *)g_data);
     fixture_teardown();
 }
 
-static void test_format_to_buf_width_left(void) {
-    ASSERT(fixture_init(false));
+HXTEST(format_to_buf_width_left) {
+    HXREQUIRE(fixture_init(false));
     uint32_t buf  = 0x80000000 + 0;
     uint32_t fmt  = put_string("[%-6d]", 256);
     uint32_t args_arr[] = { 42 };
     uint32_t args = put_u32_array(args_arr, 1, 512);
     int32_t r = invoke_syscall(SYS_FORMAT_TO_BUF, buf, 64, fmt, args, 1);
-    ASSERT_EQ_INT(8, r);
-    ASSERT_EQ_STR("[42    ]", (const char *)g_data);
+    HXREQUIRE_EQ_INT(8, r);
+    HXREQUIRE_EQ_STR("[42    ]", (const char *)g_data);
     fixture_teardown();
 }
 
-static void test_format_to_buf_zero_pad(void) {
-    ASSERT(fixture_init(false));
+HXTEST(format_to_buf_zero_pad) {
+    HXREQUIRE(fixture_init(false));
     uint32_t buf  = 0x80000000 + 0;
     uint32_t fmt  = put_string("%05d", 256);
     uint32_t args_arr[] = { 42 };
     uint32_t args = put_u32_array(args_arr, 1, 512);
     int32_t r = invoke_syscall(SYS_FORMAT_TO_BUF, buf, 64, fmt, args, 1);
-    ASSERT_EQ_INT(5, r);
-    ASSERT_EQ_STR("00042", (const char *)g_data);
+    HXREQUIRE_EQ_INT(5, r);
+    HXREQUIRE_EQ_STR("00042", (const char *)g_data);
     fixture_teardown();
 }
 
@@ -306,10 +308,10 @@ static void test_format_to_buf_zero_pad(void) {
  *  SYS_FORMAT_AND_WRITE tests (capture stdout)
  * ============================================================ */
 
-static void test_format_and_write_basic(void) {
-    ASSERT(fixture_init(false));
+HXTEST(format_and_write_basic) {
+    HXREQUIRE(fixture_init(false));
     FdCapture cap;
-    ASSERT(capture_begin(&cap, 1));
+    HXREQUIRE(capture_begin(&cap, 1));
 
     uint32_t fmt = put_string("score=%d\n", 256);
     uint32_t args_arr[] = { 100 };
@@ -318,17 +320,17 @@ static void test_format_and_write_basic(void) {
 
     size_t len = 0;
     char *out = capture_end(&cap, 1, &len);
-    ASSERT_EQ_INT(10, r);
-    ASSERT_EQ_STR("score=100\n", out);
+    HXREQUIRE_EQ_INT(10, r);
+    HXREQUIRE_EQ_STR("score=100\n", out);
     free(out);
     fixture_teardown();
 }
 
-static void test_format_and_write_rejects_bad_fd(void) {
-    ASSERT(fixture_init(false));
+HXTEST(format_and_write_rejects_bad_fd) {
+    HXREQUIRE(fixture_init(false));
     uint32_t fmt = put_string("foo", 256);
     int32_t r = invoke_syscall(SYS_FORMAT_AND_WRITE, 5, fmt, 0, 0, 0);
-    ASSERT_EQ_INT(-(int32_t)VM_EBADF, r);
+    HXREQUIRE_EQ_INT(-(int32_t)VM_EBADF, r);
     fixture_teardown();
 }
 
@@ -336,36 +338,36 @@ static void test_format_and_write_rejects_bad_fd(void) {
  *  SYS_REALTIME_NOW
  * ============================================================ */
 
-static void test_realtime_now_returns_data(void) {
-    ASSERT(fixture_init(true));
+HXTEST(realtime_now_returns_data) {
+    HXREQUIRE(fixture_init(true));
     g_fake_secs  = 1700000000;
     g_fake_nanos = 123456789;
 
     uint32_t out = 0x80000000 + 0;
     int32_t r = invoke_syscall(SYS_REALTIME_NOW, out, 0, 0, 0, 0);
-    ASSERT_EQ_INT(0, r);
+    HXREQUIRE_EQ_INT(0, r);
 
     VmRealtimeRecord *rec = (VmRealtimeRecord *)g_data;
-    ASSERT_EQ_INT(1, (int)rec->version);
-    ASSERT_EQ_INT(1700000000, (int)rec->seconds);
-    ASSERT_EQ_INT(123456789, (int)rec->nanos);
+    HXREQUIRE_EQ_INT(1, (int)rec->version);
+    HXREQUIRE_EQ_INT(1700000000, (int)rec->seconds);
+    HXREQUIRE_EQ_INT(123456789, (int)rec->nanos);
     fixture_teardown();
 }
 
-static void test_realtime_now_no_source(void) {
-    ASSERT(fixture_init(false));   /* no realtime source */
+HXTEST(realtime_now_no_source) {
+    HXREQUIRE(fixture_init(false));   /* no realtime source */
     uint32_t out = 0x80000000 + 0;
     int32_t r = invoke_syscall(SYS_REALTIME_NOW, out, 0, 0, 0, 0);
-    ASSERT_EQ_INT(-(int32_t)VM_ENOSYS, r);
+    HXREQUIRE_EQ_INT(-(int32_t)VM_ENOSYS, r);
     fixture_teardown();
 }
 
-static void test_realtime_now_source_fails(void) {
-    ASSERT(fixture_init(true));
+HXTEST(realtime_now_source_fails) {
+    HXREQUIRE(fixture_init(true));
     g_fake_realtime_succeeds = false;
     uint32_t out = 0x80000000 + 0;
     int32_t r = invoke_syscall(SYS_REALTIME_NOW, out, 0, 0, 0, 0);
-    ASSERT_EQ_INT(-(int32_t)VM_ENOSYS, r);
+    HXREQUIRE_EQ_INT(-(int32_t)VM_ENOSYS, r);
     fixture_teardown();
 }
 
@@ -373,23 +375,23 @@ static void test_realtime_now_source_fails(void) {
  *  SYS_RAND
  * ============================================================ */
 
-static void test_rand_is_deterministic_with_seed(void) {
-    ASSERT(fixture_init(true));   /* with_realtime sets seed=0xDEADBEEFCAFEBABE */
+HXTEST(rand_is_deterministic_with_seed) {
+    HXREQUIRE(fixture_init(true));   /* with_realtime sets seed=0xDEADBEEFCAFEBABE */
     uint32_t r1 = (uint32_t)invoke_syscall(SYS_RAND, 0, 0, 0, 0, 0);
     uint32_t r2 = (uint32_t)invoke_syscall(SYS_RAND, 0, 0, 0, 0, 0);
     uint32_t r3 = (uint32_t)invoke_syscall(SYS_RAND, 0, 0, 0, 0, 0);
     /* Re-init to same seed; should produce same sequence. */
     fixture_teardown();
-    ASSERT(fixture_init(true));
+    HXREQUIRE(fixture_init(true));
     uint32_t s1 = (uint32_t)invoke_syscall(SYS_RAND, 0, 0, 0, 0, 0);
     uint32_t s2 = (uint32_t)invoke_syscall(SYS_RAND, 0, 0, 0, 0, 0);
     uint32_t s3 = (uint32_t)invoke_syscall(SYS_RAND, 0, 0, 0, 0, 0);
-    ASSERT_EQ_INT((int)r1, (int)s1);
-    ASSERT_EQ_INT((int)r2, (int)s2);
-    ASSERT_EQ_INT((int)r3, (int)s3);
+    HXREQUIRE_EQ_INT((int)r1, (int)s1);
+    HXREQUIRE_EQ_INT((int)r2, (int)s2);
+    HXREQUIRE_EQ_INT((int)r3, (int)s3);
     /* And the values differ from each other. */
-    ASSERT(r1 != r2);
-    ASSERT(r2 != r3);
+    HXREQUIRE(r1 != r2);
+    HXREQUIRE(r2 != r3);
     fixture_teardown();
 }
 
@@ -397,26 +399,26 @@ static void test_rand_is_deterministic_with_seed(void) {
  *  SYS_TIMING_DEADLINE_REMAINING
  * ============================================================ */
 
-static void test_timing_deadline_no_period(void) {
-    ASSERT(fixture_init(false));
+HXTEST(timing_deadline_no_period) {
+    HXREQUIRE(fixture_init(false));
     /* reload_period is 0 (init); deadline_remaining should be 0. */
     int32_t r = invoke_syscall(SYS_TIMING_DEADLINE_REMAINING, 0, 0, 0, 0, 0);
-    ASSERT_EQ_INT(0, r);
+    HXREQUIRE_EQ_INT(0, r);
     fixture_teardown();
 }
 
-static void test_timing_deadline_with_period(void) {
-    ASSERT(fixture_init(false));
+HXTEST(timing_deadline_with_period) {
+    HXREQUIRE(fixture_init(false));
     /* Simulate a guest mid-frame: deadline 200, now 150 → 50 remaining. */
     g_cpu.reload_period          = 125;
     g_cpu.reload_next_deadline   = 200;
     g_sys.sched->global_tick      = 150;
     int32_t r = invoke_syscall(SYS_TIMING_DEADLINE_REMAINING, 0, 0, 0, 0, 0);
-    ASSERT_EQ_INT(50, r);
+    HXREQUIRE_EQ_INT(50, r);
     /* If we've passed the deadline, returns 0 (clamped). */
     g_sys.sched->global_tick = 250;
     r = invoke_syscall(SYS_TIMING_DEADLINE_REMAINING, 0, 0, 0, 0, 0);
-    ASSERT_EQ_INT(0, r);
+    HXREQUIRE_EQ_INT(0, r);
     fixture_teardown();
 }
 
@@ -424,8 +426,8 @@ static void test_timing_deadline_with_period(void) {
  *  SYS_ALLOC_SIZE
  * ============================================================ */
 
-static void test_alloc_size_returns_block_size(void) {
-    ASSERT(fixture_init(false));
+HXTEST(alloc_size_returns_block_size) {
+    HXREQUIRE(fixture_init(false));
     /* Call SYS_ALLOC for 100 bytes; expect a block size that's a
      * power-of-2 bin (likely 128). Then SYS_ALLOC_SIZE on it should
      * return that bin size.
@@ -437,50 +439,20 @@ static void test_alloc_size_returns_block_size(void) {
      * 0xC0000000 is far from that. We check "not in the -4096..0
      * range" as a proxy for "not an errno". */
     uint32_t ptr = (uint32_t)invoke_syscall(SYS_ALLOC, 100, 0, 0, 0, 0);
-    ASSERT(ptr >= 0xC0000000u);   /* shared-region range */
+    HXREQUIRE(ptr >= 0xC0000000u);   /* shared-region range */
     int32_t sz = invoke_syscall(SYS_ALLOC_SIZE, ptr, 0, 0, 0, 0);
     /* 100 bytes → bin 2 (= 128B). */
-    ASSERT_EQ_INT(128, sz);
+    HXREQUIRE_EQ_INT(128, sz);
     /* Free. */
     invoke_syscall(SYS_FREE, ptr, 0, 0, 0, 0);
     fixture_teardown();
 }
 
-static void test_alloc_size_null_pointer(void) {
-    ASSERT(fixture_init(false));
+HXTEST(alloc_size_null_pointer) {
+    HXREQUIRE(fixture_init(false));
     int32_t r = invoke_syscall(SYS_ALLOC_SIZE, 0, 0, 0, 0, 0);
-    ASSERT_EQ_INT(-(int32_t)VM_EINVAL, r);
+    HXREQUIRE_EQ_INT(-(int32_t)VM_EINVAL, r);
     fixture_teardown();
 }
 
-int main(void) {
-    TEST_SUITE("vm_host_platform");
-
-    RUN(test_format_to_buf_literal);
-    RUN(test_format_to_buf_int);
-    RUN(test_format_to_buf_negative_int);
-    RUN(test_format_to_buf_hex);
-    RUN(test_format_to_buf_string);
-    RUN(test_format_to_buf_mixed);
-    RUN(test_format_to_buf_truncated);
-    RUN(test_format_to_buf_percent);
-    RUN(test_format_to_buf_width_left);
-    RUN(test_format_to_buf_zero_pad);
-
-    RUN(test_format_and_write_basic);
-    RUN(test_format_and_write_rejects_bad_fd);
-
-    RUN(test_realtime_now_returns_data);
-    RUN(test_realtime_now_no_source);
-    RUN(test_realtime_now_source_fails);
-
-    RUN(test_rand_is_deterministic_with_seed);
-
-    RUN(test_timing_deadline_no_period);
-    RUN(test_timing_deadline_with_period);
-
-    RUN(test_alloc_size_returns_block_size);
-    RUN(test_alloc_size_null_pointer);
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

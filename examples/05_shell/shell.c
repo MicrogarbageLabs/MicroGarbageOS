@@ -1776,7 +1776,7 @@ static void exec_path(const char *path) {
  * Format: one path per line. Leading/trailing whitespace ignored;
  * '#' starts a comment. Example:
  *     # autostart
- *     /cart/game.elf
+ *     /td0/bin/game.elf
  *     # other test programs go here
  */
 static void run_autostart(void) {
@@ -1888,9 +1888,9 @@ void _start(void) {
     putln("VM shell -- type 'help' for commands");
 
     /* Optional /td0/etc/autostart: one ELF path per line, runs at
-     * boot before the user gets a prompt. Used by mgapi.dll's TCP
-     * shell to autostart a game on connect, and by anything else
-     * that wants a deterministic startup script. */
+     * boot before the user gets a prompt. For anything that wants a
+     * deterministic startup script, such as a TCP shell starting an
+     * app on connect. */
     run_autostart();
 
     char line[LINE_CAP];

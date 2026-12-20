@@ -13,7 +13,9 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "fast_div"
+#include "hxtests.h"
 #include "math/fast_div.h"
 
 #include <stdint.h>
@@ -30,16 +32,16 @@ static void verify_u32_one(uint32_t d, uint32_t n) {
     uint32_t got_q = fdiv_u32(n, &dd);
     uint32_t exp_q = n / d;
     if (got_q != exp_q) {
-        FAIL("fdiv_u32(%u / %u): expected %u, got %u", n, d, exp_q, got_q);
+        do { hxtests_note("fdiv_u32(%u / %u): expected %u, got %u", n, d, exp_q, got_q); HXREQUIRE(!"failed"); } while (0);
     }
 
     fdiv_u32_result_t qr = fdiv_u32_qr(n, &dd);
     if (qr.quot != exp_q) {
-        FAIL("fdiv_u32_qr quot(%u / %u): expected %u, got %u", n, d, exp_q, qr.quot);
+        do { hxtests_note("fdiv_u32_qr quot(%u / %u): expected %u, got %u", n, d, exp_q, qr.quot); HXREQUIRE(!"failed"); } while (0);
     }
     uint32_t exp_r = n % d;
     if (qr.rem != exp_r) {
-        FAIL("fdiv_u32_qr rem(%u %% %u): expected %u, got %u", n, d, exp_r, qr.rem);
+        do { hxtests_note("fdiv_u32_qr rem(%u %% %u): expected %u, got %u", n, d, exp_r, qr.rem); HXREQUIRE(!"failed"); } while (0);
     }
 }
 
@@ -65,20 +67,20 @@ static void verify_u32_divisor(uint32_t d) {
     }
 }
 
-static void test_u32_pow2_divisors(void) {
+HXTEST(u32_pow2_divisors) {
     /* All powers of 2 from 1 to 2^31. */
     for (int k = 0; k < 32; k++) {
         verify_u32_divisor((uint32_t)1u << k);
     }
 }
 
-static void test_u32_small_divisors(void) {
+HXTEST(u32_small_divisors) {
     for (uint32_t d = 1; d < 32; d++) {
         verify_u32_divisor(d);
     }
 }
 
-static void test_u32_prime_divisors(void) {
+HXTEST(u32_prime_divisors) {
     static const uint32_t primes[] = {
         2u, 3u, 5u, 7u, 11u, 13u, 17u, 19u, 23u, 29u, 31u, 37u, 41u, 43u,
         47u, 53u, 59u, 61u, 67u, 71u, 73u, 79u, 83u, 89u, 97u,
@@ -90,7 +92,7 @@ static void test_u32_prime_divisors(void) {
     }
 }
 
-static void test_u32_large_divisors(void) {
+HXTEST(u32_large_divisors) {
     static const uint32_t larges[] = {
         100u, 1000u, 10000u, 100000u, 1000000u,
         16777216u,   /* 2^24 */
@@ -118,16 +120,16 @@ static void verify_s32_one(int32_t d, int32_t n) {
     int32_t got_q = fdiv_s32(n, &dd);
     int32_t exp_q = n / d;
     if (got_q != exp_q) {
-        FAIL("fdiv_s32(%d / %d): expected %d, got %d", n, d, exp_q, got_q);
+        do { hxtests_note("fdiv_s32(%d / %d): expected %d, got %d", n, d, exp_q, got_q); HXREQUIRE(!"failed"); } while (0);
     }
 
     fdiv_s32_result_t qr = fdiv_s32_qr(n, &dd);
     if (qr.quot != exp_q) {
-        FAIL("fdiv_s32_qr quot(%d / %d): expected %d, got %d", n, d, exp_q, qr.quot);
+        do { hxtests_note("fdiv_s32_qr quot(%d / %d): expected %d, got %d", n, d, exp_q, qr.quot); HXREQUIRE(!"failed"); } while (0);
     }
     int32_t exp_r = n % d;
     if (qr.rem != exp_r) {
-        FAIL("fdiv_s32_qr rem(%d %% %d): expected %d, got %d", n, d, exp_r, qr.rem);
+        do { hxtests_note("fdiv_s32_qr rem(%d %% %d): expected %d, got %d", n, d, exp_r, qr.rem); HXREQUIRE(!"failed"); } while (0);
     }
 }
 
@@ -145,22 +147,22 @@ static void verify_s32_divisor(int32_t d) {
     }
 }
 
-static void test_s32_small_positive_divisors(void) {
+HXTEST(s32_small_positive_divisors) {
     for (int32_t d = 1; d < 20; d++) verify_s32_divisor(d);
 }
 
-static void test_s32_small_negative_divisors(void) {
+HXTEST(s32_small_negative_divisors) {
     for (int32_t d = -1; d > -20; d--) verify_s32_divisor(d);
 }
 
-static void test_s32_pow2_divisors(void) {
+HXTEST(s32_pow2_divisors) {
     for (int k = 0; k < 31; k++) {
         verify_s32_divisor((int32_t)1 << k);
         verify_s32_divisor(-((int32_t)1 << k));
     }
 }
 
-static void test_s32_misc_divisors(void) {
+HXTEST(s32_misc_divisors) {
     static const int32_t ds[] = {
         3, -3, 7, -7, 100, -100, 1000, -1000,
         65537, -65537, 1000003, -1000003,
@@ -181,17 +183,12 @@ static void verify_u64_one(uint64_t d, uint64_t n) {
     uint64_t got_q = fdiv_u64(n, &dd);
     uint64_t exp_q = n / d;
     if (got_q != exp_q) {
-        FAIL("fdiv_u64(%llu / %llu): expected %llu, got %llu",
-             (unsigned long long)n, (unsigned long long)d,
-             (unsigned long long)exp_q, (unsigned long long)got_q);
+        do { hxtests_note("fdiv_u64(%llu / %llu): expected %llu, got %llu", (unsigned long long)n, (unsigned long long)d, (unsigned long long)exp_q, (unsigned long long)got_q); HXREQUIRE(!"failed"); } while (0);
     }
 
     fdiv_u64_result_t qr = fdiv_u64_qr(n, &dd);
     if (qr.quot != exp_q || qr.rem != n % d) {
-        FAIL("fdiv_u64_qr(%llu / %llu): expected q=%llu r=%llu, got q=%llu r=%llu",
-             (unsigned long long)n, (unsigned long long)d,
-             (unsigned long long)exp_q, (unsigned long long)(n%d),
-             (unsigned long long)qr.quot, (unsigned long long)qr.rem);
+        do { hxtests_note("fdiv_u64_qr(%llu / %llu): expected q=%llu r=%llu, got q=%llu r=%llu", (unsigned long long)n, (unsigned long long)d, (unsigned long long)exp_q, (unsigned long long)(n%d), (unsigned long long)qr.quot, (unsigned long long)qr.rem); HXREQUIRE(!"failed"); } while (0);
     }
 }
 
@@ -216,19 +213,19 @@ static void verify_u64_divisor(uint64_t d) {
     }
 }
 
-static void test_u64_pow2_divisors(void) {
+HXTEST(u64_pow2_divisors) {
     for (int k = 0; k < 64; k++) {
         verify_u64_divisor((uint64_t)1 << k);
     }
 }
 
-static void test_u64_small_divisors(void) {
+HXTEST(u64_small_divisors) {
     for (uint64_t d = 1; d < 20; d++) {
         verify_u64_divisor(d);
     }
 }
 
-static void test_u64_misc_divisors(void) {
+HXTEST(u64_misc_divisors) {
     static const uint64_t ds[] = {
         3ull, 7ull, 11ull, 13ull, 100ull, 1000ull, 1000003ull,
         (uint64_t)UINT32_MAX,
@@ -254,16 +251,12 @@ static void verify_s64_one(int64_t d, int64_t n) {
     int64_t got_q = fdiv_s64(n, &dd);
     int64_t exp_q = n / d;
     if (got_q != exp_q) {
-        FAIL("fdiv_s64(%lld / %lld): expected %lld, got %lld",
-             (long long)n, (long long)d, (long long)exp_q, (long long)got_q);
+        do { hxtests_note("fdiv_s64(%lld / %lld): expected %lld, got %lld", (long long)n, (long long)d, (long long)exp_q, (long long)got_q); HXREQUIRE(!"failed"); } while (0);
     }
 
     fdiv_s64_result_t qr = fdiv_s64_qr(n, &dd);
     if (qr.quot != exp_q || qr.rem != n % d) {
-        FAIL("fdiv_s64_qr(%lld / %lld): expected q=%lld r=%lld, got q=%lld r=%lld",
-             (long long)n, (long long)d,
-             (long long)exp_q, (long long)(n%d),
-             (long long)qr.quot, (long long)qr.rem);
+        do { hxtests_note("fdiv_s64_qr(%lld / %lld): expected q=%lld r=%lld, got q=%lld r=%lld", (long long)n, (long long)d, (long long)exp_q, (long long)(n%d), (long long)qr.quot, (long long)qr.rem); HXREQUIRE(!"failed"); } while (0);
     }
 }
 
@@ -284,14 +277,14 @@ static void verify_s64_divisor(int64_t d) {
     }
 }
 
-static void test_s64_small_divisors(void) {
+HXTEST(s64_small_divisors) {
     for (int64_t d = 1; d < 16; d++) {
         verify_s64_divisor(d);
         verify_s64_divisor(-d);
     }
 }
 
-static void test_s64_misc_divisors(void) {
+HXTEST(s64_misc_divisors) {
     static const int64_t ds[] = {
         3, -3, 7, -7, 13, -13, 100, -100,
         (int64_t)1 << 20, -((int64_t)1 << 20),
@@ -307,60 +300,31 @@ static void test_s64_misc_divisors(void) {
  *  Edge cases
  * ============================================================ */
 
-static void test_divide_by_one(void) {
+HXTEST(divide_by_one) {
     /* Trivial but important — pow2 path with shift=0. */
     div_u32_t d1 = fdiv_u32_prepare(1);
-    ASSERT_EQ_INT(0, (int)fdiv_u32(0, &d1));
-    ASSERT_EQ_INT(42, (int)fdiv_u32(42, &d1));
-    ASSERT_EQ_INT(-1, (int)fdiv_u32(UINT32_MAX, &d1));  /* sign-bit display */
+    HXREQUIRE_EQ_INT(0, (int)fdiv_u32(0, &d1));
+    HXREQUIRE_EQ_INT(42, (int)fdiv_u32(42, &d1));
+    HXREQUIRE_EQ_INT(-1, (int)fdiv_u32(UINT32_MAX, &d1));  /* sign-bit display */
 
     div_s32_t d1s = fdiv_s32_prepare(1);
-    ASSERT_EQ_INT(0, fdiv_s32(0, &d1s));
-    ASSERT_EQ_INT(42, fdiv_s32(42, &d1s));
-    ASSERT_EQ_INT(-42, fdiv_s32(-42, &d1s));
+    HXREQUIRE_EQ_INT(0, fdiv_s32(0, &d1s));
+    HXREQUIRE_EQ_INT(42, fdiv_s32(42, &d1s));
+    HXREQUIRE_EQ_INT(-42, fdiv_s32(-42, &d1s));
 }
 
-static void test_n_equals_d(void) {
+HXTEST(n_equals_d) {
     /* n == d should always give q=1, r=0. */
     div_u32_t d = fdiv_u32_prepare(13);
     fdiv_u32_result_t qr = fdiv_u32_qr(13, &d);
-    ASSERT_EQ_INT(1, (int)qr.quot);
-    ASSERT_EQ_INT(0, (int)qr.rem);
+    HXREQUIRE_EQ_INT(1, (int)qr.quot);
+    HXREQUIRE_EQ_INT(0, (int)qr.rem);
 
     /* For a hard divisor that exercises the add-fixup path: */
     div_u32_t d2 = fdiv_u32_prepare(3000000000u);
     fdiv_u32_result_t qr2 = fdiv_u32_qr(3000000000u, &d2);
-    ASSERT_EQ_INT(1, (int)qr2.quot);
-    ASSERT_EQ_INT(0, (int)qr2.rem);
+    HXREQUIRE_EQ_INT(1, (int)qr2.quot);
+    HXREQUIRE_EQ_INT(0, (int)qr2.rem);
 }
 
-int main(void) {
-    TEST_SUITE("fast_div");
-
-    /* Unsigned 32-bit */
-    RUN(test_u32_pow2_divisors);
-    RUN(test_u32_small_divisors);
-    RUN(test_u32_prime_divisors);
-    RUN(test_u32_large_divisors);
-
-    /* Signed 32-bit */
-    RUN(test_s32_small_positive_divisors);
-    RUN(test_s32_small_negative_divisors);
-    RUN(test_s32_pow2_divisors);
-    RUN(test_s32_misc_divisors);
-
-    /* Unsigned 64-bit */
-    RUN(test_u64_pow2_divisors);
-    RUN(test_u64_small_divisors);
-    RUN(test_u64_misc_divisors);
-
-    /* Signed 64-bit */
-    RUN(test_s64_small_divisors);
-    RUN(test_s64_misc_divisors);
-
-    /* Edge cases */
-    RUN(test_divide_by_one);
-    RUN(test_n_equals_d);
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

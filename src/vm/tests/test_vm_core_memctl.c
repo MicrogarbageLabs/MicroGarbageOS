@@ -5,7 +5,9 @@
  *   Jumps:    JAL, JALR
  * Public domain (CC0). No warranty. */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "vm_core_memctl"
+#include "hxtests.h"
 #include "vm/vm_core.h"
 
 #include <stdint.h>
@@ -100,7 +102,7 @@ static int run_one(MemFixture *f) {
  *  Loads
  * ============================================================ */
 
-static void test_lw(void) {
+HXTEST(lw) {
     MemFixture f;
     fixture_init(&f);
     /* Put 0xCAFEBABE at data offset 0 (guest addr 0x80000000) */
@@ -112,11 +114,11 @@ static void test_lw(void) {
     /* lw x2, 0(x1) — opcode 0x03, funct3 0x2 */
     plant(&f, enc_i(0, 1, 0x2, 2, 0x03));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT((int)0xCAFEBABEu, (int)f.cpu.regs[2]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT((int)0xCAFEBABEu, (int)f.cpu.regs[2]);
 }
 
-static void test_lw_with_offset(void) {
+HXTEST(lw_with_offset) {
     MemFixture f;
     fixture_init(&f);
     f.data[16] = 0x78; f.data[17] = 0x56;
@@ -125,11 +127,11 @@ static void test_lw_with_offset(void) {
     /* lw x2, 16(x1) */
     plant(&f, enc_i(16, 1, 0x2, 2, 0x03));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0x12345678, (int)f.cpu.regs[2]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0x12345678, (int)f.cpu.regs[2]);
 }
 
-static void test_lw_negative_offset(void) {
+HXTEST(lw_negative_offset) {
     MemFixture f;
     fixture_init(&f);
     f.data[0] = 0xEF; f.data[1] = 0xBE;
@@ -138,33 +140,33 @@ static void test_lw_negative_offset(void) {
     /* lw x2, -8(x1) — reads at base + 0 */
     plant(&f, enc_i(-8, 1, 0x2, 2, 0x03));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT((int)0xDEADBEEFu, (int)f.cpu.regs[2]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT((int)0xDEADBEEFu, (int)f.cpu.regs[2]);
 }
 
-static void test_lb_sign_extends_negative(void) {
+HXTEST(lb_sign_extends_negative) {
     MemFixture f;
     fixture_init(&f);
     f.data[0] = 0xFF;   /* -1 in signed 8-bit */
     f.cpu.regs[1] = 0x80000000u;
     plant(&f, enc_i(0, 1, 0x0, 2, 0x03));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT((int)0xFFFFFFFFu, (int)f.cpu.regs[2]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT((int)0xFFFFFFFFu, (int)f.cpu.regs[2]);
 }
 
-static void test_lb_sign_extends_positive(void) {
+HXTEST(lb_sign_extends_positive) {
     MemFixture f;
     fixture_init(&f);
     f.data[0] = 0x7F;   /* +127, high bit clear */
     f.cpu.regs[1] = 0x80000000u;
     plant(&f, enc_i(0, 1, 0x0, 2, 0x03));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0x7F, (int)f.cpu.regs[2]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0x7F, (int)f.cpu.regs[2]);
 }
 
-static void test_lbu_zero_extends(void) {
+HXTEST(lbu_zero_extends) {
     MemFixture f;
     fixture_init(&f);
     f.data[0] = 0xFF;
@@ -172,11 +174,11 @@ static void test_lbu_zero_extends(void) {
     /* lbu — funct3 = 0x4 */
     plant(&f, enc_i(0, 1, 0x4, 2, 0x03));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0xFF, (int)f.cpu.regs[2]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0xFF, (int)f.cpu.regs[2]);
 }
 
-static void test_lh_sign_extends_negative(void) {
+HXTEST(lh_sign_extends_negative) {
     MemFixture f;
     fixture_init(&f);
     /* 0xFF80 = -128 as signed 16-bit */
@@ -185,11 +187,11 @@ static void test_lh_sign_extends_negative(void) {
     /* lh — funct3 = 0x1 */
     plant(&f, enc_i(0, 1, 0x1, 2, 0x03));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT((int)0xFFFFFF80u, (int)f.cpu.regs[2]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT((int)0xFFFFFF80u, (int)f.cpu.regs[2]);
 }
 
-static void test_lhu_zero_extends(void) {
+HXTEST(lhu_zero_extends) {
     MemFixture f;
     fixture_init(&f);
     f.data[0] = 0x80; f.data[1] = 0xFF;
@@ -197,11 +199,11 @@ static void test_lhu_zero_extends(void) {
     /* lhu — funct3 = 0x5 */
     plant(&f, enc_i(0, 1, 0x5, 2, 0x03));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0xFF80, (int)f.cpu.regs[2]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0xFF80, (int)f.cpu.regs[2]);
 }
 
-static void test_lw_misaligned_traps(void) {
+HXTEST(lw_misaligned_traps) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[1] = 0x80000000u;
@@ -210,11 +212,11 @@ static void test_lw_misaligned_traps(void) {
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 1, &used);
-    ASSERT_EQ_INT(VM_STEP_TRAPPED, r);
-    ASSERT_EQ_INT(TRAP_LOAD_MISALIGNED, f.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, r);
+    HXREQUIRE_EQ_INT(TRAP_LOAD_MISALIGNED, f.cpu.trap_cause);
 }
 
-static void test_lh_misaligned_traps(void) {
+HXTEST(lh_misaligned_traps) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[1] = 0x80000000u;
@@ -223,22 +225,22 @@ static void test_lh_misaligned_traps(void) {
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 1, &used);
-    ASSERT_EQ_INT(VM_STEP_TRAPPED, r);
-    ASSERT_EQ_INT(TRAP_LOAD_MISALIGNED, f.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, r);
+    HXREQUIRE_EQ_INT(TRAP_LOAD_MISALIGNED, f.cpu.trap_cause);
 }
 
-static void test_lb_byte_alignment_ok(void) {
+HXTEST(lb_byte_alignment_ok) {
     /* LB has no alignment requirement. */
     MemFixture f;
     fixture_init(&f);
     f.data[3] = 0x42;
     f.cpu.regs[1] = 0x80000000u;
     plant(&f, enc_i(3, 1, 0x0, 2, 0x03));
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0x42, (int)f.cpu.regs[2]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0x42, (int)f.cpu.regs[2]);
 }
 
-static void test_load_out_of_bounds_traps(void) {
+HXTEST(load_out_of_bounds_traps) {
     MemFixture f;
     fixture_init(&f);
     /* Region is 128 bytes; try to load past the end. */
@@ -247,15 +249,15 @@ static void test_load_out_of_bounds_traps(void) {
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 1, &used);
-    ASSERT_EQ_INT(VM_STEP_TRAPPED, r);
-    ASSERT_EQ_INT(TRAP_LOAD_FAULT, f.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, r);
+    HXREQUIRE_EQ_INT(TRAP_LOAD_FAULT, f.cpu.trap_cause);
 }
 
 /* ============================================================
  *  Stores
  * ============================================================ */
 
-static void test_sw(void) {
+HXTEST(sw) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[1] = 0x80000000u;
@@ -263,14 +265,14 @@ static void test_sw(void) {
     /* sw x2, 0(x1) — funct3 0x2 */
     plant(&f, enc_s(0, 2, 1, 0x2, 0x23));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0x44, f.data[0]);
-    ASSERT_EQ_INT(0x33, f.data[1]);
-    ASSERT_EQ_INT(0x22, f.data[2]);
-    ASSERT_EQ_INT(0x11, f.data[3]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0x44, f.data[0]);
+    HXREQUIRE_EQ_INT(0x33, f.data[1]);
+    HXREQUIRE_EQ_INT(0x22, f.data[2]);
+    HXREQUIRE_EQ_INT(0x11, f.data[3]);
 }
 
-static void test_sb(void) {
+HXTEST(sb) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[1] = 0x80000000u;
@@ -278,13 +280,13 @@ static void test_sb(void) {
     /* sb x2, 0(x1) — funct3 0x0; only low byte stored */
     plant(&f, enc_s(0, 2, 1, 0x0, 0x23));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0xDD, f.data[0]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0xDD, f.data[0]);
     /* No write to surrounding bytes */
-    ASSERT_EQ_INT(0x00, f.data[1]);
+    HXREQUIRE_EQ_INT(0x00, f.data[1]);
 }
 
-static void test_sh(void) {
+HXTEST(sh) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[1] = 0x80000000u;
@@ -292,13 +294,13 @@ static void test_sh(void) {
     /* sh x2, 0(x1) — funct3 0x1; low 16 bits stored */
     plant(&f, enc_s(0, 2, 1, 0x1, 0x23));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0x44, f.data[0]);
-    ASSERT_EQ_INT(0x33, f.data[1]);
-    ASSERT_EQ_INT(0x00, f.data[2]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0x44, f.data[0]);
+    HXREQUIRE_EQ_INT(0x33, f.data[1]);
+    HXREQUIRE_EQ_INT(0x00, f.data[2]);
 }
 
-static void test_sw_with_negative_offset(void) {
+HXTEST(sw_with_negative_offset) {
     /* S-type immediate is split across the instruction; this
      * tests that negative offsets encode correctly. */
     MemFixture f;
@@ -307,14 +309,14 @@ static void test_sw_with_negative_offset(void) {
     f.cpu.regs[2] = 0xCAFEBABEu;
     plant(&f, enc_s(-16, 2, 1, 0x2, 0x23));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0xBE, f.data[0]);
-    ASSERT_EQ_INT(0xBA, f.data[1]);
-    ASSERT_EQ_INT(0xFE, f.data[2]);
-    ASSERT_EQ_INT(0xCA, f.data[3]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0xBE, f.data[0]);
+    HXREQUIRE_EQ_INT(0xBA, f.data[1]);
+    HXREQUIRE_EQ_INT(0xFE, f.data[2]);
+    HXREQUIRE_EQ_INT(0xCA, f.data[3]);
 }
 
-static void test_sw_misaligned_traps(void) {
+HXTEST(sw_misaligned_traps) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[1] = 0x80000000u + 1;   /* odd byte */
@@ -322,11 +324,11 @@ static void test_sw_misaligned_traps(void) {
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 1, &used);
-    ASSERT_EQ_INT(VM_STEP_TRAPPED, r);
-    ASSERT_EQ_INT(TRAP_STORE_MISALIGNED, f.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, r);
+    HXREQUIRE_EQ_INT(TRAP_STORE_MISALIGNED, f.cpu.trap_cause);
 }
 
-static void test_store_to_readonly_traps(void) {
+HXTEST(store_to_readonly_traps) {
     MemFixture f;
     fixture_init(&f);
     /* Write into CODE region (RO) */
@@ -335,11 +337,11 @@ static void test_store_to_readonly_traps(void) {
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 1, &used);
-    ASSERT_EQ_INT(VM_STEP_TRAPPED, r);
-    ASSERT_EQ_INT(TRAP_STORE_RO, f.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, r);
+    HXREQUIRE_EQ_INT(TRAP_STORE_RO, f.cpu.trap_cause);
 }
 
-static void test_load_store_round_trip(void) {
+HXTEST(load_store_round_trip) {
     /* Write then read back. */
     MemFixture f;
     fixture_init(&f);
@@ -351,16 +353,16 @@ static void test_load_store_round_trip(void) {
     plant_at(&f, 4, enc_i(0, 1, 0x2, 3, 0x03));
 
     uint32_t used = 0;
-    ASSERT_EQ_INT(VM_STEP_QUANTUM_EXPIRED, vm_step(&f.cpu, 2, &used));
-    ASSERT_EQ_INT(2, (int)used);
-    ASSERT_EQ_INT((int)0xDEADBEEFu, (int)f.cpu.regs[3]);
+    HXREQUIRE_EQ_INT(VM_STEP_QUANTUM_EXPIRED, vm_step(&f.cpu, 2, &used));
+    HXREQUIRE_EQ_INT(2, (int)used);
+    HXREQUIRE_EQ_INT((int)0xDEADBEEFu, (int)f.cpu.regs[3]);
 }
 
 /* ============================================================
  *  Branches
  * ============================================================ */
 
-static void test_beq_taken(void) {
+HXTEST(beq_taken) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[1] = 42;
@@ -370,23 +372,23 @@ static void test_beq_taken(void) {
     /* Plant the target so the fetcher doesn't trap if it advances. */
     plant_at(&f, 16, enc_i(0, 0, 0x0, 0, 0x13));   /* nop */
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(16, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(16, (int)f.cpu.pc);
 }
 
-static void test_beq_not_taken(void) {
+HXTEST(beq_not_taken) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[1] = 42;
     f.cpu.regs[2] = 43;
     plant(&f, enc_b(16, 2, 1, 0x0, 0x63));
 
-    ASSERT(run_one(&f));
+    HXREQUIRE(run_one(&f));
     /* Branch not taken: PC advances by 4 */
-    ASSERT_EQ_INT(4, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(4, (int)f.cpu.pc);
 }
 
-static void test_bne(void) {
+HXTEST(bne) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[1] = 42;
@@ -394,11 +396,11 @@ static void test_bne(void) {
     plant(&f, enc_b(16, 2, 1, 0x1, 0x63));
     plant_at(&f, 16, enc_i(0, 0, 0x0, 0, 0x13));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(16, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(16, (int)f.cpu.pc);
 }
 
-static void test_blt_signed(void) {
+HXTEST(blt_signed) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[1] = (uint32_t)-5;   /* -5 as signed */
@@ -407,11 +409,11 @@ static void test_blt_signed(void) {
     plant(&f, enc_b(16, 2, 1, 0x4, 0x63));
     plant_at(&f, 16, enc_i(0, 0, 0x0, 0, 0x13));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(16, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(16, (int)f.cpu.pc);
 }
 
-static void test_bge_signed(void) {
+HXTEST(bge_signed) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[1] = 5;
@@ -420,11 +422,11 @@ static void test_bge_signed(void) {
     plant(&f, enc_b(16, 2, 1, 0x5, 0x63));
     plant_at(&f, 16, enc_i(0, 0, 0x0, 0, 0x13));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(16, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(16, (int)f.cpu.pc);
 }
 
-static void test_bltu(void) {
+HXTEST(bltu) {
     /* Unsigned: 0xFFFFFFFF < 1 is FALSE (it's the max value). */
     MemFixture f;
     fixture_init(&f);
@@ -432,12 +434,12 @@ static void test_bltu(void) {
     f.cpu.regs[2] = 1;
     plant(&f, enc_b(16, 2, 1, 0x6, 0x63));
 
-    ASSERT(run_one(&f));
+    HXREQUIRE(run_one(&f));
     /* Not taken — PC advanced by 4 */
-    ASSERT_EQ_INT(4, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(4, (int)f.cpu.pc);
 }
 
-static void test_bgeu(void) {
+HXTEST(bgeu) {
     /* Unsigned: 0xFFFFFFFF >= 1 is TRUE. */
     MemFixture f;
     fixture_init(&f);
@@ -446,11 +448,11 @@ static void test_bgeu(void) {
     plant(&f, enc_b(16, 2, 1, 0x7, 0x63));
     plant_at(&f, 16, enc_i(0, 0, 0x0, 0, 0x13));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(16, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(16, (int)f.cpu.pc);
 }
 
-static void test_branch_backward(void) {
+HXTEST(branch_backward) {
     /* Negative branch offset. Plant branch at offset 32, target
      * at offset 8. */
     MemFixture f;
@@ -461,57 +463,57 @@ static void test_branch_backward(void) {
     f.cpu.regs[2] = 0;
     f.cpu.pc = 32;
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(8, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(8, (int)f.cpu.pc);
 }
 
 /* ============================================================
  *  JAL
  * ============================================================ */
 
-static void test_jal(void) {
+HXTEST(jal) {
     MemFixture f;
     fixture_init(&f);
     /* jal x1, 16 — link in x1, jump to pc+16 */
     plant(&f, enc_j(16, 1, 0x6F));
     plant_at(&f, 16, enc_i(0, 0, 0x0, 0, 0x13));
 
-    ASSERT(run_one(&f));
+    HXREQUIRE(run_one(&f));
     /* Link address is pc+4 (the instruction after JAL) */
-    ASSERT_EQ_INT(4, (int)f.cpu.regs[1]);
-    ASSERT_EQ_INT(16, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(4, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(16, (int)f.cpu.pc);
 }
 
-static void test_jal_backward(void) {
+HXTEST(jal_backward) {
     MemFixture f;
     fixture_init(&f);
     plant_at(&f, 16, enc_i(0, 0, 0x0, 0, 0x13));   /* target */
     plant_at(&f, 64, enc_j(-48, 1, 0x6F));         /* jal x1, -48 */
     f.cpu.pc = 64;
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(68, (int)f.cpu.regs[1]);   /* link = 64+4 */
-    ASSERT_EQ_INT(16, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(68, (int)f.cpu.regs[1]);   /* link = 64+4 */
+    HXREQUIRE_EQ_INT(16, (int)f.cpu.pc);
 }
 
-static void test_jal_to_x0_is_unconditional_jump(void) {
+HXTEST(jal_to_x0_is_unconditional_jump) {
     /* jal x0, target — discards link, just jumps. */
     MemFixture f;
     fixture_init(&f);
     plant(&f, enc_j(20, 0, 0x6F));
     plant_at(&f, 20, enc_i(0, 0, 0x0, 0, 0x13));
 
-    ASSERT(run_one(&f));
+    HXREQUIRE(run_one(&f));
     /* x0 should still be 0 (squashed by dispatcher) */
-    ASSERT_EQ_INT(0, (int)f.cpu.regs[0]);
-    ASSERT_EQ_INT(20, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.regs[0]);
+    HXREQUIRE_EQ_INT(20, (int)f.cpu.pc);
 }
 
 /* ============================================================
  *  JALR
  * ============================================================ */
 
-static void test_jalr(void) {
+HXTEST(jalr) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[5] = 32;
@@ -519,12 +521,12 @@ static void test_jalr(void) {
     plant(&f, enc_i(4, 5, 0x0, 1, 0x67));
     plant_at(&f, 36, enc_i(0, 0, 0x0, 0, 0x13));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(4, (int)f.cpu.regs[1]);
-    ASSERT_EQ_INT(36, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(4, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(36, (int)f.cpu.pc);
 }
 
-static void test_jalr_masks_low_bit(void) {
+HXTEST(jalr_masks_low_bit) {
     /* JALR clears the low bit of the computed target. */
     MemFixture f;
     fixture_init(&f);
@@ -533,11 +535,11 @@ static void test_jalr_masks_low_bit(void) {
     plant(&f, enc_i(0, 5, 0x0, 1, 0x67));
     plant_at(&f, 32, enc_i(0, 0, 0x0, 0, 0x13));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(32, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(32, (int)f.cpu.pc);
 }
 
-static void test_jalr_negative_offset(void) {
+HXTEST(jalr_negative_offset) {
     MemFixture f;
     fixture_init(&f);
     f.cpu.regs[5] = 100;
@@ -546,12 +548,12 @@ static void test_jalr_negative_offset(void) {
     plant_at(&f, 60, enc_i(0, 0, 0x0, 0, 0x13));   /* nop at target */
     f.cpu.pc = 16;
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(20, (int)f.cpu.regs[1]);   /* link = 16+4 */
-    ASSERT_EQ_INT(60, (int)f.cpu.pc);        /* target */
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(20, (int)f.cpu.regs[1]);   /* link = 16+4 */
+    HXREQUIRE_EQ_INT(60, (int)f.cpu.pc);        /* target */
 }
 
-static void test_jalr_rd_equals_rs1(void) {
+HXTEST(jalr_rd_equals_rs1) {
     /* The spec is explicit: rs1 is read before rd is written.
      * This matters for code like `jalr x1, 0(x1)` which uses the
      * return address as the target. */
@@ -562,16 +564,16 @@ static void test_jalr_rd_equals_rs1(void) {
     plant(&f, enc_i(0, 1, 0x0, 1, 0x67));
     plant_at(&f, 48, enc_i(0, 0, 0x0, 0, 0x13));
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(4, (int)f.cpu.regs[1]);    /* link overwrote rs1 */
-    ASSERT_EQ_INT(48, (int)f.cpu.pc);        /* target used the OLD rs1 */
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(4, (int)f.cpu.regs[1]);    /* link overwrote rs1 */
+    HXREQUIRE_EQ_INT(48, (int)f.cpu.pc);        /* target used the OLD rs1 */
 }
 
 /* ============================================================
  *  Combined: simple loop
  * ============================================================ */
 
-static void test_loop_decrement_to_zero(void) {
+HXTEST(loop_decrement_to_zero) {
     /* Run this code:
      *   addi x1, x0, 5      # x1 = 5
      *   addi x1, x1, -1     # x1 -= 1
@@ -592,66 +594,15 @@ static void test_loop_decrement_to_zero(void) {
      * at PC=12) — both would be acceptable, but actually we'll
      * hit an illegal-instruction trap because code[12..15] is zero
      * which is opcode 0 (illegal). So we expect VM_STEP_TRAPPED. */
-    ASSERT_EQ_INT(VM_STEP_TRAPPED, r);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, r);
     /* x1 should be 0 after the loop */
-    ASSERT_EQ_INT(0, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.regs[1]);
     /* We should have run 1 + 5 + 5 = 11 instructions */
-    ASSERT_EQ_INT(11, (int)used);
+    HXREQUIRE_EQ_INT(11, (int)used);
 }
 
 /* ============================================================
  *  Test runner
  * ============================================================ */
 
-int main(void) {
-    TEST_SUITE("vm_core_memctl");
-
-    /* Loads */
-    RUN(test_lw);
-    RUN(test_lw_with_offset);
-    RUN(test_lw_negative_offset);
-    RUN(test_lb_sign_extends_negative);
-    RUN(test_lb_sign_extends_positive);
-    RUN(test_lbu_zero_extends);
-    RUN(test_lh_sign_extends_negative);
-    RUN(test_lhu_zero_extends);
-    RUN(test_lw_misaligned_traps);
-    RUN(test_lh_misaligned_traps);
-    RUN(test_lb_byte_alignment_ok);
-    RUN(test_load_out_of_bounds_traps);
-
-    /* Stores */
-    RUN(test_sw);
-    RUN(test_sb);
-    RUN(test_sh);
-    RUN(test_sw_with_negative_offset);
-    RUN(test_sw_misaligned_traps);
-    RUN(test_store_to_readonly_traps);
-    RUN(test_load_store_round_trip);
-
-    /* Branches */
-    RUN(test_beq_taken);
-    RUN(test_beq_not_taken);
-    RUN(test_bne);
-    RUN(test_blt_signed);
-    RUN(test_bge_signed);
-    RUN(test_bltu);
-    RUN(test_bgeu);
-    RUN(test_branch_backward);
-
-    /* JAL */
-    RUN(test_jal);
-    RUN(test_jal_backward);
-    RUN(test_jal_to_x0_is_unconditional_jump);
-
-    /* JALR */
-    RUN(test_jalr);
-    RUN(test_jalr_masks_low_bit);
-    RUN(test_jalr_negative_offset);
-    RUN(test_jalr_rd_equals_rs1);
-
-    /* Combined */
-    RUN(test_loop_decrement_to_zero);
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

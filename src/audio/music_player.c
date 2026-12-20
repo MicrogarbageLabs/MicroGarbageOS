@@ -420,7 +420,7 @@ void music_update(MusicPlayer *mp) {
      * streaming buffer too. */
     size_t cap  = mixer_channel_capacity(mp->cfg.mixer, mp->cfg.mixer_channel);
     /* Cap how full we let the channel run when the caller wants bounded
-     * output latency (FMV A/V sync). Without this the channel fills to its
+     * output latency (A/V sync). Without this the channel fills to its
      * full capacity (e.g. 743 ms for a 32768-frame SFX ring), which is fine
      * for music but puts the audio ~0.8 s behind a near-instant video path. */
     if (mp->cfg.max_channel_fill_samples &&

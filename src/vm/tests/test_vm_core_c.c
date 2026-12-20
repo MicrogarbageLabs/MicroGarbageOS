@@ -9,7 +9,9 @@
  * line up with the compressed encoding.
  * Public domain (CC0). No warranty. */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "vm_core_c"
+#include "hxtests.h"
 #include "vm/vm_core.h"
 
 #include <stdint.h>
@@ -49,7 +51,7 @@ static int run_one(CFixture *f) {
  *  Quadrant 0
  * ============================================================ */
 
-static void test_c_addi4spn(void) {
+HXTEST(c_addi4spn) {
     /* c.addi4spn x10 (creg=2 → x10), nzuimm=16
      * Encoding: 000 nzuimm[5:4|9:6|2|3] rd' 00
      *
@@ -70,12 +72,12 @@ static void test_c_addi4spn(void) {
      *   [4:2]=010 (rd')
      * → 0x0808 */
     plant16(&f, 0, 0x0808);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(1016, (int)f.cpu.regs[10]);
-    ASSERT_EQ_INT(2, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(1016, (int)f.cpu.regs[10]);
+    HXREQUIRE_EQ_INT(2, (int)f.cpu.pc);
 }
 
-static void test_c_addi4spn_zero_imm_illegal(void) {
+HXTEST(c_addi4spn_zero_imm_illegal) {
     /* nzuimm = 0 is reserved/illegal. */
     CFixture f;
     fixture_init(&f);
@@ -83,11 +85,11 @@ static void test_c_addi4spn_zero_imm_illegal(void) {
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 1, &used);
-    ASSERT_EQ_INT(VM_STEP_TRAPPED, r);
-    ASSERT_EQ_INT(TRAP_ILLEGAL_INSTR, f.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, r);
+    HXREQUIRE_EQ_INT(TRAP_ILLEGAL_INSTR, f.cpu.trap_cause);
 }
 
-static void test_c_lw(void) {
+HXTEST(c_lw) {
     /* c.lw x10 (rd'=010), 4(x9 (rs1'=001))
      *
      * imm = 4 → uimm[6]=0, uimm[5:3]=000, uimm[2]=1
@@ -105,12 +107,12 @@ static void test_c_lw(void) {
     f.data[7] = 0xDE;
     f.cpu.regs[9] = 0x80000000u;
     plant16(&f, 0, 0x40C8);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT((int)0xDEADBEEFu, (int)f.cpu.regs[10]);
-    ASSERT_EQ_INT(2, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT((int)0xDEADBEEFu, (int)f.cpu.regs[10]);
+    HXREQUIRE_EQ_INT(2, (int)f.cpu.pc);
 }
 
-static void test_c_sw(void) {
+HXTEST(c_sw) {
     /* c.sw rs2'=x10, 4(rs1'=x9)
      *
      * imm=4: uimm[6]=0, uimm[5:3]=000, uimm[2]=1
@@ -123,18 +125,18 @@ static void test_c_sw(void) {
     f.cpu.regs[9] = 0x80000000u;
     f.cpu.regs[10] = 0x12345678u;
     plant16(&f, 0, 0xC0C8);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0x78, f.data[4]);
-    ASSERT_EQ_INT(0x56, f.data[5]);
-    ASSERT_EQ_INT(0x34, f.data[6]);
-    ASSERT_EQ_INT(0x12, f.data[7]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0x78, f.data[4]);
+    HXREQUIRE_EQ_INT(0x56, f.data[5]);
+    HXREQUIRE_EQ_INT(0x34, f.data[6]);
+    HXREQUIRE_EQ_INT(0x12, f.data[7]);
 }
 
 /* ============================================================
  *  Quadrant 1
  * ============================================================ */
 
-static void test_c_addi(void) {
+HXTEST(c_addi) {
     /* c.addi x5, 5
      * Encoding: 000 nzimm[5] rd nzimm[4:0] 01
      * imm=5: bit 5=0, bits 4:0=00101
@@ -144,12 +146,12 @@ static void test_c_addi(void) {
     fixture_init(&f);
     f.cpu.regs[5] = 10;
     plant16(&f, 0, 0x0295);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(15, (int)f.cpu.regs[5]);
-    ASSERT_EQ_INT(2, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(15, (int)f.cpu.regs[5]);
+    HXREQUIRE_EQ_INT(2, (int)f.cpu.pc);
 }
 
-static void test_c_addi_negative(void) {
+HXTEST(c_addi_negative) {
     /* c.addi x5, -1
      * imm=-1: bit 5=1 (sign), bits 4:0=11111
      * [12]=1, [11:7]=00101, [6:2]=11111, [1:0]=01
@@ -158,21 +160,21 @@ static void test_c_addi_negative(void) {
     fixture_init(&f);
     f.cpu.regs[5] = 10;
     plant16(&f, 0, 0x12FD);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(9, (int)f.cpu.regs[5]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(9, (int)f.cpu.regs[5]);
 }
 
-static void test_c_nop(void) {
+HXTEST(c_nop) {
     /* c.nop = c.addi x0, 0 = 0x0001 */
     CFixture f;
     fixture_init(&f);
     plant16(&f, 0, 0x0001);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0, (int)f.cpu.regs[0]);   /* still zero */
-    ASSERT_EQ_INT(2, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.regs[0]);   /* still zero */
+    HXREQUIRE_EQ_INT(2, (int)f.cpu.pc);
 }
 
-static void test_c_li(void) {
+HXTEST(c_li) {
     /* c.li x5, -7
      * funct3=010, [12]=imm[5]=1, [11:7]=rd=00101, [6:2]=imm[4:0]=11001, [1:0]=01
      * imm[5:0]=111001 = -7 in 6-bit signed.
@@ -180,11 +182,11 @@ static void test_c_li(void) {
     CFixture f;
     fixture_init(&f);
     plant16(&f, 0, 0x52E5);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(-7, (int32_t)f.cpu.regs[5]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(-7, (int32_t)f.cpu.regs[5]);
 }
 
-static void test_c_lui(void) {
+HXTEST(c_lui) {
     /* c.lui x5, 1
      * imm[17:12] = 1, so resulting LUI imm = 0x1000 << 12 = 0x1000000
      * Wait — let me re-read the spec.
@@ -208,11 +210,11 @@ static void test_c_lui(void) {
     CFixture f;
     fixture_init(&f);
     plant16(&f, 0, 0x6285);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0x00001000, (int)f.cpu.regs[5]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0x00001000, (int)f.cpu.regs[5]);
 }
 
-static void test_c_lui_negative(void) {
+HXTEST(c_lui_negative) {
     /* c.lui x5, -1 (i.e., imm[17:12] = 0b111111)
      * Sign-extended: imm[31:12] = 0xFFFFF, so rd = 0xFFFFF000 */
     CFixture f;
@@ -220,11 +222,11 @@ static void test_c_lui_negative(void) {
     /* [12]=imm[17]=1, [11:7]=00101, [6:2]=imm[16:12]=11111
      * 0b 011 1 00101 11111 01 = 0x72FD */
     plant16(&f, 0, 0x72FD);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT((int)0xFFFFF000u, (int)f.cpu.regs[5]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT((int)0xFFFFF000u, (int)f.cpu.regs[5]);
 }
 
-static void test_c_addi16sp(void) {
+HXTEST(c_addi16sp) {
     /* c.addi16sp 32
      * nzimm = 32, bits [9:0]: 0000100000
      *   imm[9]=0 (sign), imm[8:7]=00, imm[6]=0, imm[5]=1, imm[4]=0
@@ -236,11 +238,11 @@ static void test_c_addi16sp(void) {
     fixture_init(&f);
     f.cpu.regs[2] = 1000;
     plant16(&f, 0, 0x6105);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(1032, (int)f.cpu.regs[2]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(1032, (int)f.cpu.regs[2]);
 }
 
-static void test_c_srli(void) {
+HXTEST(c_srli) {
     /* c.srli x8 (rd'=000), 4
      * funct3=100, [12]=shamt[5]=0, [11:10]=00, [9:7]=rd'=000 (x8),
      * [6:2]=shamt=00100, [1:0]=01
@@ -249,22 +251,22 @@ static void test_c_srli(void) {
     fixture_init(&f);
     f.cpu.regs[8] = 0xFF000000u;
     plant16(&f, 0, 0x8011);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT((int)0x0FF00000u, (int)f.cpu.regs[8]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT((int)0x0FF00000u, (int)f.cpu.regs[8]);
 }
 
-static void test_c_srai(void) {
+HXTEST(c_srai) {
     /* c.srai x8, 4 — like c.srli but funct[11:10] = 01 */
     CFixture f;
     fixture_init(&f);
     f.cpu.regs[8] = 0x80000000u;
     /* 0b 100 0 01 000 00100 01 = 0x8411 */
     plant16(&f, 0, 0x8411);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT((int)0xF8000000u, (int)f.cpu.regs[8]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT((int)0xF8000000u, (int)f.cpu.regs[8]);
 }
 
-static void test_c_andi(void) {
+HXTEST(c_andi) {
     /* c.andi x8, 0x0F
      * funct3=100, [12]=imm[5]=0, [11:10]=10, [9:7]=rd'=000,
      * [6:2]=imm[4:0]=01111, [1:0]=01
@@ -273,11 +275,11 @@ static void test_c_andi(void) {
     fixture_init(&f);
     f.cpu.regs[8] = 0xFFFFFFFFu;
     plant16(&f, 0, 0x883D);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0x0F, (int)f.cpu.regs[8]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0x0F, (int)f.cpu.regs[8]);
 }
 
-static void test_c_sub(void) {
+HXTEST(c_sub) {
     /* c.sub x8 (rd'=000), x9 (rs2'=001)
      * funct3=100, [12:10]=011, [9:7]=rd'=000, [6:5]=00 (SUB),
      * [4:2]=rs2'=001, [1:0]=01
@@ -287,44 +289,44 @@ static void test_c_sub(void) {
     f.cpu.regs[8] = 100;
     f.cpu.regs[9] = 30;
     plant16(&f, 0, 0x8C05);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(70, (int)f.cpu.regs[8]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(70, (int)f.cpu.regs[8]);
 }
 
-static void test_c_xor(void) {
+HXTEST(c_xor) {
     /* c.xor x8, x9: [6:5]=01 */
     CFixture f;
     fixture_init(&f);
     f.cpu.regs[8] = 0xF0F0;
     f.cpu.regs[9] = 0x0FFF;
     plant16(&f, 0, 0x8C25);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0xFF0F, (int)f.cpu.regs[8]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0xFF0F, (int)f.cpu.regs[8]);
 }
 
-static void test_c_or(void) {
+HXTEST(c_or) {
     /* c.or x8, x9: [6:5]=10 */
     CFixture f;
     fixture_init(&f);
     f.cpu.regs[8] = 0xF000;
     f.cpu.regs[9] = 0x0F00;
     plant16(&f, 0, 0x8C45);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0xFF00, (int)f.cpu.regs[8]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0xFF00, (int)f.cpu.regs[8]);
 }
 
-static void test_c_and(void) {
+HXTEST(c_and) {
     /* c.and x8, x9: [6:5]=11 */
     CFixture f;
     fixture_init(&f);
     f.cpu.regs[8] = 0xFFFF;
     f.cpu.regs[9] = 0x00FF;
     plant16(&f, 0, 0x8C65);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0x00FF, (int)f.cpu.regs[8]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0x00FF, (int)f.cpu.regs[8]);
 }
 
-static void test_c_j(void) {
+HXTEST(c_j) {
     /* c.j +8 — funct3=101, offset bits encode +8.
      * Easier: hand-assemble a known-good sequence.
      *
@@ -348,13 +350,13 @@ static void test_c_j(void) {
     /* Plant a nop at the target so we know it's reachable */
     plant16(&f, 8, 0x0001);
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(8, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(8, (int)f.cpu.pc);
     /* x1 was NOT linked (C.J doesn't link) */
-    ASSERT_EQ_INT(0, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.regs[1]);
 }
 
-static void test_c_jal(void) {
+HXTEST(c_jal) {
     /* c.jal +8 — same encoding as c.j but funct3=001, links x1 */
     CFixture f;
     fixture_init(&f);
@@ -362,13 +364,13 @@ static void test_c_jal(void) {
     plant16(&f, 0, 0x2021);
     plant16(&f, 8, 0x0001);
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(8, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(8, (int)f.cpu.pc);
     /* Link address is pc + 2 (size of c.jal) */
-    ASSERT_EQ_INT(2, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(2, (int)f.cpu.regs[1]);
 }
 
-static void test_c_beqz_taken(void) {
+HXTEST(c_beqz_taken) {
     /* c.beqz x8 (rs1'=000), +6 — funct3=110
      * imm=6 (bits [8:1]=00000011): bit 0=0, bit 1=1, bit 2=1
      *   c[12]=imm[8]=0
@@ -384,21 +386,21 @@ static void test_c_beqz_taken(void) {
     plant16(&f, 0, 0xC019);
     plant16(&f, 6, 0x0001);
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(6, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(6, (int)f.cpu.pc);
 }
 
-static void test_c_beqz_not_taken(void) {
+HXTEST(c_beqz_not_taken) {
     CFixture f;
     fixture_init(&f);
     f.cpu.regs[8] = 1;   /* non-zero, won't branch */
     plant16(&f, 0, 0xC019);
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(2, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(2, (int)f.cpu.pc);
 }
 
-static void test_c_bnez(void) {
+HXTEST(c_bnez) {
     /* c.bnez x8, +6: funct3=111, same imm layout as c.beqz */
     CFixture f;
     fixture_init(&f);
@@ -407,15 +409,15 @@ static void test_c_bnez(void) {
     plant16(&f, 0, 0xE019);
     plant16(&f, 6, 0x0001);
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(6, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(6, (int)f.cpu.pc);
 }
 
 /* ============================================================
  *  Quadrant 2
  * ============================================================ */
 
-static void test_c_slli(void) {
+HXTEST(c_slli) {
     /* c.slli x5, 4
      * funct3=000, [12]=shamt[5]=0, [11:7]=rd=00101, [6:2]=shamt=00100, [1:0]=10
      * 0b 000 0 00101 00100 10 = 0x0292 */
@@ -423,11 +425,11 @@ static void test_c_slli(void) {
     fixture_init(&f);
     f.cpu.regs[5] = 1;
     plant16(&f, 0, 0x0292);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(16, (int)f.cpu.regs[5]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(16, (int)f.cpu.regs[5]);
 }
 
-static void test_c_lwsp(void) {
+HXTEST(c_lwsp) {
     /* c.lwsp x5, 4(x2)
      * uimm=4: uimm[5]=0, uimm[4:2]=001, uimm[7:6]=00
      * funct3=010, [12]=0, [11:7]=00101, [6:4]=001, [3:2]=00, [1:0]=10
@@ -440,11 +442,11 @@ static void test_c_lwsp(void) {
     f.data[7] = 0x67;
     f.cpu.regs[2] = 0x80000000u;
     plant16(&f, 0, 0x4292);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT((int)0x6789ABCDu, (int)f.cpu.regs[5]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT((int)0x6789ABCDu, (int)f.cpu.regs[5]);
 }
 
-static void test_c_swsp(void) {
+HXTEST(c_swsp) {
     /* c.swsp x5, 4(x2)
      * uimm=4: uimm[5:2]=0001, uimm[7:6]=00
      * funct3=110, [12:9]=0001, [8:7]=00, [6:2]=00101 (rs2=x5), [1:0]=10
@@ -454,14 +456,14 @@ static void test_c_swsp(void) {
     f.cpu.regs[2] = 0x80000000u;
     f.cpu.regs[5] = 0xCAFEBABEu;
     plant16(&f, 0, 0xC216);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(0xBE, f.data[4]);
-    ASSERT_EQ_INT(0xBA, f.data[5]);
-    ASSERT_EQ_INT(0xFE, f.data[6]);
-    ASSERT_EQ_INT(0xCA, f.data[7]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(0xBE, f.data[4]);
+    HXREQUIRE_EQ_INT(0xBA, f.data[5]);
+    HXREQUIRE_EQ_INT(0xFE, f.data[6]);
+    HXREQUIRE_EQ_INT(0xCA, f.data[7]);
 }
 
-static void test_c_jr(void) {
+HXTEST(c_jr) {
     /* c.jr x5 — bit12=0, rs1=x5, rs2=0
      * funct3=100, [12]=0, [11:7]=00101, [6:2]=00000, [1:0]=10
      * 0b 100 0 00101 00000 10 = 0x8282 */
@@ -471,13 +473,13 @@ static void test_c_jr(void) {
     plant16(&f, 0, 0x8282);
     plant16(&f, 16, 0x0001);
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(16, (int)f.cpu.pc);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(16, (int)f.cpu.pc);
     /* Did not link */
-    ASSERT_EQ_INT(0, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.regs[1]);
 }
 
-static void test_c_mv(void) {
+HXTEST(c_mv) {
     /* c.mv x5, x6 — bit12=0, rs2!=0
      * funct3=100, [12]=0, [11:7]=00101 (rd=x5), [6:2]=00110 (rs2=x6), [1:0]=10
      * 0b 100 0 00101 00110 10 = 0x829A */
@@ -485,11 +487,11 @@ static void test_c_mv(void) {
     fixture_init(&f);
     f.cpu.regs[6] = 0xDEADBEEFu;
     plant16(&f, 0, 0x829A);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT((int)0xDEADBEEFu, (int)f.cpu.regs[5]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT((int)0xDEADBEEFu, (int)f.cpu.regs[5]);
 }
 
-static void test_c_jalr(void) {
+HXTEST(c_jalr) {
     /* c.jalr x5 — bit12=1, rs1=x5, rs2=0
      * 0b 100 1 00101 00000 10 = 0x9282 */
     CFixture f;
@@ -498,12 +500,12 @@ static void test_c_jalr(void) {
     plant16(&f, 0, 0x9282);
     plant16(&f, 16, 0x0001);
 
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(16, (int)f.cpu.pc);
-    ASSERT_EQ_INT(2, (int)f.cpu.regs[1]);   /* linked to x1, pc+2 */
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(16, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(2, (int)f.cpu.regs[1]);   /* linked to x1, pc+2 */
 }
 
-static void test_c_add(void) {
+HXTEST(c_add) {
     /* c.add x5, x6 — bit12=1, rs2!=0
      * 0b 100 1 00101 00110 10 = 0x929A */
     CFixture f;
@@ -511,11 +513,11 @@ static void test_c_add(void) {
     f.cpu.regs[5] = 100;
     f.cpu.regs[6] = 25;
     plant16(&f, 0, 0x929A);
-    ASSERT(run_one(&f));
-    ASSERT_EQ_INT(125, (int)f.cpu.regs[5]);
+    HXREQUIRE(run_one(&f));
+    HXREQUIRE_EQ_INT(125, (int)f.cpu.regs[5]);
 }
 
-static void test_c_ebreak(void) {
+HXTEST(c_ebreak) {
     /* c.ebreak — 0x9002 (bit12=1, rs1=0, rs2=0) */
     CFixture f;
     fixture_init(&f);
@@ -523,15 +525,15 @@ static void test_c_ebreak(void) {
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 1, &used);
-    ASSERT_EQ_INT(VM_STEP_TRAPPED, r);
-    ASSERT_EQ_INT(TRAP_BREAKPOINT, f.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, r);
+    HXREQUIRE_EQ_INT(TRAP_BREAKPOINT, f.cpu.trap_cause);
 }
 
 /* ============================================================
  *  Mixed 16-bit / 32-bit instruction streams
  * ============================================================ */
 
-static void test_mixed_compressed_and_32bit(void) {
+HXTEST(mixed_compressed_and_32bit) {
     /* Plant: c.li x5, 10  (16-bit)
      *        addi x5, x5, 5 (32-bit)
      *        c.nop          (16-bit)
@@ -553,58 +555,14 @@ static void test_mixed_compressed_and_32bit(void) {
 
     uint32_t used = 0;
     VmStepResult r = vm_step(&f.cpu, 3, &used);
-    ASSERT_EQ_INT(VM_STEP_QUANTUM_EXPIRED, r);
-    ASSERT_EQ_INT(3, (int)used);
-    ASSERT_EQ_INT(15, (int)f.cpu.regs[5]);   /* 10 + 5 */
-    ASSERT_EQ_INT(8, (int)f.cpu.pc);          /* 2 + 4 + 2 */
+    HXREQUIRE_EQ_INT(VM_STEP_QUANTUM_EXPIRED, r);
+    HXREQUIRE_EQ_INT(3, (int)used);
+    HXREQUIRE_EQ_INT(15, (int)f.cpu.regs[5]);   /* 10 + 5 */
+    HXREQUIRE_EQ_INT(8, (int)f.cpu.pc);          /* 2 + 4 + 2 */
 }
 
 /* ============================================================
  *  Test runner
  * ============================================================ */
 
-int main(void) {
-    TEST_SUITE("vm_core_c");
-
-    /* Quadrant 0 */
-    RUN(test_c_addi4spn);
-    RUN(test_c_addi4spn_zero_imm_illegal);
-    RUN(test_c_lw);
-    RUN(test_c_sw);
-
-    /* Quadrant 1 */
-    RUN(test_c_addi);
-    RUN(test_c_addi_negative);
-    RUN(test_c_nop);
-    RUN(test_c_li);
-    RUN(test_c_lui);
-    RUN(test_c_lui_negative);
-    RUN(test_c_addi16sp);
-    RUN(test_c_srli);
-    RUN(test_c_srai);
-    RUN(test_c_andi);
-    RUN(test_c_sub);
-    RUN(test_c_xor);
-    RUN(test_c_or);
-    RUN(test_c_and);
-    RUN(test_c_j);
-    RUN(test_c_jal);
-    RUN(test_c_beqz_taken);
-    RUN(test_c_beqz_not_taken);
-    RUN(test_c_bnez);
-
-    /* Quadrant 2 */
-    RUN(test_c_slli);
-    RUN(test_c_lwsp);
-    RUN(test_c_swsp);
-    RUN(test_c_jr);
-    RUN(test_c_mv);
-    RUN(test_c_jalr);
-    RUN(test_c_add);
-    RUN(test_c_ebreak);
-
-    /* Mixed streams */
-    RUN(test_mixed_compressed_and_32bit);
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

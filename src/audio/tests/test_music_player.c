@@ -1,7 +1,9 @@
 /* Tests for music_player.
  * Public domain (CC0). No warranty. */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "music_player"
+#include "hxtests.h"
 #include "audio/music_player.h"
 #include "audio/audio_mixer.h"
 
@@ -133,36 +135,36 @@ static void fixture_teardown(TestFixture *fx) {
  *  Lifecycle
  * ============================================================ */
 
-static void test_create_and_destroy(void) {
+HXTEST(create_and_destroy) {
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, TEST_STREAM_LOOP_ID, true, true);
-    ASSERT_NOT_NULL(fx.player);
-    ASSERT_EQ_INT(MUSIC_STOPPED, music_state(fx.player));
+    HXREQUIRE((fx.player) != NULL);
+    HXREQUIRE_EQ_INT(MUSIC_STOPPED, music_state(fx.player));
     fixture_teardown(&fx);
 }
 
-static void test_destroy_null_safe(void) {
+HXTEST(destroy_null_safe) {
     music_destroy(NULL);
 }
 
-static void test_create_with_no_streams_returns_null(void) {
+HXTEST(create_with_no_streams_returns_null) {
     TestFixture fx;
     fixture_setup(&fx, MUSIC_STREAM_NONE, MUSIC_STREAM_NONE, false, false);
-    ASSERT_NULL(fx.player);
+    HXREQUIRE((fx.player) == NULL);
     fixture_teardown(&fx);
 }
 
-static void test_create_with_intro_only(void) {
+HXTEST(create_with_intro_only) {
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, MUSIC_STREAM_NONE, true, false);
-    ASSERT_NOT_NULL(fx.player);
+    HXREQUIRE((fx.player) != NULL);
     fixture_teardown(&fx);
 }
 
-static void test_create_with_loop_only(void) {
+HXTEST(create_with_loop_only) {
     TestFixture fx;
     fixture_setup(&fx, MUSIC_STREAM_NONE, TEST_STREAM_LOOP_ID, false, true);
-    ASSERT_NOT_NULL(fx.player);
+    HXREQUIRE((fx.player) != NULL);
     fixture_teardown(&fx);
 }
 
@@ -170,31 +172,31 @@ static void test_create_with_loop_only(void) {
  *  Priming pinned heads
  * ============================================================ */
 
-static void test_prime_intro_fills_head(void) {
+HXTEST(prime_intro_fills_head) {
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, TEST_STREAM_LOOP_ID, true, true);
 
     /* Before prime, head buffer is zero (from fixture init). */
-    for (int i = 0; i < HEAD_SAMPLES; i++) ASSERT_EQ_INT(0, fx.intro_head[i]);
+    for (int i = 0; i < HEAD_SAMPLES; i++) HXREQUIRE_EQ_INT(0, fx.intro_head[i]);
 
     int rc = music_prime_intro(fx.player);
-    ASSERT_EQ_INT(0, rc);
+    HXREQUIRE_EQ_INT(0, rc);
 
     /* After prime, head should be filled with (INTRO_ID * 100 + offset). */
     for (int i = 0; i < HEAD_SAMPLES; i++) {
-        ASSERT_EQ_INT(TEST_STREAM_INTRO_ID * 100 + i, fx.intro_head[i]);
+        HXREQUIRE_EQ_INT(TEST_STREAM_INTRO_ID * 100 + i, fx.intro_head[i]);
     }
     fixture_teardown(&fx);
 }
 
-static void test_prime_no_head_is_noop(void) {
+HXTEST(prime_no_head_is_noop) {
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, TEST_STREAM_LOOP_ID, false, true);
 
     int rc = music_prime_intro(fx.player);
-    ASSERT_EQ_INT(0, rc);
+    HXREQUIRE_EQ_INT(0, rc);
     /* No call should have been made to the intro stream. */
-    ASSERT_EQ_INT(0, find_stream(TEST_STREAM_INTRO_ID)->call_count);
+    HXREQUIRE_EQ_INT(0, find_stream(TEST_STREAM_INTRO_ID)->call_count);
     fixture_teardown(&fx);
 }
 
@@ -202,28 +204,28 @@ static void test_prime_no_head_is_noop(void) {
  *  Play state transitions
  * ============================================================ */
 
-static void test_play_from_stopped_with_intro(void) {
+HXTEST(play_from_stopped_with_intro) {
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, TEST_STREAM_LOOP_ID, true, true);
     music_prime_intro(fx.player);
     music_prime_loop(fx.player);
 
     music_play(fx.player);
-    ASSERT_EQ_INT(MUSIC_PLAYING_INTRO, music_state(fx.player));
+    HXREQUIRE_EQ_INT(MUSIC_PLAYING_INTRO, music_state(fx.player));
     fixture_teardown(&fx);
 }
 
-static void test_play_with_loop_only(void) {
+HXTEST(play_with_loop_only) {
     TestFixture fx;
     fixture_setup(&fx, MUSIC_STREAM_NONE, TEST_STREAM_LOOP_ID, false, true);
     music_prime_loop(fx.player);
 
     music_play(fx.player);
-    ASSERT_EQ_INT(MUSIC_PLAYING_LOOP, music_state(fx.player));
+    HXREQUIRE_EQ_INT(MUSIC_PLAYING_LOOP, music_state(fx.player));
     fixture_teardown(&fx);
 }
 
-static void test_play_while_playing_is_noop(void) {
+HXTEST(play_while_playing_is_noop) {
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, TEST_STREAM_LOOP_ID, true, true);
     music_prime_intro(fx.player);
@@ -233,22 +235,22 @@ static void test_play_while_playing_is_noop(void) {
     MusicState s1 = music_state(fx.player);
     music_play(fx.player);   /* second call */
     MusicState s2 = music_state(fx.player);
-    ASSERT_EQ_INT(s1, s2);
+    HXREQUIRE_EQ_INT(s1, s2);
     fixture_teardown(&fx);
 }
 
-static void test_stop_transitions_to_stopped(void) {
+HXTEST(stop_transitions_to_stopped) {
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, TEST_STREAM_LOOP_ID, true, true);
     music_prime_intro(fx.player);
 
     music_play(fx.player);
     music_stop(fx.player);
-    ASSERT_EQ_INT(MUSIC_STOPPED, music_state(fx.player));
+    HXREQUIRE_EQ_INT(MUSIC_STOPPED, music_state(fx.player));
     fixture_teardown(&fx);
 }
 
-static void test_pause_resume(void) {
+HXTEST(pause_resume) {
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, TEST_STREAM_LOOP_ID, true, true);
     music_prime_intro(fx.player);
@@ -256,14 +258,14 @@ static void test_pause_resume(void) {
 
     music_play(fx.player);
     music_pause(fx.player);
-    ASSERT_EQ_INT(MUSIC_PAUSED, music_state(fx.player));
+    HXREQUIRE_EQ_INT(MUSIC_PAUSED, music_state(fx.player));
 
     music_resume(fx.player);
-    ASSERT_EQ_INT(MUSIC_PLAYING_INTRO, music_state(fx.player));
+    HXREQUIRE_EQ_INT(MUSIC_PLAYING_INTRO, music_state(fx.player));
     fixture_teardown(&fx);
 }
 
-static void test_play_resumes_from_pause(void) {
+HXTEST(play_resumes_from_pause) {
     /* music_play() when paused is documented to resume. */
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, TEST_STREAM_LOOP_ID, true, true);
@@ -272,15 +274,15 @@ static void test_play_resumes_from_pause(void) {
     music_play(fx.player);
     music_pause(fx.player);
     music_play(fx.player);   /* should resume */
-    ASSERT_EQ_INT(MUSIC_PLAYING_INTRO, music_state(fx.player));
+    HXREQUIRE_EQ_INT(MUSIC_PLAYING_INTRO, music_state(fx.player));
     fixture_teardown(&fx);
 }
 
-static void test_pause_from_stopped_is_noop(void) {
+HXTEST(pause_from_stopped_is_noop) {
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, TEST_STREAM_LOOP_ID, true, true);
     music_pause(fx.player);
-    ASSERT_EQ_INT(MUSIC_STOPPED, music_state(fx.player));
+    HXREQUIRE_EQ_INT(MUSIC_STOPPED, music_state(fx.player));
     fixture_teardown(&fx);
 }
 
@@ -292,7 +294,7 @@ static void render_and_collect(AudioMixer *m, int16_t *out, size_t frames) {
     mixer_render(m, out, frames);
 }
 
-static void test_pinned_head_plays_first(void) {
+HXTEST(pinned_head_plays_first) {
     /* Intro head is filled with (INTRO_ID * 100 + 0..7).
      * Starting playback should send those samples to the mixer first.
      * After we render, we should see them in the output. */
@@ -310,13 +312,13 @@ static void test_pinned_head_plays_first(void) {
     /* Each pinned head sample should appear on both L and R of one frame. */
     for (int i = 0; i < HEAD_SAMPLES; i++) {
         int16_t expected = TEST_STREAM_INTRO_ID * 100 + i;   /* 10000..10007 */
-        ASSERT_EQ_INT(expected, out[i*2]);     /* L */
-        ASSERT_EQ_INT(expected, out[i*2 + 1]); /* R */
+        HXREQUIRE_EQ_INT(expected, out[i*2]);     /* L */
+        HXREQUIRE_EQ_INT(expected, out[i*2 + 1]); /* R */
     }
     fixture_teardown(&fx);
 }
 
-static void test_continues_from_stream_after_head(void) {
+HXTEST(continues_from_stream_after_head) {
     /* After the pinned head, the player should pull from the stream
      * callback at offset == intro_head_samples. */
     TestFixture fx;
@@ -335,15 +337,15 @@ static void test_continues_from_stream_after_head(void) {
      * Remaining 8 frames should be streamed at offset HEAD_SAMPLES
      * which gives values INTRO*100 + 8..15. */
     for (int i = 0; i < HEAD_SAMPLES; i++) {
-        ASSERT_EQ_INT(TEST_STREAM_INTRO_ID * 100 + i, out[i*2]);
+        HXREQUIRE_EQ_INT(TEST_STREAM_INTRO_ID * 100 + i, out[i*2]);
     }
     for (int i = HEAD_SAMPLES; i < 16; i++) {
-        ASSERT_EQ_INT(TEST_STREAM_INTRO_ID * 100 + i, out[i*2]);
+        HXREQUIRE_EQ_INT(TEST_STREAM_INTRO_ID * 100 + i, out[i*2]);
     }
     fixture_teardown(&fx);
 }
 
-static void test_no_head_pulls_from_stream_immediately(void) {
+HXTEST(no_head_pulls_from_stream_immediately) {
     /* With no intro head, first samples come from the stream at offset 0. */
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, TEST_STREAM_LOOP_ID, false, false);
@@ -356,7 +358,7 @@ static void test_no_head_pulls_from_stream_immediately(void) {
     render_and_collect(fx.mixer, out, 8);
 
     for (int i = 0; i < 8; i++) {
-        ASSERT_EQ_INT(TEST_STREAM_INTRO_ID * 100 + i, out[i*2]);
+        HXREQUIRE_EQ_INT(TEST_STREAM_INTRO_ID * 100 + i, out[i*2]);
     }
     fixture_teardown(&fx);
 }
@@ -365,23 +367,23 @@ static void test_no_head_pulls_from_stream_immediately(void) {
  *  Intro→Loop transition
  * ============================================================ */
 
-static void test_intro_finishes_transitions_to_loop(void) {
+HXTEST(intro_finishes_transitions_to_loop) {
     /* Set up a short intro that ends quickly, then verify the loop kicks in. */
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, TEST_STREAM_LOOP_ID, false, false);
     find_stream(TEST_STREAM_INTRO_ID)->total_samples = 10;  /* intro is 10 samples */
 
     music_play(fx.player);
-    ASSERT_EQ_INT(MUSIC_PLAYING_INTRO, music_state(fx.player));
+    HXREQUIRE_EQ_INT(MUSIC_PLAYING_INTRO, music_state(fx.player));
 
     /* Update a few times until intro finishes and loop starts. */
     for (int i = 0; i < 3; i++) music_update(fx.player);
 
-    ASSERT_EQ_INT(MUSIC_PLAYING_LOOP, music_state(fx.player));
+    HXREQUIRE_EQ_INT(MUSIC_PLAYING_LOOP, music_state(fx.player));
     fixture_teardown(&fx);
 }
 
-static void test_intro_no_loop_stops_at_end(void) {
+HXTEST(intro_no_loop_stops_at_end) {
     /* Intro-only player: when intro ends, player stops. */
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, MUSIC_STREAM_NONE, false, false);
@@ -390,11 +392,11 @@ static void test_intro_no_loop_stops_at_end(void) {
     music_play(fx.player);
     for (int i = 0; i < 3; i++) music_update(fx.player);
 
-    ASSERT_EQ_INT(MUSIC_STOPPED, music_state(fx.player));
+    HXREQUIRE_EQ_INT(MUSIC_STOPPED, music_state(fx.player));
     fixture_teardown(&fx);
 }
 
-static void test_loop_wraps_around(void) {
+HXTEST(loop_wraps_around) {
     /* Loop with a defined length should wrap back to offset 0
      * when exhausted. We verify by checking the stream callback
      * gets called with offset 0 again after exhaustion. */
@@ -407,11 +409,11 @@ static void test_loop_wraps_around(void) {
     for (int i = 0; i < 10; i++) music_update(fx.player);
 
     /* Should still be playing the loop (wrapped). */
-    ASSERT_EQ_INT(MUSIC_PLAYING_LOOP, music_state(fx.player));
+    HXREQUIRE_EQ_INT(MUSIC_PLAYING_LOOP, music_state(fx.player));
     /* Stream callback should have been called multiple times,
      * including at offset 0 after wrap. */
     int call_count = find_stream(TEST_STREAM_LOOP_ID)->call_count;
-    ASSERT(call_count > 1);
+    HXREQUIRE(call_count > 1);
     fixture_teardown(&fx);
 }
 
@@ -419,7 +421,7 @@ static void test_loop_wraps_around(void) {
  *  Stop and restart behavior
  * ============================================================ */
 
-static void test_stop_clears_state(void) {
+HXTEST(stop_clears_state) {
     /* After stop, mixer channel should be empty and player STOPPED. */
     TestFixture fx;
     fixture_setup(&fx, TEST_STREAM_INTRO_ID, TEST_STREAM_LOOP_ID, true, true);
@@ -428,15 +430,15 @@ static void test_stop_clears_state(void) {
     music_play(fx.player);
     music_update(fx.player);
     /* Mixer should have samples buffered. */
-    ASSERT(mixer_channel_buffered(fx.mixer, 0) > 0);
+    HXREQUIRE(mixer_channel_buffered(fx.mixer, 0) > 0);
 
     music_stop(fx.player);
-    ASSERT_EQ_INT(0, (int)mixer_channel_buffered(fx.mixer, 0));
-    ASSERT_EQ_INT(MUSIC_STOPPED, music_state(fx.player));
+    HXREQUIRE_EQ_INT(0, (int)mixer_channel_buffered(fx.mixer, 0));
+    HXREQUIRE_EQ_INT(MUSIC_STOPPED, music_state(fx.player));
     fixture_teardown(&fx);
 }
 
-static void test_restart_uses_pinned_head_again(void) {
+HXTEST(restart_uses_pinned_head_again) {
     /* After stop and play, the pinned head should play again
      * (this is the rapid-restart feature). */
     TestFixture fx;
@@ -458,7 +460,7 @@ static void test_restart_uses_pinned_head_again(void) {
 
     /* First samples should be the pinned head again. */
     for (int i = 0; i < HEAD_SAMPLES; i++) {
-        ASSERT_EQ_INT(TEST_STREAM_INTRO_ID * 100 + i, out[i*2]);
+        HXREQUIRE_EQ_INT(TEST_STREAM_INTRO_ID * 100 + i, out[i*2]);
     }
 
     /* The stream callback may have been called for non-pinned data,
@@ -468,42 +470,4 @@ static void test_restart_uses_pinned_head_again(void) {
     fixture_teardown(&fx);
 }
 
-int main(void) {
-    TEST_SUITE("music_player");
-
-    /* Lifecycle */
-    RUN(test_create_and_destroy);
-    RUN(test_destroy_null_safe);
-    RUN(test_create_with_no_streams_returns_null);
-    RUN(test_create_with_intro_only);
-    RUN(test_create_with_loop_only);
-
-    /* Priming */
-    RUN(test_prime_intro_fills_head);
-    RUN(test_prime_no_head_is_noop);
-
-    /* State machine */
-    RUN(test_play_from_stopped_with_intro);
-    RUN(test_play_with_loop_only);
-    RUN(test_play_while_playing_is_noop);
-    RUN(test_stop_transitions_to_stopped);
-    RUN(test_pause_resume);
-    RUN(test_play_resumes_from_pause);
-    RUN(test_pause_from_stopped_is_noop);
-
-    /* Data flow */
-    RUN(test_pinned_head_plays_first);
-    RUN(test_continues_from_stream_after_head);
-    RUN(test_no_head_pulls_from_stream_immediately);
-
-    /* Transitions */
-    RUN(test_intro_finishes_transitions_to_loop);
-    RUN(test_intro_no_loop_stops_at_end);
-    RUN(test_loop_wraps_around);
-
-    /* Stop/restart */
-    RUN(test_stop_clears_state);
-    RUN(test_restart_uses_pinned_head_again);
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

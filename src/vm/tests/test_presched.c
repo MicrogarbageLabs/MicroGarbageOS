@@ -17,7 +17,10 @@
  * Public domain (CC0). No warranty.
  */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "presched"
+#include "hxtests.h"
+#include <stdint.h>
 #include "vm/presched.h"
 
 #include <stdio.h>
@@ -38,7 +41,7 @@ static void reset_state(void) {
 /* Each task does CHUNKS work-chunks; after each it records its id in a
  * shared order log. Interleaved ids => preemption rotated the CPU. */
 static void worker(void *arg) {
-    int id = (int)(long)arg;
+    int id = (int)(intptr_t)arg;
     for (int c = 0; c < CHUNKS; c++) {
         volatile unsigned long x = 0;
         for (unsigned long i = 0; i < 20000000UL; i++) x += i;
@@ -48,33 +51,33 @@ static void worker(void *arg) {
     }
 }
 
-static void test_all_tasks_complete(void) {
+HXTEST(all_tasks_complete) {
     reset_state();
     PreSched *s = presched_create(1000);   /* 1ms systick */
-    ASSERT_NOT_NULL(s);
+    HXREQUIRE((s) != NULL);
     for (long i = 0; i < NTASKS; i++)
-        ASSERT(presched_add_task(s, worker, (void *)i) == (int)i);
+        HXREQUIRE(presched_add_task(s, worker, (void *)(intptr_t)i) == (int)i);
     presched_run(s);
     for (int i = 0; i < NTASKS; i++)
-        ASSERT_EQ_INT(CHUNKS, atomic_load(&g_progress[i]));   /* none starved */
+        HXREQUIRE_EQ_INT(CHUNKS, atomic_load(&g_progress[i]));   /* none starved */
     presched_destroy(s);
 }
 
-static void test_preemption_actually_switches(void) {
+HXTEST(preemption_actually_switches) {
     reset_state();
     PreSched *s = presched_create(1000);
-    for (long i = 0; i < NTASKS; i++) presched_add_task(s, worker, (void *)i);
+    for (long i = 0; i < NTASKS; i++) presched_add_task(s, worker, (void *)(intptr_t)i);
     presched_run(s);
     /* the systick fired and the scheduler made context switches */
-    ASSERT(presched_total_ticks(s) > 0);
-    ASSERT(presched_switches(s) > 0);
+    HXREQUIRE(presched_total_ticks(s) > 0);
+    HXREQUIRE(presched_switches(s) > 0);
     presched_destroy(s);
 }
 
-static void test_work_interleaves(void) {
+HXTEST(work_interleaves) {
     reset_state();
     PreSched *s = presched_create(1000);
-    for (long i = 0; i < NTASKS; i++) presched_add_task(s, worker, (void *)i);
+    for (long i = 0; i < NTASKS; i++) presched_add_task(s, worker, (void *)(intptr_t)i);
     presched_run(s);
     /* Count how many times the running task id CHANGES between adjacent
      * log entries. Serial execution (0000011111...) would have only
@@ -83,30 +86,30 @@ static void test_work_interleaves(void) {
     int changes = 0;
     for (int i = 1; i < n && i < 256; i++)
         if (atomic_load(&g_order[i]) != atomic_load(&g_order[i - 1])) changes++;
-    ASSERT(changes > NTASKS);   /* far more interleaving than serial */
+    HXREQUIRE(changes > NTASKS);   /* far more interleaving than serial */
     presched_destroy(s);
 }
 
-static void test_single_task_runs(void) {
+HXTEST(single_task_runs) {
     /* a lone task with no one to round-robin against still completes */
     reset_state();
     PreSched *s = presched_create(1000);
-    presched_add_task(s, worker, (void *)0);
+    presched_add_task(s, worker, (void *)(intptr_t)0);
     presched_run(s);
-    ASSERT_EQ_INT(CHUNKS, atomic_load(&g_progress[0]));
+    HXREQUIRE_EQ_INT(CHUNKS, atomic_load(&g_progress[0]));
     presched_destroy(s);
 }
 
-static void test_repeated_runs_no_deadlock(void) {
+HXTEST(repeated_runs_no_deadlock) {
     /* run the whole thing several times; a timing-dependent deadlock
      * would hang the suite (caught by the harness/timeout). */
     for (int rep = 0; rep < 5; rep++) {
         reset_state();
         PreSched *s = presched_create(500);   /* 0.5ms: more switches */
-        for (long i = 0; i < NTASKS; i++) presched_add_task(s, worker, (void *)i);
+        for (long i = 0; i < NTASKS; i++) presched_add_task(s, worker, (void *)(intptr_t)i);
         presched_run(s);
         for (int i = 0; i < NTASKS; i++)
-            ASSERT_EQ_INT(CHUNKS, atomic_load(&g_progress[i]));
+            HXREQUIRE_EQ_INT(CHUNKS, atomic_load(&g_progress[i]));
         presched_destroy(s);
     }
 }
@@ -139,7 +142,7 @@ static void low_task(void *arg) {
     }
 }
 
-static void test_strict_priority_starves_lower(void) {
+HXTEST(strict_priority_starves_lower) {
     reset_state();
     atomic_store(&g_low_progress_at_high_done, -1);
     atomic_store(&g_high_done, 0);
@@ -150,28 +153,28 @@ static void test_strict_priority_starves_lower(void) {
     presched_add_task_prio(s, low_task,  NULL, PRESCHED_PRIO_MIN);
     presched_run(s);
 
-    ASSERT(atomic_load(&g_high_done) == 1);
+    HXREQUIRE(atomic_load(&g_high_done) == 1);
     /* low made no progress while high was running (strict priority) */
-    ASSERT_EQ_INT(0, atomic_load(&g_low_progress_at_high_done));
+    HXREQUIRE_EQ_INT(0, atomic_load(&g_low_progress_at_high_done));
     /* but low DID complete once high was gone */
-    ASSERT_EQ_INT(CHUNKS, atomic_load(&g_progress[1]));
+    HXREQUIRE_EQ_INT(CHUNKS, atomic_load(&g_progress[1]));
     presched_destroy(s);
 }
 
 /* Equal-priority tasks still round-robin (interleave), even at a
  * non-default level. */
-static void test_equal_priority_round_robins(void) {
+HXTEST(equal_priority_round_robins) {
     reset_state();
     PreSched *s = presched_create(1000);
     for (long i = 0; i < NTASKS; i++)
-        presched_add_task_prio(s, worker, (void *)i, PRESCHED_PRIO_MAX);
+        presched_add_task_prio(s, worker, (void *)(intptr_t)i, PRESCHED_PRIO_MAX);
     presched_run(s);
     int n = atomic_load(&g_order_n), changes = 0;
     for (int i = 1; i < n && i < 256; i++)
         if (atomic_load(&g_order[i]) != atomic_load(&g_order[i - 1])) changes++;
-    ASSERT(changes > NTASKS);   /* interleaved, not serial */
+    HXREQUIRE(changes > NTASKS);   /* interleaved, not serial */
     for (int i = 0; i < NTASKS; i++)
-        ASSERT_EQ_INT(CHUNKS, atomic_load(&g_progress[i]));
+        HXREQUIRE_EQ_INT(CHUNKS, atomic_load(&g_progress[i]));
     presched_destroy(s);
 }
 
@@ -186,39 +189,27 @@ static void bw_producer(void *a){ (void)a;
   volatile unsigned long x=0; for(unsigned long i=0;i<40000000UL;i++)x+=i;
   if(atomic_load(&g_cons_done)) atomic_store(&g_ran_early,1);
   atomic_store(&g_sig,1); presched_wake(g_bw,0); atomic_store(&g_prod_done,1); }
-static void test_block_wake(void){
+HXTEST(block_wake){
   atomic_store(&g_sig,0);atomic_store(&g_cons_done,0);atomic_store(&g_prod_done,0);atomic_store(&g_ran_early,0);
   g_bw=presched_create(1000);
   presched_add_task(g_bw,bw_consumer,NULL); presched_add_task(g_bw,bw_producer,NULL);
   presched_run(g_bw);
-  ASSERT(atomic_load(&g_cons_done)); ASSERT(atomic_load(&g_prod_done)); ASSERT(!atomic_load(&g_ran_early));
+  HXREQUIRE(atomic_load(&g_cons_done)); HXREQUIRE(atomic_load(&g_prod_done)); HXREQUIRE(!atomic_load(&g_ran_early));
   presched_destroy(g_bw); }
 static atomic_int g_sleep_done, g_busy_prog;
 static void sleeper_t(void *a){ (void)a; presched_sleep(g_bw,50); atomic_store(&g_sleep_done,1); }
 static void busy_t(void *a){ (void)a; for(int c=0;c<3;c++){volatile unsigned long x=0;for(unsigned long i=0;i<20000000UL;i++)x+=i;atomic_fetch_add(&g_busy_prog,1);} }
-static void test_sleep(void){
+HXTEST(sleep){
   atomic_store(&g_sleep_done,0);atomic_store(&g_busy_prog,0);
   g_bw=presched_create(1000); presched_add_task(g_bw,sleeper_t,NULL); presched_add_task(g_bw,busy_t,NULL);
   presched_run(g_bw);
-  ASSERT(atomic_load(&g_sleep_done)); ASSERT_EQ_INT(3,atomic_load(&g_busy_prog));
+  HXREQUIRE(atomic_load(&g_sleep_done)); HXREQUIRE_EQ_INT(3, atomic_load(&g_busy_prog));
   presched_destroy(g_bw); }
-static void test_lone_sleeper_wakes(void){
+HXTEST(lone_sleeper_wakes){
   atomic_store(&g_sleep_done,0);
   g_bw=presched_create(1000); presched_add_task(g_bw,sleeper_t,NULL);
   presched_run(g_bw);
-  ASSERT(atomic_load(&g_sleep_done));   /* the case that deadlocked the old core */
+  HXREQUIRE(atomic_load(&g_sleep_done));   /* the case that deadlocked the old core */
   presched_destroy(g_bw); }
 
-int main(void) {
-    RUN(test_all_tasks_complete);
-    RUN(test_preemption_actually_switches);
-    RUN(test_work_interleaves);
-    RUN(test_single_task_runs);
-    RUN(test_repeated_runs_no_deadlock);
-    RUN(test_strict_priority_starves_lower);
-    RUN(test_equal_priority_round_robins);
-    RUN(test_block_wake);
-    RUN(test_sleep);
-    RUN(test_lone_sleeper_wakes);
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()

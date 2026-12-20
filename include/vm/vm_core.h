@@ -372,11 +372,6 @@ typedef enum {
     BLOCK_SLEEP,             /* SYS_SLEEP waiting for ticks      */
     BLOCK_ON_CHILD,          /* SYS_SPAWN_AND_WAIT — wakes when   *
                               * the spawned child VM halts        */
-    BLOCK_FRAME_CONSUMED,    /* SYS_COPRO_WAIT_VBLANK — wakes when *
-                              * cart_window frame_consumed counter *
-                              * advances past block_deadline       *
-                              * (which stores the staged-at-commit *
-                              * value the wait should pass)        */
 } VmBlockReason;
 
 /* ============================================================

@@ -8,7 +8,9 @@
  * them as locals. Same for code buffers.
  * Public domain (CC0). No warranty. */
 
-#include "test_runner.h"
+#define HXTESTS_IMPLEMENTATION
+#define HXTESTS_SUITE "vm_sched"
+#include "hxtests.h"
 #include "vm/vm_sched.h"
 #include "vm/vm_ecall.h"
 #include "vm/vm_core.h"
@@ -48,30 +50,30 @@ static void plant32(TestVm *v, uint32_t offset, uint32_t insn) {
  *  Init and registration
  * ============================================================ */
 
-static void test_init(void) {
+HXTEST(init) {
     VmSched s;
     VmSchedConfig cfg = { .baseline_quantum = 100 };
     vm_sched_init(&s, &cfg);
 
-    ASSERT_EQ_INT(0, (int)s.registered_count);
-    ASSERT_EQ_INT(100, (int)s.config.baseline_quantum);
-    ASSERT_EQ_INT(0, (int)s.ready);
-    ASSERT_EQ_INT(0, (int)s.blocked);
+    HXREQUIRE_EQ_INT(0, (int)s.registered_count);
+    HXREQUIRE_EQ_INT(100, (int)s.config.baseline_quantum);
+    HXREQUIRE_EQ_INT(0, (int)s.ready);
+    HXREQUIRE_EQ_INT(0, (int)s.blocked);
 }
 
-static void test_init_fills_defaults(void) {
+HXTEST(init_fills_defaults) {
     /* Empty config gets sane defaults */
     VmSched s;
     VmSchedConfig cfg = {0};
     vm_sched_init(&s, &cfg);
 
-    ASSERT(s.config.baseline_quantum > 0);
-    ASSERT(s.config.max_critical_overrun > 0);
-    ASSERT(s.config.trap_handler != NULL);
-    ASSERT(s.config.idle_handler != NULL);
+    HXREQUIRE(s.config.baseline_quantum > 0);
+    HXREQUIRE(s.config.max_critical_overrun > 0);
+    HXREQUIRE(s.config.trap_handler != NULL);
+    HXREQUIRE(s.config.idle_handler != NULL);
 }
 
-static void test_register_assigns_increasing_ids(void) {
+HXTEST(register_assigns_increasing_ids) {
     VmSched s;
     VmSchedConfig cfg = { .baseline_quantum = 100 };
     vm_sched_init(&s, &cfg);
@@ -79,30 +81,30 @@ static void test_register_assigns_increasing_ids(void) {
     TestVm v0, v1, v2;
     vm_setup(&v0); vm_setup(&v1); vm_setup(&v2);
 
-    ASSERT_EQ_INT(0, vm_sched_register(&s, &v0.cpu));
-    ASSERT_EQ_INT(1, vm_sched_register(&s, &v1.cpu));
-    ASSERT_EQ_INT(2, vm_sched_register(&s, &v2.cpu));
+    HXREQUIRE_EQ_INT(0, vm_sched_register(&s, &v0.cpu));
+    HXREQUIRE_EQ_INT(1, vm_sched_register(&s, &v1.cpu));
+    HXREQUIRE_EQ_INT(2, vm_sched_register(&s, &v2.cpu));
 
-    ASSERT_EQ_INT(0, v0.cpu.vm_id);
-    ASSERT_EQ_INT(1, v1.cpu.vm_id);
-    ASSERT_EQ_INT(2, v2.cpu.vm_id);
-    ASSERT_EQ_INT(3, (int)s.registered_count);
+    HXREQUIRE_EQ_INT(0, v0.cpu.vm_id);
+    HXREQUIRE_EQ_INT(1, v1.cpu.vm_id);
+    HXREQUIRE_EQ_INT(2, v2.cpu.vm_id);
+    HXREQUIRE_EQ_INT(3, (int)s.registered_count);
 }
 
-static void test_register_at_specific_id(void) {
+HXTEST(register_at_specific_id) {
     VmSched s;
     VmSchedConfig cfg = { .baseline_quantum = 100 };
     vm_sched_init(&s, &cfg);
 
     TestVm v;
     vm_setup(&v);
-    ASSERT_EQ_INT(0, vm_sched_register_at(&s, &v.cpu, 5));
-    ASSERT_EQ_INT(5, v.cpu.vm_id);
-    ASSERT_EQ_PTR(&v.cpu, vm_sched_get(&s, 5));
-    ASSERT_NULL(vm_sched_get(&s, 0));
+    HXREQUIRE_EQ_INT(0, vm_sched_register_at(&s, &v.cpu, 5));
+    HXREQUIRE_EQ_INT(5, v.cpu.vm_id);
+    HXREQUIRE((const void *)(&v.cpu) == (const void *)(vm_sched_get(&s, 5)));
+    HXREQUIRE((vm_sched_get(&s, 0)) == NULL);
 }
 
-static void test_register_at_conflict_fails(void) {
+HXTEST(register_at_conflict_fails) {
     VmSched s;
     VmSchedConfig cfg = { .baseline_quantum = 100 };
     vm_sched_init(&s, &cfg);
@@ -110,10 +112,10 @@ static void test_register_at_conflict_fails(void) {
     TestVm v1, v2;
     vm_setup(&v1); vm_setup(&v2);
     vm_sched_register_at(&s, &v1.cpu, 3);
-    ASSERT(vm_sched_register_at(&s, &v2.cpu, 3) < 0);
+    HXREQUIRE(vm_sched_register_at(&s, &v2.cpu, 3) < 0);
 }
 
-static void test_register_then_unregister_then_register(void) {
+HXTEST(register_then_unregister_then_register) {
     /* After unregistering, the slot is reusable. */
     VmSched s;
     VmSchedConfig cfg = { .baseline_quantum = 100 };
@@ -124,10 +126,10 @@ static void test_register_then_unregister_then_register(void) {
     int id = vm_sched_register(&s, &v1.cpu);
     vm_sched_unregister(&s, (uint16_t)id);
     /* Next register should reuse the slot */
-    ASSERT_EQ_INT(id, vm_sched_register(&s, &v2.cpu));
+    HXREQUIRE_EQ_INT(id, vm_sched_register(&s, &v2.cpu));
 }
 
-static void test_register_full(void) {
+HXTEST(register_full) {
     /* Fill up the scheduler */
     VmSched s;
     VmSchedConfig cfg = { .baseline_quantum = 100 };
@@ -136,20 +138,20 @@ static void test_register_full(void) {
     TestVm vms[VM_SCHED_MAX_VMS];
     for (size_t i = 0; i < VM_SCHED_MAX_VMS; i++) {
         vm_setup(&vms[i]);
-        ASSERT(vm_sched_register(&s, &vms[i].cpu) >= 0);
+        HXREQUIRE(vm_sched_register(&s, &vms[i].cpu) >= 0);
     }
 
     /* Now another registration should fail */
     TestVm extra;
     vm_setup(&extra);
-    ASSERT(vm_sched_register(&s, &extra.cpu) < 0);
+    HXREQUIRE(vm_sched_register(&s, &extra.cpu) < 0);
 }
 
 /* ============================================================
  *  Stepping — basic VM dispatch
  * ============================================================ */
 
-static void test_step_runs_nops_until_trap(void) {
+HXTEST(step_runs_nops_until_trap) {
     /* Plant 4 NOPs (no code at offset 16+ — that traps), run.
      * The quantum is small enough that we finish the NOPs and
      * trap on the empty code. */
@@ -174,19 +176,19 @@ static void test_step_runs_nops_until_trap(void) {
 
     VmSchedStepResult r = vm_sched_step(&s);
     /* Eventually the VM trapped and was terminated (default handler). */
-    ASSERT_EQ_INT(VM_SCHED_RAN, r);
+    HXREQUIRE_EQ_INT(VM_SCHED_RAN, r);
 
     /* After a trap-terminate, the VM is halted. */
-    ASSERT(v.cpu.halted);
+    HXREQUIRE(v.cpu.halted);
     /* The default trap action is TERMINATE, so the VM is removed
      * from ready bitmap. The 4 nops did run, so 4 retired. */
-    ASSERT_EQ_INT(4, (int)v.cpu.instructions_retired);
+    HXREQUIRE_EQ_INT(4, (int)v.cpu.instructions_retired);
     /* Verify trap was illegal-instr (since the post-NOP bytes are 0) */
-    ASSERT_EQ_INT(TRAP_ILLEGAL_INSTR, v.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(TRAP_ILLEGAL_INSTR, v.cpu.trap_cause);
     (void)id;
 }
 
-static void test_step_idle_when_all_blocked_or_halted(void) {
+HXTEST(step_idle_when_all_blocked_or_halted) {
     VmSched s;
     VmEcallRouter router;
     vm_ecall_router_init(&router);
@@ -197,23 +199,23 @@ static void test_step_idle_when_all_blocked_or_halted(void) {
     vm_sched_init(&s, &cfg);
 
     /* No VMs registered → ALL_HALTED */
-    ASSERT_EQ_INT(VM_SCHED_ALL_HALTED, vm_sched_step(&s));
+    HXREQUIRE_EQ_INT(VM_SCHED_ALL_HALTED, vm_sched_step(&s));
 
     /* Register a VM and immediately halt it */
     TestVm v;
     vm_setup(&v);
     int id = vm_sched_register(&s, &v.cpu);
     vm_sched_halt(&s, (uint16_t)id);
-    ASSERT(v.cpu.halted);
+    HXREQUIRE(v.cpu.halted);
     /* Now everything halted */
-    ASSERT_EQ_INT(VM_SCHED_ALL_HALTED, vm_sched_step(&s));
+    HXREQUIRE_EQ_INT(VM_SCHED_ALL_HALTED, vm_sched_step(&s));
 }
 
 /* ============================================================
  *  Round-robin
  * ============================================================ */
 
-static void test_round_robin_alternates_vms(void) {
+HXTEST(round_robin_alternates_vms) {
     /* Two VMs that both just halt themselves via SYS_EXIT.
      * Each step should run a different VM and they should both
      * halt after one quantum. */
@@ -246,12 +248,12 @@ static void test_round_robin_alternates_vms(void) {
     vm_sched_step(&s);
     vm_sched_step(&s);
 
-    ASSERT(v0.cpu.halted);
-    ASSERT(v1.cpu.halted);
-    ASSERT_EQ_INT(VM_SCHED_ALL_HALTED, vm_sched_step(&s));
+    HXREQUIRE(v0.cpu.halted);
+    HXREQUIRE(v1.cpu.halted);
+    HXREQUIRE_EQ_INT(VM_SCHED_ALL_HALTED, vm_sched_step(&s));
 }
 
-static void test_round_robin_advances_cursor(void) {
+HXTEST(round_robin_advances_cursor) {
     /* Register 3 VMs that all immediately yield. The cursor
      * should advance through them in order. */
     VmSched s;
@@ -284,20 +286,20 @@ static void test_round_robin_advances_cursor(void) {
      * been run once (and yielded). */
     vm_sched_step(&s);   /* should run v0 */
     /* After yield, v0 is blocked */
-    ASSERT(v0.cpu.block_reason == BLOCK_YIELDED);
+    HXREQUIRE(v0.cpu.block_reason == BLOCK_YIELDED);
 
     vm_sched_step(&s);   /* should run v1 */
-    ASSERT(v1.cpu.block_reason == BLOCK_YIELDED);
+    HXREQUIRE(v1.cpu.block_reason == BLOCK_YIELDED);
 
     vm_sched_step(&s);   /* should run v2 */
-    ASSERT(v2.cpu.block_reason == BLOCK_YIELDED);
+    HXREQUIRE(v2.cpu.block_reason == BLOCK_YIELDED);
 }
 
 /* ============================================================
  *  ECALL dispatch through router
  * ============================================================ */
 
-static void test_ecall_dispatched_through_router(void) {
+HXTEST(ecall_dispatched_through_router) {
     /* VM does an ECALL with a7=SYS_SELF, expects a0=vm_id back. */
     VmSched s;
     VmEcallRouter router;
@@ -317,11 +319,11 @@ static void test_ecall_dispatched_through_router(void) {
     plant32(&v, 8, 0x00100073u);   /* ebreak (so we exit cleanly) */
 
     int id = vm_sched_register(&s, &v.cpu);
-    ASSERT_EQ_INT(0, id);
+    HXREQUIRE_EQ_INT(0, id);
 
     vm_sched_step(&s);
     /* After dispatch, a0 should hold vm_id (=0) */
-    ASSERT_EQ_INT(0, (int)v.cpu.regs[VM_REG_A0]);
+    HXREQUIRE_EQ_INT(0, (int)v.cpu.regs[VM_REG_A0]);
     /* The ebreak then traps */
 }
 
@@ -329,7 +331,7 @@ static void test_ecall_dispatched_through_router(void) {
  *  Yield blocks then auto-wakes
  * ============================================================ */
 
-static void test_yield_blocks_then_wakes(void) {
+HXTEST(yield_blocks_then_wakes) {
     VmSched s;
     VmEcallRouter router;
     vm_ecall_router_init(&router);
@@ -351,22 +353,22 @@ static void test_yield_blocks_then_wakes(void) {
 
     /* Step 1: VM runs, hits yield, becomes blocked */
     vm_sched_step(&s);
-    ASSERT_EQ_INT(BLOCK_YIELDED, (int)v.cpu.block_reason);
+    HXREQUIRE_EQ_INT(BLOCK_YIELDED, (int)v.cpu.block_reason);
     /* Should be in the blocked bitmap, not ready */
-    ASSERT(s.blocked != 0);
+    HXREQUIRE(s.blocked != 0);
 
     /* Step 2: yield wakes immediately (one round), runs VM, hits
      * illegal instr, gets terminated */
     vm_sched_step(&s);
     /* The wake at the top of step 2 cleared block_reason */
-    ASSERT_EQ_INT(BLOCK_NONE, (int)v.cpu.block_reason);
+    HXREQUIRE_EQ_INT(BLOCK_NONE, (int)v.cpu.block_reason);
 }
 
 /* ============================================================
  *  SYS_EXIT halts the VM
  * ============================================================ */
 
-static void test_sys_exit_halts_vm(void) {
+HXTEST(sys_exit_halts_vm) {
     VmSched s;
     VmEcallRouter router;
     vm_ecall_router_init(&router);
@@ -385,20 +387,15 @@ static void test_sys_exit_halts_vm(void) {
     vm_sched_register(&s, &v.cpu);
 
     vm_sched_step(&s);
-    ASSERT(v.cpu.halted);
+    HXREQUIRE(v.cpu.halted);
     /* Both bitmaps cleared for this slot */
-    ASSERT(s.ready == 0);
-    ASSERT(s.blocked == 0);
+    HXREQUIRE(s.ready == 0);
+    HXREQUIRE(s.blocked == 0);
 }
 
 /* ============================================================
  *  Trap handler
  * ============================================================ */
-
-static VmTrapAction terminate_trap(VmCpu *cpu, void *system) {
-    (void)cpu; (void)system;
-    return VM_TRAP_TERMINATE;
-}
 
 static int log_trap_count = 0;
 static VmTrapAction log_terminate_trap(VmCpu *cpu, void *system) {
@@ -407,7 +404,7 @@ static VmTrapAction log_terminate_trap(VmCpu *cpu, void *system) {
     return VM_TRAP_LOG_AND_TERMINATE;
 }
 
-static void test_default_trap_terminates(void) {
+HXTEST(default_trap_terminates) {
     VmSched s;
     VmEcallRouter router;
     vm_ecall_router_init(&router);
@@ -424,10 +421,10 @@ static void test_default_trap_terminates(void) {
     vm_sched_register(&s, &v.cpu);
 
     vm_sched_step(&s);
-    ASSERT(v.cpu.halted);
+    HXREQUIRE(v.cpu.halted);
 }
 
-static void test_log_and_terminate_increments_counter(void) {
+HXTEST(log_and_terminate_increments_counter) {
     log_trap_count = 0;
     VmSched s;
     VmEcallRouter router;
@@ -445,16 +442,16 @@ static void test_log_and_terminate_increments_counter(void) {
     vm_sched_register(&s, &v.cpu);
 
     vm_sched_step(&s);
-    ASSERT_EQ_INT(1, log_trap_count);
-    ASSERT_EQ_INT(1, (int)s.trapped_vms);
-    ASSERT(v.cpu.halted);
+    HXREQUIRE_EQ_INT(1, log_trap_count);
+    HXREQUIRE_EQ_INT(1, (int)s.trapped_vms);
+    HXREQUIRE(v.cpu.halted);
 }
 
 /* ============================================================
  *  Wake mailbox
  * ============================================================ */
 
-static void test_wake_mailbox_moves_to_ready(void) {
+HXTEST(wake_mailbox_moves_to_ready) {
     VmSched s;
     VmEcallRouter router;
     vm_ecall_router_init(&router);
@@ -478,15 +475,15 @@ static void test_wake_mailbox_moves_to_ready(void) {
 
     /* Now wake it with a "success: 5 bytes received" code */
     bool woke = vm_sched_wake_mailbox(&s, (uint16_t)id, 5);
-    ASSERT(woke);
-    ASSERT_EQ_INT(BLOCK_NONE, (int)v.cpu.block_reason);
-    ASSERT_EQ_INT(5, (int)v.cpu.regs[VM_REG_A0]);
+    HXREQUIRE(woke);
+    HXREQUIRE_EQ_INT(BLOCK_NONE, (int)v.cpu.block_reason);
+    HXREQUIRE_EQ_INT(5, (int)v.cpu.regs[VM_REG_A0]);
     /* Moved back to ready */
-    ASSERT((s.ready & ((uint64_t)1u << id)) != 0);
-    ASSERT((s.blocked & ((uint64_t)1u << id)) == 0);
+    HXREQUIRE((s.ready & ((uint64_t)1u << id)) != 0);
+    HXREQUIRE((s.blocked & ((uint64_t)1u << id)) == 0);
 }
 
-static void test_wake_mailbox_fails_if_not_blocked(void) {
+HXTEST(wake_mailbox_fails_if_not_blocked) {
     VmSched s;
     VmEcallRouter router;
     vm_ecall_router_init(&router);
@@ -501,14 +498,14 @@ static void test_wake_mailbox_fails_if_not_blocked(void) {
     int id = vm_sched_register(&s, &v.cpu);
 
     /* Not blocked — wake should fail */
-    ASSERT(!vm_sched_wake_mailbox(&s, (uint16_t)id, 0));
+    HXREQUIRE(!vm_sched_wake_mailbox(&s, (uint16_t)id, 0));
 }
 
 /* ============================================================
  *  Debt accounting (critical section)
  * ============================================================ */
 
-static void test_critical_section_accrues_debt(void) {
+HXTEST(critical_section_accrues_debt) {
     /* A VM enters critical, then runs a long loop. The scheduler
      * should keep running it past baseline (because in_critical),
      * accumulating debt. */
@@ -561,16 +558,16 @@ static void test_critical_section_accrues_debt(void) {
      * quantum without entering the critical-section overrun
      * loop. */
     vm_sched_step(&s);
-    ASSERT(v.cpu.halted);
+    HXREQUIRE(v.cpu.halted);
     /* No debt accrued since we never overran. */
-    ASSERT_EQ_INT(0, (int)vm_sched_debt(&s, (uint16_t)id));
+    HXREQUIRE_EQ_INT(0, (int)vm_sched_debt(&s, (uint16_t)id));
 }
 
 /* ============================================================
  *  Run loop
  * ============================================================ */
 
-static void test_run_terminates_all_halted(void) {
+HXTEST(run_terminates_all_halted) {
     VmSched s;
     VmEcallRouter router;
     vm_ecall_router_init(&router);
@@ -593,12 +590,12 @@ static void test_run_terminates_all_halted(void) {
     vm_sched_register(&s, &v1.cpu);
 
     bool ok = vm_sched_run(&s, 10);
-    ASSERT(ok);
-    ASSERT(v0.cpu.halted);
-    ASSERT(v1.cpu.halted);
+    HXREQUIRE(ok);
+    HXREQUIRE(v0.cpu.halted);
+    HXREQUIRE(v1.cpu.halted);
 }
 
-static void test_run_returns_false_at_max_cycles(void) {
+HXTEST(run_returns_false_at_max_cycles) {
     /* A VM that just yields forever — never halts. */
     VmSched s;
     VmEcallRouter router;
@@ -622,55 +619,11 @@ static void test_run_returns_false_at_max_cycles(void) {
     vm_sched_register(&s, &v.cpu);
 
     bool ok = vm_sched_run(&s, 100);
-    ASSERT(ok);   /* Eventually halts via illegal-instr trap */
+    HXREQUIRE(ok);   /* Eventually halts via illegal-instr trap */
 }
 
 /* ============================================================
  *  Test runner
  * ============================================================ */
 
-int main(void) {
-    TEST_SUITE("vm_sched");
-
-    /* Init & registration */
-    RUN(test_init);
-    RUN(test_init_fills_defaults);
-    RUN(test_register_assigns_increasing_ids);
-    RUN(test_register_at_specific_id);
-    RUN(test_register_at_conflict_fails);
-    RUN(test_register_then_unregister_then_register);
-    RUN(test_register_full);
-
-    /* Stepping */
-    RUN(test_step_runs_nops_until_trap);
-    RUN(test_step_idle_when_all_blocked_or_halted);
-
-    /* Round-robin */
-    RUN(test_round_robin_alternates_vms);
-    RUN(test_round_robin_advances_cursor);
-
-    /* ECALL */
-    RUN(test_ecall_dispatched_through_router);
-    RUN(test_yield_blocks_then_wakes);
-    RUN(test_sys_exit_halts_vm);
-
-    /* Traps */
-    RUN(test_default_trap_terminates);
-    RUN(test_log_and_terminate_increments_counter);
-
-    /* Wake */
-    RUN(test_wake_mailbox_moves_to_ready);
-    RUN(test_wake_mailbox_fails_if_not_blocked);
-
-    /* Debt */
-    RUN(test_critical_section_accrues_debt);
-
-    /* Run loop */
-    RUN(test_run_terminates_all_halted);
-    RUN(test_run_returns_false_at_max_cycles);
-
-    /* Suppress unused-function warning */
-    (void)terminate_trap;
-
-    return TEST_SUITE_RESULT();
-}
+HXTESTS_MAIN()
