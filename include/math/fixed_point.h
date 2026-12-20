@@ -89,6 +89,22 @@ static inline int16_t fx_sat16_(int64_t v) {
     return (int16_t)v;
 }
 
+/* Wrapping integer helpers. Plain fixed-point ops wrap on overflow,
+ * like native ints do on every target we build for — but in C a signed
+ * overflow, or a left shift of a negative value, is undefined behaviour
+ * that an optimizer may exploit. These do the arithmetic in unsigned,
+ * where wrapping is defined, and convert back (two's complement on
+ * every supported compiler). They compile to the same instructions. */
+static inline int32_t fx_shl32_(int32_t v, unsigned n) { return (int32_t)((uint32_t)v << n); }
+static inline int64_t fx_shl64_(int64_t v, unsigned n) { return (int64_t)((uint64_t)v << n); }
+static inline int32_t fx_add32_(int32_t a, int32_t b)  { return (int32_t)((uint32_t)a + (uint32_t)b); }
+static inline int32_t fx_sub32_(int32_t a, int32_t b)  { return (int32_t)((uint32_t)a - (uint32_t)b); }
+static inline int32_t fx_neg32_(int32_t a)             { return (int32_t)(0u - (uint32_t)a); }
+static inline int64_t fx_add64_(int64_t a, int64_t b)  { return (int64_t)((uint64_t)a + (uint64_t)b); }
+static inline int64_t fx_sub64_(int64_t a, int64_t b)  { return (int64_t)((uint64_t)a - (uint64_t)b); }
+static inline int64_t fx_neg64_(int64_t a)             { return (int64_t)(0u - (uint64_t)a); }
+static inline int64_t fx_mul64_(int64_t a, int64_t b)  { return (int64_t)((uint64_t)a * (uint64_t)b); }
+
 /* Floor of the integer square root of a 64-bit value, with no FPU and
  * no division: the classic restoring bit-by-bit method, one step per
  * two bits. The building block for q16_sqrt / q16_rsqrt and vector
@@ -108,7 +124,7 @@ static inline uint32_t fx_isqrt64(uint64_t x) {
  *  Q15 — int16, 15 fractional bits
  * ============================================================ */
 
-static inline q15_t  q15_from_int(int x)        { return (q15_t)((int32_t)x << Q15_FRAC_BITS); }
+static inline q15_t  q15_from_int(int x)        { return (q15_t)fx_shl32_(x, Q15_FRAC_BITS); }
 static inline int    q15_to_int(q15_t x)        { return (int)(x >> Q15_FRAC_BITS); }
 static inline q15_t  q15_from_float(float f)    { return (q15_t)(f * 32768.0f); }
 static inline float  q15_to_float(q15_t x)      { return (float)x / 32768.0f; }
@@ -123,10 +139,10 @@ static inline q15_t q15_mul(q15_t a, q15_t b) {
     return (q15_t)(((int32_t)a * (int32_t)b) >> Q15_FRAC_BITS);
 }
 static inline q15_t q15_div(q15_t a, q15_t b) {
-    return (q15_t)(((int32_t)a << Q15_FRAC_BITS) / b);
+    return (q15_t)(fx_shl32_(a, Q15_FRAC_BITS) / b);
 }
 static inline q15_t q15_mac(q15_t a, q15_t b, q15_t c) {
-    return (q15_t)(a + (q15_t)(((int32_t)b * (int32_t)c) >> Q15_FRAC_BITS));
+    return (q15_t)fx_add32_(a, (((int32_t)b * (int32_t)c) >> Q15_FRAC_BITS));
 }
 static inline q15_t q15_reciprocal(q15_t x) {
     return (q15_t)(((int32_t)Q15_ONE << Q15_FRAC_BITS) / x);
@@ -144,25 +160,25 @@ static inline q15_t q15_sat_mul(q15_t a, q15_t b) {
  *  Q31 — int32, 31 fractional bits
  * ============================================================ */
 
-static inline q31_t  q31_from_int(int x)        { return (q31_t)((int32_t)x << Q31_FRAC_BITS); }
+static inline q31_t  q31_from_int(int x)        { return (q31_t)fx_shl32_(x, Q31_FRAC_BITS); }
 static inline int    q31_to_int(q31_t x)        { return (int)(x >> Q31_FRAC_BITS); }
 static inline q31_t  q31_from_float(float f)    { return (q31_t)((double)f * 2147483648.0); }
 static inline float  q31_to_float(q31_t x)      { return (float)((double)x / 2147483648.0); }
 static inline q31_t  q31_from_double(double d)  { return (q31_t)(d * 2147483648.0); }
 static inline double q31_to_double(q31_t x)     { return (double)x / 2147483648.0; }
 
-static inline q31_t q31_add(q31_t a, q31_t b)   { return a + b; }
-static inline q31_t q31_sub(q31_t a, q31_t b)   { return a - b; }
-static inline q31_t q31_neg(q31_t a)            { return -a; }
-static inline q31_t q31_abs(q31_t a)            { return a < 0 ? -a : a; }
+static inline q31_t q31_add(q31_t a, q31_t b)   { return fx_add32_(a, b); }
+static inline q31_t q31_sub(q31_t a, q31_t b)   { return fx_sub32_(a, b); }
+static inline q31_t q31_neg(q31_t a)            { return fx_neg32_(a); }
+static inline q31_t q31_abs(q31_t a)            { return a < 0 ? fx_neg32_(a) : a; }
 static inline q31_t q31_mul(q31_t a, q31_t b) {
     return (q31_t)(((int64_t)a * (int64_t)b) >> Q31_FRAC_BITS);
 }
 static inline q31_t q31_div(q31_t a, q31_t b) {
-    return (q31_t)(((int64_t)a << Q31_FRAC_BITS) / b);
+    return (q31_t)(fx_shl64_(a, Q31_FRAC_BITS) / b);
 }
 static inline q31_t q31_mac(q31_t a, q31_t b, q31_t c) {
-    return a + (q31_t)(((int64_t)b * (int64_t)c) >> Q31_FRAC_BITS);
+    return fx_add32_(a, (q31_t)(((int64_t)b * (int64_t)c) >> Q31_FRAC_BITS));
 }
 static inline q31_t q31_reciprocal(q31_t x) {
     return (q31_t)(((int64_t)Q31_ONE << Q31_FRAC_BITS) / x);
@@ -180,7 +196,7 @@ static inline q31_t q31_sat_mul(q31_t a, q31_t b) {
  *  Q16.16 — int32, 16 fractional bits
  * ============================================================ */
 
-static inline q16_16_t q16_from_int(int x)        { return (q16_16_t)((int32_t)x << Q16_FRAC_BITS); }
+static inline q16_16_t q16_from_int(int x)        { return (q16_16_t)fx_shl32_(x, Q16_FRAC_BITS); }
 static inline int      q16_to_int(q16_16_t x)     { return (int)(x >> Q16_FRAC_BITS); }
 static inline int      q16_to_int_round(q16_16_t x) {
     return (int)((x + (Q16_ONE >> 1)) >> Q16_FRAC_BITS);
@@ -190,18 +206,18 @@ static inline float    q16_to_float(q16_16_t x)   { return (float)x / 65536.0f; 
 static inline q16_16_t q16_from_double(double d)  { return (q16_16_t)(d * 65536.0); }
 static inline double   q16_to_double(q16_16_t x)  { return (double)x / 65536.0; }
 
-static inline q16_16_t q16_add(q16_16_t a, q16_16_t b) { return a + b; }
-static inline q16_16_t q16_sub(q16_16_t a, q16_16_t b) { return a - b; }
-static inline q16_16_t q16_neg(q16_16_t a)             { return -a; }
-static inline q16_16_t q16_abs(q16_16_t a)             { return a < 0 ? -a : a; }
+static inline q16_16_t q16_add(q16_16_t a, q16_16_t b) { return fx_add32_(a, b); }
+static inline q16_16_t q16_sub(q16_16_t a, q16_16_t b) { return fx_sub32_(a, b); }
+static inline q16_16_t q16_neg(q16_16_t a)             { return fx_neg32_(a); }
+static inline q16_16_t q16_abs(q16_16_t a)             { return a < 0 ? fx_neg32_(a) : a; }
 static inline q16_16_t q16_mul(q16_16_t a, q16_16_t b) {
     return (q16_16_t)(((int64_t)a * (int64_t)b) >> Q16_FRAC_BITS);
 }
 static inline q16_16_t q16_div(q16_16_t a, q16_16_t b) {
-    return (q16_16_t)(((int64_t)a << Q16_FRAC_BITS) / b);
+    return (q16_16_t)(fx_shl64_(a, Q16_FRAC_BITS) / b);
 }
 static inline q16_16_t q16_mac(q16_16_t a, q16_16_t b, q16_16_t c) {
-    return a + (q16_16_t)(((int64_t)b * (int64_t)c) >> Q16_FRAC_BITS);
+    return fx_add32_(a, (q16_16_t)(((int64_t)b * (int64_t)c) >> Q16_FRAC_BITS));
 }
 static inline q16_16_t q16_reciprocal(q16_16_t x) {
     return (q16_16_t)(((int64_t)Q16_ONE << Q16_FRAC_BITS) / x);
@@ -246,17 +262,17 @@ static inline q16_16_t q16_sat_mul(q16_16_t a, q16_16_t b) {
  *  Q16.16 — it's much cheaper.
  * ============================================================ */
 
-static inline q32_32_t q32_from_int(int64_t x)   { return x << Q32_FRAC_BITS; }
+static inline q32_32_t q32_from_int(int64_t x)   { return fx_shl64_(x, Q32_FRAC_BITS); }
 static inline int64_t  q32_to_int(q32_32_t x)    { return x >> Q32_FRAC_BITS; }
 static inline q32_32_t q32_from_float(float f)   { return (q32_32_t)((double)f * 4294967296.0); }
 static inline float    q32_to_float(q32_32_t x)  { return (float)((double)x / 4294967296.0); }
 static inline q32_32_t q32_from_double(double d) { return (q32_32_t)(d * 4294967296.0); }
 static inline double   q32_to_double(q32_32_t x) { return (double)x / 4294967296.0; }
 
-static inline q32_32_t q32_add(q32_32_t a, q32_32_t b) { return a + b; }
-static inline q32_32_t q32_sub(q32_32_t a, q32_32_t b) { return a - b; }
-static inline q32_32_t q32_neg(q32_32_t a)             { return -a; }
-static inline q32_32_t q32_abs(q32_32_t a)             { return a < 0 ? -a : a; }
+static inline q32_32_t q32_add(q32_32_t a, q32_32_t b) { return fx_add64_(a, b); }
+static inline q32_32_t q32_sub(q32_32_t a, q32_32_t b) { return fx_sub64_(a, b); }
+static inline q32_32_t q32_neg(q32_32_t a)             { return fx_neg64_(a); }
+static inline q32_32_t q32_abs(q32_32_t a)             { return a < 0 ? fx_neg64_(a) : a; }
 
 /* Q32.32 multiply using two 64-bit halves. The full result is
  * conceptually 128-bit; we want it shifted right by 32 to get back
@@ -275,11 +291,12 @@ static inline q32_32_t q32_mul(q32_32_t a, q32_32_t b) {
     uint64_t b_lo = (uint64_t)b & 0xFFFFFFFFu;
 
     int64_t hi_hi  = a_hi * b_hi;
-    int64_t hi_lo  = a_hi * (int64_t)b_lo;
-    int64_t lo_hi  = (int64_t)a_lo * b_hi;
+    int64_t hi_lo  = fx_mul64_(a_hi, (int64_t)b_lo);
+    int64_t lo_hi  = fx_mul64_((int64_t)a_lo, b_hi);
     uint64_t lo_lo = a_lo * b_lo;
 
-    return (hi_hi << 32) + hi_lo + lo_hi + (q32_32_t)(lo_lo >> 32);
+    return fx_add64_(fx_add64_(fx_shl64_(hi_hi, 32), hi_lo),
+                     fx_add64_(lo_hi, (q32_32_t)(lo_lo >> 32)));
 }
 
 /* Cheaper: scale a Q32.32 by a Q16.16 factor. The result fits in
@@ -299,21 +316,21 @@ static inline q32_32_t q32_scale_q16(q32_32_t a, q16_16_t scale) {
                                  >> Q16_FRAC_BITS);     /* scaled low, unsigned mul */
     if (scale < 0) lo_part = -lo_part;
 
-    return (hi_part << (32 - Q16_FRAC_BITS)) + lo_part;
+    return fx_add64_(fx_shl64_(hi_part, 32 - Q16_FRAC_BITS), lo_part);
 }
 
 static inline q32_32_t q32_div(q32_32_t a, q32_32_t b) {
     /* Best-effort 64-bit division. For |a| < 2^32 this is exact.
      * For larger |a|, precision degrades. Audio sync use cases
      * stay within the safe range. */
-    int64_t q = (a / b) << Q32_FRAC_BITS;
+    int64_t q = fx_shl64_(a / b, Q32_FRAC_BITS);
     int64_t r = (a % b);
-    q += (r << Q32_FRAC_BITS) / b;
+    q = fx_add64_(q, fx_shl64_(r, Q32_FRAC_BITS) / b);
     return q;
 }
 
 static inline q32_32_t q32_mac(q32_32_t a, q32_32_t b, q32_32_t c) {
-    return a + q32_mul(b, c);
+    return fx_add64_(a, q32_mul(b, c));
 }
 
 static inline q32_32_t q32_reciprocal(q32_32_t x) {
@@ -321,12 +338,12 @@ static inline q32_32_t q32_reciprocal(q32_32_t x) {
 }
 
 static inline q32_32_t q32_sat_add(q32_32_t a, q32_32_t b) {
-    q32_32_t r = a + b;
+    q32_32_t r = fx_add64_(a, b);
     if (((a ^ b) >= 0) && ((a ^ r) < 0)) return (a < 0) ? Q32_MIN : Q32_MAX;
     return r;
 }
 static inline q32_32_t q32_sat_sub(q32_32_t a, q32_32_t b) {
-    q32_32_t r = a - b;
+    q32_32_t r = fx_sub64_(a, b);
     if (((a ^ b) < 0) && ((a ^ r) < 0)) return (a < 0) ? Q32_MIN : Q32_MAX;
     return r;
 }
@@ -344,17 +361,17 @@ static inline q32_32_t q32_sat_abs(q32_32_t a) {
  *  variant is the practical hot-path operation.
  * ============================================================ */
 
-static inline q48_16_t q48_from_int(int64_t x)   { return x << Q48_FRAC_BITS; }
+static inline q48_16_t q48_from_int(int64_t x)   { return fx_shl64_(x, Q48_FRAC_BITS); }
 static inline int64_t  q48_to_int(q48_16_t x)    { return x >> Q48_FRAC_BITS; }
 static inline q48_16_t q48_from_float(float f)   { return (q48_16_t)((double)f * 65536.0); }
 static inline float    q48_to_float(q48_16_t x)  { return (float)((double)x / 65536.0); }
 static inline q48_16_t q48_from_double(double d) { return (q48_16_t)(d * 65536.0); }
 static inline double   q48_to_double(q48_16_t x) { return (double)x / 65536.0; }
 
-static inline q48_16_t q48_add(q48_16_t a, q48_16_t b) { return a + b; }
-static inline q48_16_t q48_sub(q48_16_t a, q48_16_t b) { return a - b; }
-static inline q48_16_t q48_neg(q48_16_t a)             { return -a; }
-static inline q48_16_t q48_abs(q48_16_t a)             { return a < 0 ? -a : a; }
+static inline q48_16_t q48_add(q48_16_t a, q48_16_t b) { return fx_add64_(a, b); }
+static inline q48_16_t q48_sub(q48_16_t a, q48_16_t b) { return fx_sub64_(a, b); }
+static inline q48_16_t q48_neg(q48_16_t a)             { return fx_neg64_(a); }
+static inline q48_16_t q48_abs(q48_16_t a)             { return a < 0 ? fx_neg64_(a) : a; }
 
 /* Q48.16 multiply: similar partial-product approach. Q48.16 × Q48.16
  * has 96+16 = 112 useful bits before shift; after >>16 we have 96 bits,
@@ -367,25 +384,25 @@ static inline q48_16_t q48_mul(q48_16_t a, q48_16_t b) {
     uint64_t b_lo = (uint64_t)b & 0xFFFFFFFFu;
 
     int64_t  hi_hi = a_hi * b_hi;
-    int64_t  hi_lo = a_hi * (int64_t)b_lo;
-    int64_t  lo_hi = (int64_t)a_lo * b_hi;
+    int64_t  hi_lo = fx_mul64_(a_hi, (int64_t)b_lo);
+    int64_t  lo_hi = fx_mul64_((int64_t)a_lo, b_hi);
     uint64_t lo_lo = a_lo * b_lo;
 
     /* Final shift right is by 16, not 32 like Q32.32. */
-    return (hi_hi << (64 - Q48_FRAC_BITS))
-         + ((hi_lo + lo_hi) << (32 - Q48_FRAC_BITS))
-         + (q48_16_t)(lo_lo >> Q48_FRAC_BITS);
+    return fx_add64_(fx_add64_(fx_shl64_(hi_hi, 64 - Q48_FRAC_BITS),
+                               fx_shl64_(fx_add64_(hi_lo, lo_hi), 32 - Q48_FRAC_BITS)),
+                     (q48_16_t)(lo_lo >> Q48_FRAC_BITS));
 }
 
 static inline q48_16_t q48_div(q48_16_t a, q48_16_t b) {
-    int64_t q = (a / b) << Q48_FRAC_BITS;
+    int64_t q = fx_shl64_(a / b, Q48_FRAC_BITS);
     int64_t r = (a % b);
-    q += (r << Q48_FRAC_BITS) / b;
+    q = fx_add64_(q, fx_shl64_(r, Q48_FRAC_BITS) / b);
     return q;
 }
 
 static inline q48_16_t q48_mac(q48_16_t a, q48_16_t b, q48_16_t c) {
-    return a + q48_mul(b, c);
+    return fx_add64_(a, q48_mul(b, c));
 }
 
 static inline q48_16_t q48_reciprocal(q48_16_t x) {
@@ -393,12 +410,12 @@ static inline q48_16_t q48_reciprocal(q48_16_t x) {
 }
 
 static inline q48_16_t q48_sat_add(q48_16_t a, q48_16_t b) {
-    q48_16_t r = a + b;
+    q48_16_t r = fx_add64_(a, b);
     if (((a ^ b) >= 0) && ((a ^ r) < 0)) return (a < 0) ? Q48_MIN : Q48_MAX;
     return r;
 }
 static inline q48_16_t q48_sat_sub(q48_16_t a, q48_16_t b) {
-    q48_16_t r = a - b;
+    q48_16_t r = fx_sub64_(a, b);
     if (((a ^ b) < 0) && ((a ^ r) < 0)) return (a < 0) ? Q48_MIN : Q48_MAX;
     return r;
 }
@@ -413,11 +430,11 @@ static inline q48_16_t q48_sat_abs(q48_16_t a) {
  *  Cross-format conversions
  * ============================================================ */
 
-static inline q31_t    q15_to_q31(q15_t x)    { return (q31_t)x << 16; }
+static inline q31_t    q15_to_q31(q15_t x)    { return fx_shl32_(x, 16); }
 static inline q15_t    q31_to_q15(q31_t x)    { return (q15_t)(x >> 16); }
-static inline q16_16_t q15_to_q16(q15_t x)    { return (q16_16_t)x << 1; }
+static inline q16_16_t q15_to_q16(q15_t x)    { return fx_shl32_(x, 1); }
 static inline q15_t    q16_to_q15(q16_16_t x) { return fx_sat16_((int64_t)(x >> 1)); }
-static inline q32_32_t q16_to_q32(q16_16_t x) { return (q32_32_t)x << 16; }
+static inline q32_32_t q16_to_q32(q16_16_t x) { return fx_shl64_(x, 16); }
 static inline q16_16_t q32_to_q16(q32_32_t x) { return fx_sat32_(x >> 16); }
 static inline q48_16_t q16_to_q48(q16_16_t x) { return (q48_16_t)x; }
 static inline q16_16_t q48_to_q16(q48_16_t x) { return fx_sat32_(x); }

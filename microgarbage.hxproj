@@ -5,7 +5,6 @@
 #   hxide build                         build/... and dist/linux/debug/libmicrogarbage.a
 #   hxide test --all-targets            every suite on Linux, then under wine for Windows
 #   hxide test san -t linux             the Linux suites under the address and UB sanitizers
-#                                       (12 tests still trip UBSan in fixed_point.h and audio_mixer.c)
 #   hxide build release --all-targets   the library for Linux and for Windows (MinGW-w64)
 #   hxide dist                          dist/packages/: the shell host, library and headers, per platform
 #

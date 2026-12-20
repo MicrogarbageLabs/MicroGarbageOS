@@ -182,13 +182,13 @@ static void convert_bytes_to_q15(MixerSourceFormat fmt, const void *bytes,
         }
         case MIXER_SRC_PCM8S_MONO: {
             int8_t s = *(const int8_t *)bytes;
-            q15_t v = (q15_t)((int16_t)s << 8);
+            q15_t v = (q15_t)(s * 256);
             *out_l = v; *out_r = v;
             return;
         }
         case MIXER_SRC_PCM8U_MONO: {
             uint8_t s = *(const uint8_t *)bytes;
-            q15_t v = (q15_t)(((int16_t)s - 128) << 8);
+            q15_t v = (q15_t)(((int)s - 128) * 256);
             *out_l = v; *out_r = v;
             return;
         }
@@ -199,14 +199,14 @@ static void convert_bytes_to_q15(MixerSourceFormat fmt, const void *bytes,
         }
         case MIXER_SRC_PCM8S_STEREO: {
             const int8_t *s = (const int8_t *)bytes;
-            *out_l = (q15_t)((int16_t)s[0] << 8);
-            *out_r = (q15_t)((int16_t)s[1] << 8);
+            *out_l = (q15_t)(s[0] * 256);
+            *out_r = (q15_t)(s[1] * 256);
             return;
         }
         case MIXER_SRC_PCM8U_STEREO: {
             const uint8_t *s = (const uint8_t *)bytes;
-            *out_l = (q15_t)(((int16_t)s[0] - 128) << 8);
-            *out_r = (q15_t)(((int16_t)s[1] - 128) << 8);
+            *out_l = (q15_t)(((int)s[0] - 128) * 256);
+            *out_r = (q15_t)(((int)s[1] - 128) * 256);
             return;
         }
     }
