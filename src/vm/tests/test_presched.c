@@ -212,4 +212,36 @@ HXTEST(lone_sleeper_wakes){
   HXREQUIRE(atomic_load(&g_sleep_done));   /* the case that deadlocked the old core */
   presched_destroy(g_bw); }
 
+/* Two tasks hand a token back and forth, each blocking until the other
+ * wakes it, while a third task spins so the systick keeps preempting.
+ * Every hand-off is a block racing a wake, and a preemption can land
+ * anywhere in between: a scheduler that loses a wake, or parks a task
+ * the dispatcher thinks is running, hangs here (the harness times it
+ * out). */
+#define PP_ROUNDS 300
+static atomic_int g_token, g_pp_done, g_pp_count[2];
+static void pp_task(void *a) {
+  int me = (int)(intptr_t)a, other = 1 - me;
+  for (int r = 0; r < PP_ROUNDS; r++) {
+    while (atomic_load(&g_token) != me) presched_block(g_bw);
+    atomic_fetch_add(&g_pp_count[me], 1);
+    atomic_store(&g_token, other);
+    presched_wake(g_bw, other);
+  }
+  atomic_fetch_add(&g_pp_done, 1);
+}
+static void pp_spinner(void *a) { (void)a;
+  while (atomic_load(&g_pp_done) < 2) { volatile unsigned long x = 0; for (unsigned long i = 0; i < 10000UL; i++) x += i; } }
+HXTEST(block_wake_ping_pong){
+  atomic_store(&g_token, 0); atomic_store(&g_pp_done, 0);
+  atomic_store(&g_pp_count[0], 0); atomic_store(&g_pp_count[1], 0);
+  g_bw = presched_create(1000);
+  presched_add_task(g_bw, pp_task, (void *)(intptr_t)0);
+  presched_add_task(g_bw, pp_task, (void *)(intptr_t)1);
+  presched_add_task(g_bw, pp_spinner, NULL);
+  presched_run(g_bw);
+  HXREQUIRE_EQ_INT(PP_ROUNDS, atomic_load(&g_pp_count[0]));
+  HXREQUIRE_EQ_INT(PP_ROUNDS, atomic_load(&g_pp_count[1]));
+  presched_destroy(g_bw); }
+
 HXTESTS_MAIN()

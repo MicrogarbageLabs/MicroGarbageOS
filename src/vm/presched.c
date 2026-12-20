@@ -14,15 +14,10 @@
  *      on its own gate. So the running body is genuinely interrupted
  *      and a different task proceeds. Validated in-sandbox: tasks
  *      interleave with fair progress, no deadlock, TSan-clean.
- *    - Windows: a timer thread Suspend/Resume-s task threads directly
- *      (the real async stop). ONE mechanism for the CPU grant: a task is
- *      "running" iff its thread is resumed; "not running" iff suspended.
- *      Task threads are created CREATE_SUSPENDED and the scheduler resumes
- *      exactly the current one and suspends the rest — startup, preemption,
- *      block, and wake all funnel through Suspend/Resume, so there is no
- *      second (event-gate) path to fall out of sync with. Blocking is a
- *      task suspending itself; waking marks it READY and the next systick
- *      resumes it when it becomes current.
+ *    - Windows: a timer thread preempts the running task with
+ *      SuspendThread (the real async stop); a task that blocks parks on
+ *      its own event. One lock covers every scheduling decision. See the
+ *      Windows section below.
  *
  *  Single core: exactly one task runs at a time, enforced by the gates.
  * ============================================================ */
@@ -44,14 +39,37 @@
 typedef enum { TASK_READY, TASK_RUNNING, TASK_BLOCKED, TASK_DONE } TaskState;
 
 #if defined(_WIN32)
-/* ===================== Native Windows ===================== */
+/* ===================== Native Windows =====================
+ *
+ * The CPU grant is "which task thread is allowed to run". A task that
+ * isn't current is parked in one of two ways, and `parked` records which,
+ * so dispatch releases it the matching way:
+ *
+ *   PARK_SUSPENDED  preempted by the systick (SuspendThread), or never
+ *                   started (CREATE_SUSPENDED): released by ResumeThread.
+ *   PARK_GATED      blocked or sleeping by its own call: it waits on its
+ *                   auto-reset `gate` event: released by SetEvent.
+ *
+ * Every state change and every suspend/resume decision happens under
+ * s->lock, so the systick, a blocking task, a waker and a finishing task
+ * can't interleave halfway through one another. A blocking task never
+ * suspends itself (a resume that raced ahead of that suspend was lost,
+ * and the task then slept forever as the "running" task); it parks on
+ * its gate after leaving the lock, and a SetEvent that arrives first
+ * stays set. After a preemptive SuspendThread, GetThreadContext waits
+ * until the thread has really stopped (SuspendThread on another thread
+ * is asynchronous), so two tasks never run at once. */
 #include <windows.h>
+
+typedef enum { PARK_NONE, PARK_SUSPENDED, PARK_GATED } ParkKind;
 
 typedef struct {
     presched_task_fn fn;
     void            *arg;
     HANDLE           thread;
+    HANDLE           gate;        /* auto-reset event a PARK_GATED task waits on */
     _Atomic int      state;
+    int              parked;      /* ParkKind; under s->lock */
     PreSched        *sched;
     int              id;
     int              priority;    /* 0..PRESCHED_PRIO_MAX */
@@ -70,6 +88,7 @@ struct PreSched {
     _Atomic bool     stop;
     _Atomic bool     running;       /* true between presched_run start/end */
     HANDLE   systick_thread;
+    CRITICAL_SECTION lock;          /* scheduling decisions and task states */
 };
 
 static _Thread_local Task *win_tls_self = NULL;
@@ -108,10 +127,38 @@ static int next_ready(PreSched *s, int from) {
     return -1;
 }
 
+/* Grant the CPU to task `nxt`. Under s->lock. */
+static void dispatch_locked(PreSched *s, int nxt) {
+    Task *t = &s->tasks[nxt];
+    atomic_store(&s->current, nxt);
+    atomic_store(&t->state, TASK_RUNNING);
+    atomic_fetch_add(&s->switches, 1);
+    int how = t->parked;
+    t->parked = PARK_NONE;
+    if (how == PARK_SUSPENDED)  ResumeThread(t->thread);
+    else if (how == PARK_GATED) SetEvent(t->gate);
+    /* PARK_NONE: it is already running — nothing to release. (A task
+     * that blocks marks itself PARK_GATED before leaving the lock, so a
+     * wake that beats it to its gate still sets the event.) */
+}
+
+/* Stop the running task `cur` and mark it ready. Under s->lock. */
+static void preempt_locked(PreSched *s, int cur) {
+    Task *t = &s->tasks[cur];
+    SuspendThread(t->thread);
+    CONTEXT ctx;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.ContextFlags = CONTEXT_CONTROL;
+    GetThreadContext(t->thread, &ctx);   /* returns once it has really stopped */
+    t->parked = PARK_SUSPENDED;
+    atomic_store(&t->state, TASK_READY);
+}
+
 static DWORD WINAPI systick_main(LPVOID arg) {
     PreSched *s = (PreSched *)arg;
     while (!atomic_load(&s->stop)) {
         Sleep(s->tick_us / 1000 ? s->tick_us / 1000 : 1);
+        EnterCriticalSection(&s->lock);
         uint64_t now = atomic_fetch_add(&s->ticks, 1) + 1;
         /* wake any sleeper whose deadline has passed */
         for (int i = 0; i < s->n_tasks; i++) {
@@ -124,15 +171,12 @@ static DWORD WINAPI systick_main(LPVOID arg) {
         }
         int cur = atomic_load(&s->current);
         int nxt = next_ready(s, cur < 0 ? 0 : cur);
-        if (nxt < 0 || nxt == cur) continue;
-        if (cur >= 0 && atomic_load(&s->tasks[cur].state) == TASK_RUNNING) {
-            SuspendThread(s->tasks[cur].thread);    /* true async stop */
-            atomic_store(&s->tasks[cur].state, TASK_READY);
+        if (nxt >= 0 && nxt != cur) {
+            if (cur >= 0 && atomic_load(&s->tasks[cur].state) == TASK_RUNNING)
+                preempt_locked(s, cur);
+            dispatch_locked(s, nxt);
         }
-        atomic_store(&s->current, nxt);
-        atomic_store(&s->tasks[nxt].state, TASK_RUNNING);
-        atomic_fetch_add(&s->switches, 1);
-        ResumeThread(s->tasks[nxt].thread);
+        LeaveCriticalSection(&s->lock);
     }
     return 0;
 }
@@ -142,71 +186,71 @@ static DWORD WINAPI task_trampoline(LPVOID arg) {
     PreSched *s = t->sched;
     win_tls_self = t;
     /* Created CREATE_SUSPENDED: the body begins to run the moment the
-     * scheduler first ResumeThread()s us as the current task. */
+     * scheduler first dispatches us. */
     if (!atomic_load(&s->stop)) t->fn(t->arg);
+    EnterCriticalSection(&s->lock);
     atomic_store(&t->state, TASK_DONE);
-    /* hand off if I was current */
-    if (atomic_load(&s->current) == t->id) {
+    if (atomic_load(&s->current) == t->id) {   /* hand the CPU on */
+        atomic_store(&s->current, -1);
         int nxt = next_ready(s, t->id);
-        if (nxt >= 0 && nxt != t->id) {
-            atomic_store(&s->current, nxt);
-            atomic_store(&s->tasks[nxt].state, TASK_RUNNING);
-            atomic_fetch_add(&s->switches, 1);
-            ResumeThread(s->tasks[nxt].thread);
-        }
+        if (nxt >= 0) dispatch_locked(s, nxt);
     }
+    LeaveCriticalSection(&s->lock);
     if (atomic_fetch_sub(&s->running_count, 1) == 1)
         atomic_store(&s->stop, true);
     return 0;
 }
 
 /* ---- block / wake / sleep (Windows) ----
- * The systick thread drives time-wakes and preemption. A blocking task
- * sets its state to BLOCKED, drops `current`, and suspends its own thread;
- * the systick thread re-dispatches. Waking marks the task READY and the
- * next systick ResumeThread()s it when it becomes current — the same CPU
- * grant used everywhere else, so there is no separate park/unpark path.
- * (Mechanism mirrors the POSIX path; SuspendThread/ResumeThread is the
- * Windows preemption primitive.) */
+ * The caller marks itself BLOCKED (with a deadline, for a sleep), hands
+ * the CPU to the next ready task, and parks on its gate. A wake, or the
+ * systick at the deadline, makes it READY; it runs again when dispatch
+ * picks it and sets its gate. */
 int presched_self_id(void) { return win_tls_self ? win_tls_self->id : -1; }
 
-void presched_block(PreSched *s) {
+/* Block the calling task. `ticks` 0 = until woken; `sticky` honours a
+ * wake that came in before the call. */
+static void win_park(PreSched *s, uint32_t ticks, bool sticky) {
     Task *self = win_tls_self;
     if (!s || !self) return;
+    EnterCriticalSection(&s->lock);
     int expect = 1;
-    if (atomic_compare_exchange_strong(&self->pending_wake, &expect, 0)) return;
+    if (sticky && atomic_compare_exchange_strong(&self->pending_wake, &expect, 0)) {
+        LeaveCriticalSection(&s->lock);
+        return;
+    }
+    if (ticks) atomic_store(&self->wake_deadline, atomic_load(&s->ticks) + ticks);
     atomic_store(&self->state, TASK_BLOCKED);
-    atomic_store(&s->current, -1);
-    SuspendThread(GetCurrentThread());   /* parked; systick resumes us when READY+current */
+    self->parked = PARK_GATED;
+    if (atomic_load(&s->current) == self->id) {
+        atomic_store(&s->current, -1);
+        int nxt = next_ready(s, self->id);
+        if (nxt >= 0) dispatch_locked(s, nxt);
+    }
+    LeaveCriticalSection(&s->lock);
+    /* If we were woken and dispatched already, the gate is set (or
+     * `parked` was cleared before we got here and SetEvent came first):
+     * either way this returns as soon as we hold the CPU again. */
+    WaitForSingleObject(self->gate, INFINITE);
 }
+
+void presched_block(PreSched *s)                       { win_park(s, 0, true); }
+void presched_sleep(PreSched *s, uint32_t ticks)       { if (ticks) win_park(s, ticks, false); }
+void presched_block_timeout(PreSched *s, uint32_t ticks) { if (ticks) win_park(s, ticks, true); }
+
 void presched_wake(PreSched *s, int id) {
     if (!s || id < 0 || id >= s->n_tasks) return;
     Task *t = &s->tasks[id];
-    int expect = TASK_BLOCKED;
-    if (atomic_compare_exchange_strong(&t->state, &expect, TASK_READY))
+    EnterCriticalSection(&s->lock);
+    if (atomic_load(&t->state) == TASK_BLOCKED) {
+        atomic_store(&t->state, TASK_READY);
         atomic_store(&t->wake_deadline, 0);
-    else
+    } else {
         atomic_store(&t->pending_wake, 1);
-    /* No event to set: the woken task is now READY, and the next systick
-     * ResumeThread()s it when it becomes current. */
-}
-void presched_sleep(PreSched *s, uint32_t ticks) {
-    Task *self = win_tls_self;
-    if (!s || !self || ticks == 0) return;
-    atomic_store(&self->wake_deadline, atomic_load(&s->ticks) + ticks);
-    atomic_store(&self->state, TASK_BLOCKED);
-    atomic_store(&s->current, -1);
-    SuspendThread(GetCurrentThread());   /* systick re-readies us, then resumes */
-}
-void presched_block_timeout(PreSched *s, uint32_t ticks) {
-    Task *self = win_tls_self;
-    if (!s || !self || ticks == 0) return;
-    int expect = 1;
-    if (atomic_compare_exchange_strong(&self->pending_wake, &expect, 0)) return;
-    atomic_store(&self->wake_deadline, atomic_load(&s->ticks) + ticks);
-    atomic_store(&self->state, TASK_BLOCKED);
-    atomic_store(&s->current, -1);
-    SuspendThread(GetCurrentThread());   /* woken by a presched_wake OR the deadline */
+    }
+    LeaveCriticalSection(&s->lock);
+    /* The woken task is READY; the systick dispatches it when it is
+     * picked. */
 }
 
 PreSched *presched_create(unsigned tick_us) {
@@ -214,32 +258,41 @@ PreSched *presched_create(unsigned tick_us) {
     if (!s) return NULL;
     s->tick_us = tick_us ? tick_us : 1000;
     atomic_store(&s->current, -1);
+    InitializeCriticalSection(&s->lock);
     return s;
 }
 int presched_add_task_prio(PreSched *s, presched_task_fn fn, void *arg, int priority) {
     if (!s || !fn) return -1;
     if (priority < PRESCHED_PRIO_MIN) priority = PRESCHED_PRIO_MIN;
     if (priority > PRESCHED_PRIO_MAX) priority = PRESCHED_PRIO_MAX;
+    EnterCriticalSection(&s->lock);
     int id = atomic_load(&s->n_tasks);   /* next free slot = new index */
-    if (id >= PRESCHED_MAX_TASKS) return -1;
+    if (id >= PRESCHED_MAX_TASKS) { LeaveCriticalSection(&s->lock); return -1; }
     Task *t = &s->tasks[id];
     t->fn = fn; t->arg = arg; t->sched = s; t->id = id; t->priority = priority;
     atomic_store(&t->pending_wake, 0);
     atomic_store(&t->wake_deadline, 0);
     atomic_store(&t->state, TASK_READY);
+    t->parked = PARK_SUSPENDED;              /* its thread starts suspended */
+    t->gate = CreateEventW(NULL, FALSE, FALSE, NULL);   /* auto-reset */
+    if (!t->gate) { LeaveCriticalSection(&s->lock); return -1; }
     if (atomic_load(&s->running)) {
-        /* Added while the scheduler is running (a runtime spawn). Create
-         * and integrate the thread now — the systick will schedule it
-         * once it sees the published n_tasks. Mirrors presched_run's
-         * CREATE_SUSPENDED model. */
+        /* Added while the scheduler is running (a runtime spawn): create
+         * the thread now; the systick dispatches it like any other. */
         atomic_fetch_add(&s->running_count, 1);
         t->thread = CreateThread(NULL, 0, task_trampoline, t,
                                  CREATE_SUSPENDED, NULL);
-        if (!t->thread) { atomic_fetch_sub(&s->running_count, 1); return -1; }
+        if (!t->thread) {
+            atomic_fetch_sub(&s->running_count, 1);
+            CloseHandle(t->gate); t->gate = NULL;
+            LeaveCriticalSection(&s->lock);
+            return -1;
+        }
     }
     /* Publish LAST: the slot (and its thread, if running) is fully set up
-     * before the systick can observe the higher count. */
+     * before anyone can observe the higher count. */
     atomic_store(&s->n_tasks, id + 1);
+    LeaveCriticalSection(&s->lock);
     return id;
 }
 int presched_add_task(PreSched *s, presched_task_fn fn, void *arg) {
@@ -249,30 +302,29 @@ void presched_run(PreSched *s) {
     if (!s || atomic_load(&s->n_tasks) == 0) return;
     atomic_store(&s->running_count, atomic_load(&s->n_tasks));
     atomic_store(&s->stop, false);
-    /* Create every task thread SUSPENDED — "not running" is exactly
-     * "suspended". The scheduler resumes only the current task. */
+    atomic_store(&s->current, -1);
+    /* Create every task thread SUSPENDED; dispatch releases them. */
     int n0 = atomic_load(&s->n_tasks);
-    for (int i = 0; i < n0; i++)
+    for (int i = 0; i < n0; i++) {
+        s->tasks[i].parked = PARK_SUSPENDED;
         s->tasks[i].thread = CreateThread(NULL, 0, task_trampoline, &s->tasks[i],
                                           CREATE_SUSPENDED, NULL);
-    /* Open the gate for runtime spawns (presched_add_task creates its own
-     * thread once this is set). Must precede resuming the first task, since
-     * that task may spawn immediately. */
-    atomic_store(&s->running, true);
-    int first = next_ready(s, 0);
-    if (first >= 0) {
-        atomic_store(&s->current, first);
-        atomic_store(&s->tasks[first].state, TASK_RUNNING);
-        ResumeThread(s->tasks[first].thread);   /* grant the CPU to the first task */
     }
+    /* Open the gate for runtime spawns (presched_add_task creates its own
+     * thread once this is set). Must precede dispatching the first task,
+     * since that task may spawn immediately. */
+    atomic_store(&s->running, true);
+    EnterCriticalSection(&s->lock);
+    int first = next_ready(s, 0);
+    if (first >= 0) dispatch_locked(s, first);
+    LeaveCriticalSection(&s->lock);
     s->systick_thread = CreateThread(NULL, 0, systick_main, s, 0, NULL);
     /* Join every task, including ones spawned at runtime — re-read n_tasks
-     * each iteration so the loop extends to cover them. A parent that
-     * spawn-waits is at a lower index than its child and blocks here until
-     * it finishes, by which point the child (higher index) has been added. */
+     * each iteration so the loop extends to cover them. */
     for (int i = 0; i < atomic_load(&s->n_tasks); i++) {
         WaitForSingleObject(s->tasks[i].thread, INFINITE);
         CloseHandle(s->tasks[i].thread);
+        s->tasks[i].thread = NULL;
     }
     atomic_store(&s->running, false);
     atomic_store(&s->stop, true);
@@ -281,6 +333,9 @@ void presched_run(PreSched *s) {
 }
 void presched_destroy(PreSched *s) {
     if (!s) return;
+    for (int i = 0; i < s->n_tasks; i++)
+        if (s->tasks[i].gate) CloseHandle(s->tasks[i].gate);
+    DeleteCriticalSection(&s->lock);
     free(s);
 }
 
