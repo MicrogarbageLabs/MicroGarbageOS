@@ -12,7 +12,8 @@
 # Usage:
 #   ci/build.sh TARGET [CONFIG]   linux linux-presched linux-audio-small shell
 #                                 windows windows-presched windows-audio-small shell-windows
-#                                 CONFIG: debug (default) or release
+#                                 CONFIG: debug (default), release, or san (address and
+#                                 UB sanitizers; Linux targets; what CI tests)
 #   ci/build.sh guests            the RISC-V guest ELFs the VM tests load, with clang + lld
 #   ci/build.sh dist              release packages in dist/packages/ (as hxide dist does)
 #
@@ -68,6 +69,8 @@ build_target() {
     case $config in
         debug)   opt="-O0 -g3" ;;
         release) opt="-O2 -DNDEBUG" ;;
+        san)     opt="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined"
+                 ldflags="$ldflags -fsanitize=address,undefined" ;;
         *) echo "ci/build.sh: unknown config '$config'" >&2; exit 2 ;;
     esac
 

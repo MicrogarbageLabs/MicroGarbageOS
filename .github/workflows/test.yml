@@ -2,9 +2,10 @@
 # on every push and pull request, and for build.yml before a release or a
 # nightly.
 #
-#   Linux:   ci/build.sh builds the three Linux targets' test programs (clang),
-#            the RISC-V guests the VM tests load (clang + lld), and hxci runs
-#            them all. The Windows targets are cross-built here with MinGW-w64.
+#   Linux:   ci/build.sh builds the three Linux targets' test programs (clang)
+#            under the address and undefined-behaviour sanitizers, and the
+#            RISC-V guests the VM tests load (clang + lld); hxci runs them all.
+#            The Windows targets are cross-built here with MinGW-w64.
 #   Windows: hxci.exe runs those Windows test programs natively.
 #
 # ci/build.sh follows microgarbage.hxproj, which is what builds locally with
@@ -45,11 +46,15 @@ jobs:
           x86_64-w64-mingw32-gcc -std=c99 -O2 -static -o hxci.exe $(ls src/*.c | grep -v plat_posix)
           ./hxci version
 
-      - name: Build the guests and the Linux tests
+      - name: Build the guests and the Linux tests (sanitized)
         working-directory: MicrogarbageOS
         run: |
           ci/build.sh guests
-          for t in linux linux-presched linux-audio-small; do ci/build.sh $t; done
+          for t in linux linux-presched linux-audio-small; do ci/build.sh $t san; done
+      - name: Let ASan map its shadow memory
+        # Newer runner kernels randomize mmap more than ASan accepts, and its
+        # programs then die at startup; 28 bits is what it expects.
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
       - name: Test (Linux)
         working-directory: MicrogarbageOS
         run: ../hxci/hxci run --no-cache --junit build/junit-linux.xml

@@ -101,7 +101,9 @@ HXTESTS_MAIN()
 Each test runs in its own process, so it mustn't rely on another test
 having run first; one that needs another's output says so with
 `.deps`. Build and run them with `hxide test --all-targets`, or build
-them and run `hxci run` (see `README.md`). The VM tests that load real
+them sanitized (`hxide test san -t linux`, as CI does) and run
+`hxci run` (see `README.md`). CI fails on any sanitizer report, so run
+the `san` config before pushing a change to C code. The VM tests that load real
 guest ELFs skip themselves until `ci/build.sh guests` has built them.
 
 A test file goes in the target whose kernel build it needs: most in

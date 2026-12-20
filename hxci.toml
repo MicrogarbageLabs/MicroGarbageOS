@@ -2,14 +2,15 @@
 # as one dependency graph: in parallel, one process per test, with a timeout,
 # and a failure's dependents reported as blocked.
 #
-#   hxide test -t linux                (and -t linux-presched, -t linux-audio-small)
+#   hxide test san -t linux            (and -t linux-presched, -t linux-audio-small)
 #   hxci run --junit build/junit.xml   all three targets' tests, as CI runs them
 #
-# These are the Linux programs, built in the debug config. The Windows
+# These are the Linux programs in the san config: the address and UB
+# sanitizers, as CI builds them (ci/build.sh TARGET san). The Windows
 # ones (hxide's windows* targets, cross-built with MinGW-w64) are run on
 # Windows with hxci --config hxci-windows.toml.
 temp = "build"
 
 [[binaries]]
-glob = "build/linux*/debug/run_tests_*"
-depfiles = "build/obj/linux*/debug/**/*.d"
+glob = "build/linux*/san/run_tests_*"
+depfiles = "build/obj/linux*/san/**/*.d"

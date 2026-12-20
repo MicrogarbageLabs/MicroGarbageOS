@@ -142,12 +142,14 @@ so a crash or a hang fails only that test.
 
 ```sh
 hxide test -t linux                   # build and run one target's tests
-hxci run                              # run every Linux test program again, in parallel (hxci.toml)
+hxide test san -t linux               # the same under the address and UB sanitizers
+hxci run                              # every sanitized Linux test program, in parallel (hxci.toml)
 hxci run vm_sched/                    # one suite; or a test, or a pattern
 ```
 
 hxci runs the test programs `hxide` (or `ci/build.sh`) built: the Linux
-ones by `hxci.toml`, the Windows ones on Windows by
+ones in the `san` config by `hxci.toml` (build them first with
+`hxide test san` for each Linux target), the Windows ones on Windows by
 `hxci --config hxci-windows.toml run`. Tests that load app ELFs
 (`vm_real_elf`, `vm_host_stdio`) skip themselves until
 `ci/build.sh guests` has built them.
@@ -155,8 +157,9 @@ ones by `hxci.toml`, the Windows ones on Windows by
 ## CI, releases and nightlies
 
 - **[test.yml](.github/workflows/test.yml)**, on every push and pull
-  request: builds the Linux test programs and the RISC-V guests, runs
-  them with hxci, cross-builds the Windows test programs, and runs
+  request: builds the Linux test programs under the address and
+  undefined-behaviour sanitizers, and the RISC-V guests, runs them with
+  hxci, cross-builds the Windows test programs, and runs
   those with hxci on a Windows machine. JUnit files and hxci's run
   folders are kept when something fails.
 - **[build.yml](.github/workflows/build.yml)**: a tag `v*` publishes a
