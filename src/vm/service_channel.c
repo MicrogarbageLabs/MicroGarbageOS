@@ -55,7 +55,7 @@ uint32_t service_channel_next_seq(ServiceChannel *ch) {
 bool channel_request_post(ServiceChannel *ch, const ChannelMsg *msg) {
     if (!ch || !msg) return false;
     if (!spsc_ring_push(&ch->req, msg)) return false;
-    if (ch->transport.notify) ch->transport.notify(ch->transport.ctx);
+    if (ch->transport.notify) ch->transport.notify(ch->transport.ctx, CHANNEL_SIDE_PROVIDER);
     return true;
 }
 
@@ -66,7 +66,7 @@ bool channel_response_poll(ServiceChannel *ch, ChannelMsg *out) {
 
 bool channel_requester_wait(ServiceChannel *ch, uint32_t timeout_ms) {
     if (!ch || !ch->transport.wait) return false;
-    return ch->transport.wait(ch->transport.ctx, timeout_ms);
+    return ch->transport.wait(ch->transport.ctx, CHANNEL_SIDE_REQUESTER, timeout_ms);
 }
 
 bool channel_request_call(ServiceChannel *ch, ChannelMsg *msg,
@@ -80,10 +80,11 @@ bool channel_request_call(ServiceChannel *ch, ChannelMsg *msg,
     msg->flags  = (uint16_t)(msg->flags | CHANNEL_FLAG_EXPECTS_RESPONSE);
     msg->flags  = (uint16_t)(msg->flags & ~CHANNEL_FLAG_ASYNC);
 
-    /* Post (retry-on-full with the transport wait as backoff). */
+    /* Post (retry-on-full with the transport wait as backoff: the
+     * provider's next response wakes us). */
     while (!channel_request_post(ch, msg)) {
         if (!ch->transport.wait) return false;       /* no way to block */
-        if (!ch->transport.wait(ch->transport.ctx, timeout_ms)) {
+        if (!ch->transport.wait(ch->transport.ctx, CHANNEL_SIDE_REQUESTER, timeout_ms)) {
             return false;                            /* timed out posting */
         }
     }
@@ -103,9 +104,11 @@ bool channel_request_call(ServiceChannel *ch, ChannelMsg *msg,
             /* else dropped — caller asserted all-sync usage */
             continue;   /* keep draining for our seq */
         }
-        /* Nothing yet — block until notified or timeout. */
+        /* Nothing yet — block until notified or timeout. A response
+         * posted since the poll above has already marked us pending,
+         * so this returns at once instead of sleeping through it. */
         if (!ch->transport.wait) return false;
-        if (!ch->transport.wait(ch->transport.ctx, timeout_ms)) {
+        if (!ch->transport.wait(ch->transport.ctx, CHANNEL_SIDE_REQUESTER, timeout_ms)) {
             return false;   /* timeout waiting for our response */
         }
     }
@@ -121,11 +124,11 @@ bool channel_request_poll(ServiceChannel *ch, ChannelMsg *out) {
 bool channel_response_post(ServiceChannel *ch, const ChannelMsg *msg) {
     if (!ch || !msg) return false;
     if (!spsc_ring_push(&ch->resp, msg)) return false;
-    if (ch->transport.notify) ch->transport.notify(ch->transport.ctx);
+    if (ch->transport.notify) ch->transport.notify(ch->transport.ctx, CHANNEL_SIDE_REQUESTER);
     return true;
 }
 
 bool channel_provider_wait(ServiceChannel *ch, uint32_t timeout_ms) {
     if (!ch || !ch->transport.wait) return false;
-    return ch->transport.wait(ch->transport.ctx, timeout_ms);
+    return ch->transport.wait(ch->transport.ctx, CHANNEL_SIDE_PROVIDER, timeout_ms);
 }

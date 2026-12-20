@@ -164,4 +164,65 @@ HXTEST(round_trips) {
 
 }
 
+/* ---- the transport's wakeups are sticky and per side ---- */
+
+/* A notify that lands before the peer waits must not be lost: the
+ * peer polls its ring, finds it empty, then waits, and the post can
+ * fall in between. The wait has to return at once (true), not sleep
+ * out its timeout. */
+HXTEST(notify_before_wait_is_not_lost) {
+    ChannelTransport tr;
+    HXREQUIRE(channel_thread_transport_make(&tr));
+    tr.notify(tr.ctx, CHANNEL_SIDE_REQUESTER);
+    HXCHECK(tr.wait(tr.ctx, CHANNEL_SIDE_REQUESTER, 5000));
+    tr.notify(tr.ctx, CHANNEL_SIDE_PROVIDER);
+    HXCHECK(tr.wait(tr.ctx, CHANNEL_SIDE_PROVIDER, 5000));
+    tr.destroy(tr.ctx);
+}
+
+/* A wakeup is consumed by the wait that sees it, and one side's
+ * wakeup doesn't satisfy the other side. */
+HXTEST(wakeups_are_consumed_and_per_side) {
+    ChannelTransport tr;
+    HXREQUIRE(channel_thread_transport_make(&tr));
+    tr.notify(tr.ctx, CHANNEL_SIDE_PROVIDER);
+    HXCHECK(!tr.wait(tr.ctx, CHANNEL_SIDE_REQUESTER, 20));  /* not ours */
+    HXCHECK(tr.wait(tr.ctx, CHANNEL_SIDE_PROVIDER, 0));     /* poll sees it */
+    HXCHECK(!tr.wait(tr.ctx, CHANNEL_SIDE_PROVIDER, 0));    /* and used it up */
+    HXCHECK(!tr.wait(tr.ctx, CHANNEL_SIDE_PROVIDER, 20));   /* nothing new: times out */
+    tr.destroy(tr.ctx);
+}
+
+/* The race itself, at the channel level: the provider answers before
+ * the requester gets round to waiting. Every call must come back long
+ * before its timeout. */
+static void *answer_one(void *arg) {
+    ServiceChannel *ch = (ServiceChannel *)arg;
+    ChannelMsg m;
+    while (!channel_request_poll(ch, &m)) { /* spin: answer at once */ }
+    channel_response_post(ch, &m);
+    return NULL;
+}
+
+HXTEST(fast_answer_is_not_missed) {
+    ChannelMsg req_storage[4], resp_storage[4];
+    ServiceChannel ch;
+    ChannelTransport tr;
+    HXREQUIRE(channel_thread_transport_make(&tr));
+    HXREQUIRE(service_channel_init(&ch, req_storage, resp_storage, 4, &tr));
+    for (int i = 0; i < 2000; i++) {
+        pthread_t th;
+        pthread_create(&th, NULL, answer_one, &ch);
+        ChannelMsg m = (ChannelMsg){0};
+        m.type = MSG_ECHO;
+        m.a0 = (uint32_t)i;
+        /* A lost wakeup makes the call time out and return false. */
+        bool ok = channel_request_call(&ch, &m, 2000, NULL, NULL);
+        pthread_join(th, NULL);
+        HXREQUIRE(ok);
+        HXREQUIRE_EQ_INT(i, (int)m.a0);
+    }
+    service_channel_destroy(&ch);
+}
+
 HXTESTS_MAIN()

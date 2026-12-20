@@ -179,13 +179,17 @@ typedef struct {
      * Returns 1 if a message was produced into *out, 0 if empty. */
     int  (*poll)(void *ctx, ChannelMsg *out);
 
-    /* Signal the peer that a message is waiting (condvar wake / HSEM).
+    /* Signal side `to` that a message is waiting (condvar wake / HSEM).
+     * Sticky: if `to` isn't waiting yet, its next wait returns at once,
+     * so a post between the peer's empty poll and its wait isn't lost.
      * May be a no-op if the peer polls. */
-    void (*notify)(void *ctx);
+    void (*notify)(void *ctx, ChannelSide to);
 
-    /* Block until a message is available or timeout (sync waits).
-     * Desktop: condvar wait. H745: WFE on HSEM, or cooperative spin. */
-    int  (*wait)(void *ctx, uint32_t timeout_ms);
+    /* Block side `self` until notified (or already notified since its
+     * last wait) or timeout. Desktop: a pending flag per side and a
+     * condvar. H745: WFE, whose per-core event register is sticky in
+     * the same way; or a cooperative spin. */
+    int  (*wait)(void *ctx, ChannelSide self, uint32_t timeout_ms);
 
     void *ctx;
 } ServiceChannel;
@@ -193,7 +197,7 @@ typedef struct {
 
 Backends:
   - `channel_thread.c` — desktop: heap rings + C11 atomics + a condvar
-    for `wait`/`notify`. The provider is a `pthread`/`std::thread`
+    and a pending flag per side for `wait`/`notify`. The provider is a `pthread`/`std::thread`
     worker draining the request ring and running the real services.
   - `channel_intercore.c` — H745: shared-SRAM rings + HSEM + the cache
     discipline above. (Built during MCU bring-up.)

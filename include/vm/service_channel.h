@@ -54,17 +54,29 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/* The two endpoints. Each has its own wakeup, like each core of a
+ * dual-core part has its own event register. */
+typedef enum {
+    CHANNEL_SIDE_REQUESTER = 0,
+    CHANNEL_SIDE_PROVIDER  = 1
+} ChannelSide;
+
 /* ---- transport vtable: only wake/block differ per platform ---- */
 typedef struct {
-    /* Wake a peer that may be blocked in `wait`. May be a no-op if
-     * the peer only polls. Called after a successful post. */
-    void (*notify)(void *ctx);
+    /* Wake side `to`, which may be blocked in `wait`. Called after a
+     * successful post, for the peer. The wakeup is STICKY: if `to`
+     * isn't waiting yet, its next `wait` returns at once. That is
+     * what makes "poll my ring, find it empty, then wait" safe: a
+     * post landing between the poll and the wait is not lost. */
+    void (*notify)(void *ctx, ChannelSide to);
 
-    /* Block the caller until notified or timeout_ms elapses (0 =
-     * return immediately, UINT32_MAX = wait forever). Returns true
-     * if woken by a notify, false on timeout. May be a cooperative
-     * spin on platforms without a blocking primitive. */
-    bool (*wait)(void *ctx, uint32_t timeout_ms);
+    /* Block side `self` until it is notified (or already was, since
+     * its last wait) or timeout_ms elapses (0 = don't block,
+     * UINT32_MAX = wait forever). Consumes the pending wakeup.
+     * Returns true if woken, false on timeout. A wakeup only means
+     * "re-poll your ring": it may find nothing new. May be a
+     * cooperative spin on platforms without a blocking primitive. */
+    bool (*wait)(void *ctx, ChannelSide self, uint32_t timeout_ms);
 
     /* Destroy transport-private state (condvar/mutex). The channel's
      * own memory is caller-owned and not freed here. */
@@ -112,9 +124,8 @@ bool channel_response_poll(ServiceChannel *ch, ChannelMsg *out);
 
 /* Block (via transport.wait) until a response may be available, or
  * timeout. The requester's idle wait when draining async responses.
- * Returns true if woken, false on timeout. (With the single-condvar
- * desktop transport this shares wakeups with the provider's wait;
- * each side re-polls its own ring, so spurious wakeups are benign.) */
+ * Returns true if woken, false on timeout. A wakeup only means a
+ * response may be waiting: re-poll, and wait again if not. */
 bool channel_requester_wait(ServiceChannel *ch, uint32_t timeout_ms);
 
 /* Post a request and block until the response with the matching
