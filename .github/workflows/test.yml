@@ -30,7 +30,7 @@ jobs:
     name: Linux (and the Windows build)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: MicrogarbageOS
       - name: Clone hxci
@@ -68,14 +68,14 @@ jobs:
           cp hxci/hxci.exe win/
           cd MicrogarbageOS
           tar cf ../win/tests.tar build/windows*/debug/*.exe examples/*/build/*.elf
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-tests
           path: win/
 
       - name: Keep the results
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hxci-results-linux
           path: |
@@ -91,8 +91,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: windows-tests
           path: win
@@ -102,7 +102,7 @@ jobs:
         run: win/hxci.exe --config hxci-windows.toml run --no-cache --junit build/junit-windows.xml
       - name: Keep the results
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hxci-results-windows
           path: |
