@@ -353,6 +353,17 @@ void presched_destroy(PreSched *s) {
  *
  * No idle task is needed: the scheduler thread is always alive to fire
  * time-based wakes, which is what the idle task existed for.
+ *
+ * Every scheduling decision (task states, `current`, which gate to post,
+ * whom to park) happens under s->lock, taken by the scheduler thread and
+ * by tasks blocking, waking or finishing; otherwise the scheduler could
+ * park a task that had just blocked and handed the CPU on, and two tasks
+ * ended up granted while a third never got its gate back. A task holds
+ * the lock with SIGUSR1 masked, so it is never parked holding it. A park
+ * is requested by setting park_requested before the signal; the handler
+ * consumes the request, so a park that arrives late (pending while the
+ * task was masked) is honoured before the task acts as if it held the
+ * CPU (sched_lock_running), and then the late signal finds nothing.
  */
 #include <pthread.h>
 #include <semaphore.h>
@@ -370,12 +381,14 @@ typedef struct {
     int              priority;    /* 0..PRESCHED_PRIO_MAX */
     _Atomic int      pending_wake;     /* sticky wake (no lost wakeup) */
     _Atomic uint64_t wake_deadline;    /* tick to wake a sleeper (0=none) */
+    _Atomic int      park_requested;   /* set with SIGUSR1; the handler consumes it */
 } Task;
 
 struct PreSched {
     Task     tasks[PRESCHED_MAX_TASKS];
     _Atomic int      n_tasks;       /* atomic: tasks may be added at runtime */
     unsigned tick_us;
+    pthread_mutex_t  lock;          /* scheduling decisions and task states */
     _Atomic int      current;       /* id holding the CPU, or -1 */
     _Atomic int      running_count;
     _Atomic uint64_t ticks;
@@ -389,6 +402,30 @@ struct PreSched {
 
 static _Thread_local Task *tls_self = NULL;
 static PreSched *g_active = NULL;    /* single active scheduler */
+
+/* Take s->lock with SIGUSR1 masked, so the holder can't be parked. */
+static void sched_lock(PreSched *s, sigset_t *saved) {
+    sigset_t m; sigemptyset(&m); sigaddset(&m, SIGUSR1);
+    pthread_sigmask(SIG_BLOCK, &m, saved);
+    pthread_mutex_lock(&s->lock);
+}
+static void sched_unlock(PreSched *s, const sigset_t *saved) {
+    pthread_mutex_unlock(&s->lock);
+    pthread_sigmask(SIG_SETMASK, saved, NULL);   /* a pending park lands here */
+}
+
+/* Take s->lock as the task holding the CPU. If the scheduler preempted
+ * `self` just before (park requested, SIGUSR1 still pending behind our
+ * mask), be parked first, exactly as the handler would have, and retry
+ * once granted again: so the gate's grants and parks always pair up. */
+static void sched_lock_running(PreSched *s, Task *self, sigset_t *saved) {
+    for (;;) {
+        sched_lock(s, saved);
+        if (!atomic_exchange(&self->park_requested, 0)) return;
+        sched_unlock(s, saved);                  /* the late signal now finds nothing to do */
+        while (sem_wait(&self->gate) != 0) ;     /* parked until re-granted */
+    }
+}
 
 static int highest_ready_level(PreSched *s) {
     int best = -1;
@@ -426,7 +463,9 @@ static void park_signal(int sig) {
     Task *self = tls_self;
     PreSched *s = g_active;
     if (!self || !s) return;
-    if (atomic_load(&self->state) == TASK_DONE) return;
+    /* Only a park still requested: one consumed under the lock (the task
+     * blocked or finished first) must not make it wait twice. */
+    if (!atomic_exchange(&self->park_requested, 0)) return;
     /* park until the scheduler re-grants the CPU */
     while (sem_wait(&self->gate) != 0) ;
 }
@@ -442,6 +481,9 @@ static void *sched_main(void *arg) {
         uint64_t now = atomic_fetch_add(&s->ticks, 1) + 1;
         if (atomic_load(&s->running_count) <= 0) break;
 
+        sigset_t saved;
+        sched_lock(s, &saved);
+
         /* wake any sleeper whose deadline passed */
         for (int i = 0; i < s->n_tasks; i++) {
             uint64_t dl = atomic_load(&s->tasks[i].wake_deadline);
@@ -454,24 +496,25 @@ static void *sched_main(void *arg) {
 
         int cur = atomic_load(&s->current);
         int nxt = next_ready(s, cur < 0 ? 0 : cur);
-        if (nxt < 0) continue;            /* nobody runnable right now */
-        if (nxt == cur) continue;         /* keep running the same one */
-
-        /* preempt current (if any) by directing SIGUSR1 to park it */
-        if (cur >= 0 && atomic_load(&s->tasks[cur].state) == TASK_RUNNING) {
-            atomic_store(&s->tasks[cur].state, TASK_READY);
-            atomic_store(&s->current, -1);
-            pthread_kill(s->tasks[cur].thread, SIGUSR1);
+        if (nxt >= 0 && nxt != cur) {
+            /* preempt current (if any) by directing SIGUSR1 to park it */
+            if (cur >= 0 && atomic_load(&s->tasks[cur].state) == TASK_RUNNING) {
+                atomic_store(&s->tasks[cur].state, TASK_READY);
+                atomic_store(&s->tasks[cur].park_requested, 1);
+                pthread_kill(s->tasks[cur].thread, SIGUSR1);
+            }
+            atomic_store(&s->current, nxt);
+            atomic_store(&s->tasks[nxt].state, TASK_RUNNING);
+            atomic_fetch_add(&s->switches, 1);
+            sem_post(&s->tasks[nxt].gate);
         }
-        atomic_store(&s->current, nxt);
-        atomic_store(&s->tasks[nxt].state, TASK_RUNNING);
-        atomic_fetch_add(&s->switches, 1);
-        sem_post(&s->tasks[nxt].gate);
+        sched_unlock(s, &saved);
     }
     return NULL;
 }
 
-/* Hand the CPU to the next ready task (caller already set its own state). */
+/* Hand the CPU to the next ready task (caller already set its own state).
+ * Under s->lock, and only if `self` still holds the CPU. */
 static void hand_off_from(PreSched *s, Task *self) {
     int nxt = next_ready(s, self->id);
     if (nxt >= 0 && nxt != self->id) {
@@ -491,11 +534,13 @@ static void *task_trampoline(void *arg) {
 
     while (sem_wait(&t->gate) != 0) ;          /* wait for first grant */
     if (!atomic_load(&s->stop)) t->fn(t->arg); /* run body (preemptible) */
-    atomic_store(&t->state, TASK_DONE);
 
-    /* hand the CPU on if I held it */
-    if (atomic_load(&s->current) == t->id)
+    sigset_t saved;
+    sched_lock_running(s, t, &saved);
+    atomic_store(&t->state, TASK_DONE);
+    if (atomic_load(&s->current) == t->id)     /* hand the CPU on */
         hand_off_from(s, t);
+    sched_unlock(s, &saved);
 
     if (atomic_fetch_sub(&s->running_count, 1) == 1) {
         atomic_store(&s->stop, true);
@@ -508,46 +553,42 @@ static void *task_trampoline(void *arg) {
 
 int presched_self_id(void) { return tls_self ? tls_self->id : -1; }
 
-void presched_block(PreSched *s) {
+/* Block the calling task. `ticks` 0 = until woken; `sticky` honours a
+ * wake that came in before the call. */
+static void posix_park(PreSched *s, uint32_t ticks, bool sticky) {
     Task *self = tls_self;
     if (!s || !self) return;
+    sigset_t saved;
+    sched_lock_running(s, self, &saved);
     int expect = 1;
-    if (atomic_compare_exchange_strong(&self->pending_wake, &expect, 0))
+    if (sticky && atomic_compare_exchange_strong(&self->pending_wake, &expect, 0)) {
+        sched_unlock(s, &saved);
         return;                              /* sticky wake consumed */
+    }
+    if (ticks) atomic_store(&self->wake_deadline, atomic_load(&s->ticks) + ticks);
     atomic_store(&self->state, TASK_BLOCKED);
-    hand_off_from(s, self);
+    if (atomic_load(&s->current) == self->id)
+        hand_off_from(s, self);
+    sched_unlock(s, &saved);
     while (sem_wait(&self->gate) != 0) ;     /* parked until woken+granted */
 }
+
+void presched_block(PreSched *s)                         { posix_park(s, 0, true); }
+void presched_sleep(PreSched *s, uint32_t ticks)         { if (ticks) posix_park(s, ticks, false); }
+void presched_block_timeout(PreSched *s, uint32_t ticks) { if (ticks) posix_park(s, ticks, true); }
 
 void presched_wake(PreSched *s, int id) {
     if (!s || id < 0 || id >= s->n_tasks) return;
     Task *t = &s->tasks[id];
-    int expect = TASK_BLOCKED;
-    if (atomic_compare_exchange_strong(&t->state, &expect, TASK_READY))
+    sigset_t saved;
+    sched_lock(s, &saved);
+    if (atomic_load(&t->state) == TASK_BLOCKED) {
+        atomic_store(&t->state, TASK_READY);
         atomic_store(&t->wake_deadline, 0);
-    else
+    } else {
         atomic_store(&t->pending_wake, 1);   /* sticky */
-}
-
-void presched_sleep(PreSched *s, uint32_t ticks) {
-    Task *self = tls_self;
-    if (!s || !self || ticks == 0) return;
-    atomic_store(&self->wake_deadline, atomic_load(&s->ticks) + ticks);
-    atomic_store(&self->state, TASK_BLOCKED);
-    hand_off_from(s, self);
-    while (sem_wait(&self->gate) != 0) ;     /* scheduler re-readies us */
-}
-
-void presched_block_timeout(PreSched *s, uint32_t ticks) {
-    Task *self = tls_self;
-    if (!s || !self || ticks == 0) return;
-    int expect = 1;
-    if (atomic_compare_exchange_strong(&self->pending_wake, &expect, 0))
-        return;                              /* sticky wake consumed */
-    atomic_store(&self->wake_deadline, atomic_load(&s->ticks) + ticks);
-    atomic_store(&self->state, TASK_BLOCKED);
-    hand_off_from(s, self);
-    while (sem_wait(&self->gate) != 0) ;     /* woken by a wake OR the deadline */
+    }
+    sched_unlock(s, &saved);
 }
 
 PreSched *presched_create(unsigned tick_us) {
@@ -555,6 +596,7 @@ PreSched *presched_create(unsigned tick_us) {
     if (!s) return NULL;
     s->tick_us = tick_us ? tick_us : 1000;
     atomic_store(&s->current, -1);
+    pthread_mutex_init(&s->lock, NULL);
     sem_init(&s->done_sem, 0, 0);
     return s;
 }
@@ -569,6 +611,7 @@ int presched_add_task_prio(PreSched *s, presched_task_fn fn, void *arg, int prio
     t->fn = fn; t->arg = arg; t->sched = s; t->id = id; t->priority = priority;
     atomic_store(&t->pending_wake, 0);
     atomic_store(&t->wake_deadline, 0);
+    atomic_store(&t->park_requested, 0);
     atomic_store(&t->state, TASK_READY);
     if (sem_init(&t->gate, 0, 0) != 0) return -1;
     if (atomic_load(&s->running)) {
@@ -633,12 +676,15 @@ void presched_run(PreSched *s) {
     }
     timer_settime(s->timer, 0, &its, NULL);
 
+    sigset_t saved;
+    sched_lock(s, &saved);
     int first = next_ready(s, 0);
     if (first >= 0) {
         atomic_store(&s->current, first);
         atomic_store(&s->tasks[first].state, TASK_RUNNING);
         sem_post(&s->tasks[first].gate);
     }
+    sched_unlock(s, &saved);
 
     while (sem_wait(&s->done_sem) != 0) ;        /* all tasks finished */
 
@@ -660,6 +706,7 @@ void presched_destroy(PreSched *s) {
     if (!s) return;
     for (int i = 0; i < s->n_tasks; i++) sem_destroy(&s->tasks[i].gate);
     sem_destroy(&s->done_sem);
+    pthread_mutex_destroy(&s->lock);
     free(s);
 }
 
