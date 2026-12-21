@@ -72,6 +72,9 @@
 /* Errno values negated by the host on error returns. */
 #define E_PERM       1
 #define E_IO         5
+#define E_NOEXEC     8
+#define E_AGAIN     11
+#define E_NOMEM     12
 #define E_NOENT      2
 #define E_BADF       9
 #define E_EXIST     17
@@ -428,6 +431,9 @@ static const char *errno_name(int err) {
     switch (err) {
         case E_PERM:        return "permission denied";
         case E_IO:          return "i/o error";
+        case E_NOEXEC:      return "not an executable (needs an RV32 ELF)";
+        case E_AGAIN:       return "too many programs running";
+        case E_NOMEM:       return "not enough memory";
         case E_NOENT:       return "no such file or directory";
         case E_BADF:        return "bad file descriptor";
         case E_EXIST:       return "file exists";

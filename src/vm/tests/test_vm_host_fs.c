@@ -497,6 +497,41 @@ HXTEST(spawn_and_wait_minimal_elf) {
     fixture_teardown();
 }
 
+/* Spawning something that isn't an RV32 ELF fails at once with
+ * -ENOEXEC (not -EIO, which says the file couldn't be read), and the
+ * parent is not parked on a child: there is none. */
+static int32_t spawn_file_with(const char *name, const void *bytes, uint32_t n) {
+    TrashfsFile tf;
+    char vpath[64], gpath[64];
+    snprintf(vpath, sizeof vpath, "/%s", name);
+    snprintf(gpath, sizeof gpath, "/td0/%s", name);
+    if (trashfs_open(&g_trashfs_vol, vpath, TRASHFS_O_CREAT | TRASHFS_O_TRUNC, &tf) != TRASHFS_OK)
+        return 1;
+    uint32_t done = 0;
+    while (done < n) {
+        uint32_t w = 0;
+        if (trashfs_write(&tf, (const uint8_t *)bytes + done, n - done, &w, 0) != TRASHFS_OK || w == 0)
+            break;
+        done += w;
+    }
+    trashfs_close(&tf);
+    uint32_t path = put_string(gpath, 0);
+    return invoke_syscall(SYS_SPAWN_AND_WAIT, path, 0, 0, 0);
+}
+
+HXTEST(spawn_non_elf_is_enoexec) {
+    HXREQUIRE(fixture_init());
+    static const char text[] = "greetings from the host side\n";
+    HXCHECK_EQ_INT(-VM_ENOEXEC, spawn_file_with("note.txt", text, sizeof text - 1));
+    HXCHECK(g_cpu.block_reason != BLOCK_ON_CHILD);
+    static const unsigned char stub[] = { 0x7f, 'E', 'L', 'F' };   /* truncated header */
+    HXCHECK_EQ_INT(-VM_ENOEXEC, spawn_file_with("stub.elf", stub, sizeof stub));
+    HXCHECK(g_cpu.block_reason != BLOCK_ON_CHILD);
+    uint32_t missing = put_string("/td0/nothere.elf", 0);
+    HXCHECK_EQ_INT(-VM_ENOENT, invoke_syscall(SYS_SPAWN_AND_WAIT, missing, 0, 0, 0));
+    fixture_teardown();
+}
+
 /* The vm_host_fs_route_* functions are the entry point for hosts
  * that REPLACE vm_host_stdio with their own SYS_READ/SYS_WRITE
  * handlers (e.g., the 05_shell pipe transport on Cygwin). They

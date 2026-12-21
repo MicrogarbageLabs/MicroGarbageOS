@@ -801,6 +801,7 @@
 #define VM_EPERM           1   /* not permitted (whitelist denial) */
 #define VM_ENOENT          2   /* no such entity (vm_id, address)  */
 #define VM_EIO             5   /* I/O error (stream closed, hw fail) */
+#define VM_ENOEXEC         8   /* not an executable this VM can run */
 #define VM_EBADF           9   /* bad file descriptor (read/write)  */
 #define VM_EAGAIN         11   /* try again later (mailbox full, poll empty) */
 #define VM_ENOMEM         12   /* out of memory (slab exhausted)   */

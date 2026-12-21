@@ -106,7 +106,10 @@ uint8_t *slurp_file(const char *path, PathBackend backend,
  *
  *    a0 = path (guest ptr to null-terminated string)
  *    -> a0 = exit code of spawned VM (0..255 from its SYS_EXIT),
- *           or -errno on failure
+ *           or -errno on failure: -ENOENT no such file, -ENOEXEC
+ *           not an RV32 ELF this VM can run, -ENOMEM it doesn't fit,
+ *           -EAGAIN no free VM slot, -EIO the file couldn't be read
+ *           or the program crashed
  *
  *  Loads the file at `path` as a new VM in the same VmSystem,
  *  then BLOCKS the parent on the child and returns to the
@@ -180,6 +183,17 @@ void vm_host_fs_handle_spawn_and_wait(VmCpu *cpu, void *system) {
             case VM_SYS_ERR_FULL:             e = VM_EAGAIN;  break;
             case VM_SYS_ERR_NO_ARENA_SPACE:   e = VM_ENOMEM;  break;
             case VM_SYS_ERR_INVALID_ARG:      e = VM_EINVAL;  break;
+            case VM_SYS_ERR_LOAD_FAILED:
+                /* The loader says why: the file isn't an RV32 ELF this
+                 * VM can run (the usual case: a text file, a host
+                 * binary), or it is but doesn't fit. */
+                switch (lr.load_result) {
+                    case VM_LOAD_ERR_OUT_OF_RAM:
+                    case VM_LOAD_ERR_DATA_SIZE_TOO_SMALL: e = VM_ENOMEM; break;
+                    case VM_LOAD_ERR_INVALID_ARG:         e = VM_EINVAL; break;
+                    default:                              e = VM_ENOEXEC; break;
+                }
+                break;
             default:                          e = VM_EIO;     break;
         }
         cpu->regs[VM_REG_A0] = (uint32_t)(-e);
