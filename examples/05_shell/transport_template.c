@@ -16,8 +16,7 @@
  *       installed, the same way setup_pty_transport() / the TCP
  *       transport setup is wired in.
  *    5. Add the file to the build: shell.hxproj builds every .c in
- *       this folder but this template, so a copy is built already
- *       (build-win.ps1 needs it in host_sources.txt).
+ *       this folder but this template, so a copy is built already.
  *
  *  This template is a working LOOPBACK: whatever the guest writes,
  *  it can read back. Useful to compile-test the wiring before you

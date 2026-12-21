@@ -226,7 +226,7 @@ local/
 # Already covered by `build/` and `*.elf` above; calling it
 # out here so future maintainers know where these come from.
 # Pre-built ELFs are NOT committed: each example's .hxproj builds
-# them into its dist/, and ci/build.sh guests into its build/.
+# them into its dist/ (and its objects into its build/).
 
 # hxide: the window's session and lock
 .hxide/

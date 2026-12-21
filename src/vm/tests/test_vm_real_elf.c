@@ -1,12 +1,9 @@
-/* Integration test: load and run a real ELF produced by
- * riscv64-unknown-elf-gcc with -march=rv32imc.
+/* Integration test: load and run real RV32IMC ELFs, the guests
+ * examples/01_hello/hello.hxproj builds (clang and lld). They are
+ * read from that example's dist/ at run time (example_elf.h), and
+ * the tests skip when it isn't built.
  *
- * The ELF is loaded as binary data at build time via objcopy
- * (the .elf is built by ci/build.sh guests). For this test we read it
- * from disk at run time, since the test build doesn't have
- * a Makefile yet — we just keep the .elf checked in.
- *
- * The hello.elf is:
+ * guest_minimal.elf is:
  *   li   a0, 0
  *   li   a7, 93        ; SYS_EXIT
  *   ecall
@@ -19,6 +16,7 @@
 #define HXTESTS_SUITE "vm_real_elf"
 #include "hxtests.h"
 #include "vm/vm_system.h"
+#include "example_elf.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -32,6 +30,7 @@ static uint8_t g_shared_storage[SHARED_BYTES];
 static uint8_t g_local_storage[LOCAL_BYTES];
 
 static int load_file(const char *path, uint8_t **out_buf, size_t *out_size) {
+    if (!path) return -1;              /* not built */
     FILE *f = fopen(path, "rb");
     if (!f) return -1;
     fseek(f, 0, SEEK_END);
@@ -55,8 +54,8 @@ HXTEST(hello_elf_runs_and_exits) {
     /* Path is relative to where the test binary is run from. */
     uint8_t *elf = NULL;
     size_t elf_size = 0;
-    if (load_file("examples/01_hello/build/guest_minimal.elf", &elf, &elf_size) != 0) {
-        hxtests_skip("examples/01_hello/build/ not built: run ci/build.sh guests (needs clang and lld)");
+    if (load_file(example_elf("01_hello", "guest-minimal", "guest_minimal.elf"), &elf, &elf_size) != 0) {
+        hxtests_skip(EXAMPLE_ELF_SKIP_MSG("01_hello"));
     }
 
     VmSystem sys;
@@ -116,8 +115,8 @@ HXTEST(hello2_factorial_runs) {
      * emitted, which is what we want to exercise. */
     uint8_t *elf = NULL;
     size_t elf_size = 0;
-    if (load_file("examples/01_hello/build/guest_factorial.elf", &elf, &elf_size) != 0) {
-        hxtests_skip("examples/01_hello/build/ not built: run ci/build.sh guests (needs clang and lld)");
+    if (load_file(example_elf("01_hello", "guest-factorial", "guest_factorial.elf"), &elf, &elf_size) != 0) {
+        hxtests_skip(EXAMPLE_ELF_SKIP_MSG("01_hello"));
     }
 
     VmSystem sys;
@@ -165,8 +164,8 @@ HXTEST(hello3_sum_of_squares_runs) {
      *   - sp-relative load/store with non-trivial frame */
     uint8_t *elf = NULL;
     size_t elf_size = 0;
-    if (load_file("examples/01_hello/build/guest_squares.elf", &elf, &elf_size) != 0) {
-        hxtests_skip("examples/01_hello/build/ not built: run ci/build.sh guests (needs clang and lld)");
+    if (load_file(example_elf("01_hello", "guest-squares", "guest_squares.elf"), &elf, &elf_size) != 0) {
+        hxtests_skip(EXAMPLE_ELF_SKIP_MSG("01_hello"));
     }
 
     VmSystem sys;
@@ -218,9 +217,9 @@ HXTEST(hello3_sum_of_squares_runs) {
 HXTEST(stepped_halt_unloads_vm) {
     uint8_t *elf = NULL;
     size_t elf_size = 0;
-    if (load_file("examples/01_hello/build/guest_minimal.elf",
+    if (load_file(example_elf("01_hello", "guest-minimal", "guest_minimal.elf"),
                   &elf, &elf_size) != 0) {
-        hxtests_skip("examples/01_hello/build/ not built: run ci/build.sh guests (needs clang and lld)");
+        hxtests_skip(EXAMPLE_ELF_SKIP_MSG("01_hello"));
     }
 
     VmSystem sys;

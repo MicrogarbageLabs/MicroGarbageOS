@@ -116,8 +116,13 @@ ls ..                                 # MicrogarbageOS  hxci  (hxide)
 hxide build                           # the default target: linux, debug
 hxide build release --all-targets     # everything below, release
 hxide test --all-targets              # every suite; Windows ones under wine
-hxide dist                            # dist/packages/: the Linux and Windows packages
+ci/build.sh dist                      # dist/packages/: the Linux and Windows packages, and the dev kit
 ```
+
+`ci/build.sh dist` builds the library in release, then every example
+(the packages take the shell host and `shell.elf` from
+`examples/05_shell`), then runs `hxide dist` and puts the dev kit
+together.
 
 Or open the project in the hxide window and pick a target there.
 
@@ -126,22 +131,19 @@ Or open the project in the hxide window and pick a target there.
 | `linux` | `libmicrogarbage.a` and most of the test programs |
 | `linux-presched` | the kernel with the preemptive scheduler, and its tests |
 | `linux-audio-small` | a tiny audio pool and arbiter, so their tests reach the limits |
-| `shell` | `host`, the OS as a Linux program (`host shell.elf`) |
-| `windows`, `windows-presched`, `windows-audio-small`, `shell-windows` | the same for Windows |
+| `windows`, `windows-presched`, `windows-audio-small` | the same for Windows |
 
 Configs are `debug` (the default), `release` and `san` (address and
 undefined-behaviour sanitizers).
 
-The apps are RISC-V. `ci/build.sh guests` builds the shell and the
-examples' guests with clang and lld (no RISC-V gcc needed) into
-`examples/*/build/`, where the VM's tests look for them;
-`build-win.ps1` builds them with a RISC-V gcc and embeds the shell in
-the host. Each example is an hxide project of its own, host and
-guests: see [examples/README.md](examples/README.md).
-
-`ci/build.sh` builds every target with plain compilers, following
-`microgarbage.hxproj`, for CI machines that don't have hxide:
-`ci/build.sh linux`, `ci/build.sh windows release`, `ci/build.sh dist`.
+Each example is an hxide project of its own, its hosts and its RISC-V
+guests (clang and lld cross-compile them; no RISC-V gcc needed): see
+[examples/README.md](examples/README.md). The OS itself, the shell host
+and `shell.elf`, is `examples/05_shell`. The VM's tests load the guests
+of 01_hello, 02_counter and 04_keydump from those examples' `dist/`, and
+skip when they aren't built. `ci/build.sh examples` builds the library
+in release and then every example; `ci/build.sh dist` makes the release
+packages and the dev kit, as CI does.
 
 ## Tests
 
@@ -156,19 +158,19 @@ hxci run                              # every sanitized Linux test program, in p
 hxci run vm_sched/                    # one suite; or a test, or a pattern
 ```
 
-hxci runs the test programs `hxide` (or `ci/build.sh`) built: the Linux
+hxci runs the test programs `hxide` built: the Linux
 ones in the `san` config by `hxci.toml` (build them first with
 `hxide test san` for each Linux target), the Windows ones on Windows by
 `hxci --config hxci-windows.toml run`. Tests that load app ELFs
-(`vm_real_elf`, `vm_host_stdio`) skip themselves until
-`ci/build.sh guests` has built them.
+(`vm_real_elf`, `vm_host_stdio`, `vm_host_fs`) skip themselves until
+their examples are built (`ci/build.sh examples`).
 
 ## CI, releases and nightlies
 
 - **[test.yml](.github/workflows/test.yml)**, on every push and pull
-  request: builds the Linux test programs under the address and
-  undefined-behaviour sanitizers, and the RISC-V guests, runs them with
-  hxci, cross-builds the Windows test programs, and runs
+  request: builds hxide from source, then every example with it, runs
+  the Linux tests under the address and undefined-behaviour sanitizers
+  (`hxide test san`), cross-builds the Windows test programs, and runs
   those with hxci on a Windows machine. JUnit files and hxci's run
   folders are kept when something fails.
 - **[build.yml](.github/workflows/build.yml)**: a tag `v*` publishes a
@@ -186,7 +188,7 @@ MicrogarbageOS/
 ├── microgarbage.hxproj     ← hxide project: targets, configs, packages
 ├── hxci.toml               ← hxci: the Linux test programs
 ├── hxci-windows.toml       ← hxci: the Windows test programs
-├── ci/build.sh             ← the same builds without hxide, for CI
+├── ci/build.sh             ← CI's builds with hxide: the examples, packages, dev kit
 ├── include/                ← every public header
 │   ├── vm/                 ← the kernel: VM, loader, syscalls, scheduler, mailboxes, services
 │   ├── containers/ memory/ storage/ audio/ math/ util/ ik/

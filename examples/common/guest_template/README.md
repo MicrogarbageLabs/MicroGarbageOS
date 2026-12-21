@@ -1,8 +1,8 @@
 # microgarbage guest SDK — app template
 
 A self-contained skeleton for a microgarbage VM guest (RV32IMC). **Copy
-this whole directory anywhere**, edit `main.c`, and build — you only need
-clang and lld (with hxide), or a RISC-V GCC (with the scripts).
+this whole directory anywhere**, edit `main.c`, and build it with hxide —
+you only need clang and lld.
 No microgarbage repo or host toolchain required; everything is vendored here.
 
 ## Build
@@ -14,17 +14,7 @@ hxide build            # dist/debug/app.elf
 hxide build release    # dist/release/app.elf
 ```
 
-Or open `app.hxproj` in hxide. Without hxide, the scripts use a
-RISC-V GCC (`riscv64-unknown-elf-gcc` or `riscv-none-elf-gcc`):
-
-```sh
-./build.sh        # bash: Linux / macOS / MSYS2 / Cygwin
-```
-```powershell
-.\build.ps1       # Windows PowerShell
-```
-
-They make `app.elf`. Copy it where your host loads guests (e.g. a
+Or open `app.hxproj` in hxide. Copy `app.elf` where your host loads guests (e.g. a
 microgarbage shell's `/host` directory) and `run app.elf`.
 
 ## Layout
@@ -43,20 +33,13 @@ microgarbage shell's `/host` directory) and `run app.elf`.
 
 ## Optional tools (containers / math)
 
-They're opt-in so unused code isn't linked. Add module paths to the
-`MODULES` line in `build.sh` (or `$Modules` in `build.ps1`). In hxide,
-tick the file in the project window, or add a line to `app.hxproj` such
-as `exclude = !src/containers/ring_buffer.c`. For the scripts:
-
-```sh
-MODULES=(containers/ring_buffer math/fixed_point)
-```
-
-then `#include "containers/ring_buffer.h"` in your code. Mind the
+They're opt-in so unused code isn't linked. Tick the file in hxide's
+project window, or add a line to `app.hxproj` such as
+`exclude = !src/containers/ring_buffer.c`, then `#include "containers/ring_buffer.h"` in your code. Mind the
 inter-dependencies (`fifo_queue` needs `ring_buffer`, etc.).
 
 ## Regenerating
 
 This bundle is generated from the microgarbage repo by
-`examples/common/package-guest-sdk.sh` (or `./build-win.sh sdk`). Re-run
+`examples/common/package-guest-sdk.sh`. Re-run
 that to refresh it against the latest runtime/hooks.

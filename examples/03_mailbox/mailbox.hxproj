@@ -2,6 +2,8 @@
 #
 #   host            the host for Linux: loads the producer and the consumer
 #   host-windows    host.exe, cross-compiled with MinGW-w64
+#   host-presched   the Linux host on the preemptive scheduler: the same guests
+#                   then pass their messages by presched_block and presched_wake
 #   producer        producer.elf
 #   consumer        consumer.elf
 #
@@ -28,6 +30,14 @@ exclude = producer.c consumer.c
 cc      = x86_64-w64-mingw32-gcc
 ldflags = -static -L../../lib/windows-x86_64 -L../../dist/windows/release
 libs    = microgarbage m pthread winmm ws2_32 ole32
+args    = dist/producer/debug/producer.elf dist/consumer/debug/consumer.elf
+
+[target host-presched]
+main    = host.c
+exclude = producer.c consumer.c
+defines = GARBAGE_SCHED_MODE=1             # VmSystem changes with the scheduler
+ldflags = -L../../lib/linux-x86_64 -L../../dist/linux-presched/release
+libs    = microgarbage-presched m pthread
 args    = dist/producer/debug/producer.elf dist/consumer/debug/consumer.elf
 
 [target producer]

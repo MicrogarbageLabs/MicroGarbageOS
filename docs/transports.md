@@ -126,8 +126,7 @@ Build: native Windows requires `-lws2_32`; the Windows targets of
 
 #### Stopping the host (Ctrl-C) — native build under mintty
 
-If you build the **native** host with `build-win.sh`/`build-win.ps1`
-(a real Windows `.exe`, no `cygwin1.dll`) and then run it inside
+If you run the **native** host (`host.exe`: a real Windows `.exe`, no `cygwin1.dll`) and then run it inside
 **mintty** (the default Cygwin terminal), Ctrl-C may not stop the
 host once a TCP session is connected. This is not a host bug — it's
 the native-binary-under-pty mismatch:

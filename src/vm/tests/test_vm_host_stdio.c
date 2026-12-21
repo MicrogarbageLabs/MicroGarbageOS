@@ -18,6 +18,7 @@
 #include "test_portable.h"
 #include "vm/vm_system.h"
 #include "vm/vm_host_stdio.h"
+#include "example_elf.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -32,6 +33,7 @@ static uint8_t g_shared[SHARED_BYTES];
 static uint8_t g_local[LOCAL_BYTES];
 
 static int load_file(const char *path, uint8_t **out_buf, size_t *out_size) {
+    if (!path) return -1;              /* not built */
     FILE *f = fopen(path, "rb");
     if (!f) return -1;
     fseek(f, 0, SEEK_END);
@@ -133,11 +135,11 @@ static int run_with_captured_stdout(const char *elf_path,
 
 HXTEST(counter_writes_to_stdout) {
     char buf[4096];
-    int n = run_with_captured_stdout("examples/02_counter/build/guest.elf",
+    int n = run_with_captured_stdout(example_elf("02_counter", "guest", "guest.elf"),
                                       /*max_cycles=*/2000,
                                       buf, sizeof(buf));
     if (n < 0) {
-        hxtests_skip("examples/02_counter/build/ not built: run ci/build.sh guests (needs clang and lld)");
+        hxtests_skip(EXAMPLE_ELF_SKIP_MSG("02_counter"));
     }
     /* Should have written several lines like "counter: N\n". */
     HXREQUIRE(n > 0);
@@ -187,7 +189,7 @@ static int run_keydump_with_input(const char *input, size_t input_len,
                                    char *out_buf, size_t out_cap) {
     uint8_t *elf = NULL;
     size_t elf_size = 0;
-    if (load_file("examples/04_keydump/build/guest.elf", &elf, &elf_size) != 0) {
+    if (load_file(example_elf("04_keydump", "guest", "guest.elf"), &elf, &elf_size) != 0) {
         return -1;
     }
 
@@ -275,7 +277,7 @@ HXTEST(sys_read_basic_characters) {
     char out[1024];
     int n = run_keydump_with_input("hiq", 3, out, sizeof(out));
     if (n < 0) {
-        hxtests_skip("examples/04_keydump/build/ not built: run ci/build.sh guests (needs clang and lld)");
+        hxtests_skip(EXAMPLE_ELF_SKIP_MSG("04_keydump"));
     }
     HXREQUIRE(strstr(out, "[68]") != NULL);
     HXREQUIRE(strstr(out, "[69]") != NULL);
@@ -292,7 +294,7 @@ HXTEST(sys_read_escape_sequences) {
     char out[1024];
     int n = run_keydump_with_input(input, sizeof(input), out, sizeof(out));
     if (n < 0) {
-        hxtests_skip("examples/04_keydump/build/ not built: run ci/build.sh guests (needs clang and lld)");
+        hxtests_skip(EXAMPLE_ELF_SKIP_MSG("04_keydump"));
     }
     HXREQUIRE(strstr(out, "[1B][5B][41]") != NULL);
     HXREQUIRE(strstr(out, "[71]") != NULL);
@@ -304,7 +306,7 @@ HXTEST(sys_read_eof_handled) {
     char out[1024];
     int n = run_keydump_with_input("", 0, out, sizeof(out));
     if (n < 0) {
-        hxtests_skip("examples/04_keydump/build/ not built: run ci/build.sh guests (needs clang and lld)");
+        hxtests_skip(EXAMPLE_ELF_SKIP_MSG("04_keydump"));
     }
     HXREQUIRE(strstr(out, "stdin closed") != NULL);
 }

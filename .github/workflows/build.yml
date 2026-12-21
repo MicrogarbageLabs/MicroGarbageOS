@@ -5,8 +5,8 @@
 #   Actions > build > Run   -> the same as the nightly, run now
 #
 # The tests (test.yml: hxci on Linux and on Windows) run first, and nothing
-# is published unless they pass. Packages, built on Linux by ci/build.sh dist
-# (the layout of microgarbage.hxproj's [package]s, as hxide dist makes them):
+# is published unless they pass. Packages, built on Linux with hxide by
+# ci/build.sh dist (microgarbage.hxproj's [package]s, and the dev kit):
 #   microgarbage-linux-x86_64.tar.gz    host, shell.elf, libmicrogarbage.a, include/, docs/
 #   microgarbage-windows-x86_64.zip     host.exe, the same, built with MinGW-w64
 #   microgarbage-devkit.tar.gz          the libraries for both, headers, the guest
@@ -25,6 +25,8 @@ permissions:
 
 env:
   HXCI_REPO: https://github.com/MicrogarbageLabs/hxci.git
+  HXUI_REPO: https://github.com/MicrogarbageLabs/hxui.git
+  HXIDE_REPO: https://github.com/MicrogarbageLabs/hxide.git
   GH_TOKEN: ${{ github.token }}
 
 jobs:
@@ -51,10 +53,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: MicrogarbageOS
-      - name: Clone hxci (for hxtests.h)
-        run: git clone --quiet --depth 1 "$HXCI_REPO" hxci
+      - name: Clone hxci (for hxtests.h), hxui and hxide
+        run: for r in "$HXCI_REPO" "$HXUI_REPO" "$HXIDE_REPO"; do git clone --quiet --depth 1 "$r"; done
       - name: Install MinGW-w64, lld and zip
         run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 lld zip
+      - name: Build hxide
+        run: |
+          make -s -C hxide
+          echo "$PWD/hxide/build/boot" >> "$GITHUB_PATH"
       - name: Build the packages
         working-directory: MicrogarbageOS
         run: ci/build.sh dist

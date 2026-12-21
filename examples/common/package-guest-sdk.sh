@@ -3,8 +3,8 @@
 #
 # Vendors the shared guest runtime + host-hook headers + mini-libc +
 # guest.ld + the guest-safe containers/math into one self-contained
-# directory, alongside a skeleton main.c and a cross-only build script.
-# The result can be copied anywhere and built with just a RISC-V cross.
+# directory, alongside a skeleton main.c and its hxide project. The result
+# can be copied anywhere and built with hxide (clang and lld).
 #
 #   ./package-guest-sdk.sh [OUT_DIR]      (default: build/guest_sdk)
 #
@@ -20,9 +20,8 @@ rm -rf "$OUT"
 mkdir -p "$OUT/include/containers" "$OUT/include/math" \
          "$OUT/src/containers" "$OUT/src/math"
 
-# Template: skeleton main.c, its hxide project, build scripts, README.
-cp "$TMPL/main.c" "$TMPL/app.hxproj" "$TMPL/build.sh" "$TMPL/build.ps1" "$TMPL/README.md" "$OUT/"
-chmod +x "$OUT/build.sh"
+# Template: skeleton main.c, its hxide project, README.
+cp "$TMPL/main.c" "$TMPL/app.hxproj" "$TMPL/README.md" "$OUT/"
 
 # Linker script.
 cp "$REPO_ROOT/examples/common/guest.ld" "$OUT/guest.ld"
@@ -43,4 +42,4 @@ cp "$REPO_ROOT"/src/math/*.c           "$OUT/src/math/"
 rm -f "$OUT/include/containers/spsc_ring.h" "$OUT/src/containers/spsc_ring.c"
 
 echo "package-guest-sdk: bundle ready -> $OUT"
-echo "  copy it anywhere, then:  cd '$OUT' && ./build.sh"
+echo "  copy it anywhere, then:  cd '$OUT' && hxide build"

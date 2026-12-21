@@ -1,15 +1,16 @@
-# Runs the unit tests through hxci (https://github.com/MicrogarbageLabs/hxci)
-# on every push and pull request, and for build.yml before a release or a
-# nightly.
+# Runs the unit tests on every push and pull request, and for build.yml
+# before a release or a nightly. Everything is built by hxide
+# (https://github.com/MicrogarbageLabs/hxide), bootstrapped here from source.
 #
-#   Linux:   ci/build.sh builds the three Linux targets' test programs (clang)
-#            under the address and undefined-behaviour sanitizers, and the
-#            RISC-V guests the VM tests load (clang + lld); hxci runs them all.
-#            The Windows targets are cross-built here with MinGW-w64.
-#   Windows: hxci.exe runs those Windows test programs natively.
+#   Linux:   ci/build.sh examples builds the library and every example (the
+#            VM's tests load the 01, 02 and 04 guests); hxide test san runs the
+#            three Linux targets' tests under the address and undefined-
+#            behaviour sanitizers. The Windows targets' tests are cross-built
+#            here with MinGW-w64.
+#   Windows: hxci.exe (https://github.com/MicrogarbageLabs/hxci) runs those
+#            Windows test programs natively.
 #
-# ci/build.sh follows microgarbage.hxproj, which is what builds locally with
-# hxide. The JUnit files and hxci's run directory are kept when a run fails.
+# The JUnit files are kept when a run fails.
 name: test
 
 on:
@@ -24,6 +25,8 @@ permissions:
 
 env:
   HXCI_REPO: https://github.com/MicrogarbageLabs/hxci.git
+  HXUI_REPO: https://github.com/MicrogarbageLabs/hxui.git
+  HXIDE_REPO: https://github.com/MicrogarbageLabs/hxide.git
 
 jobs:
   linux:
@@ -33,41 +36,49 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: MicrogarbageOS
-      - name: Clone hxci
+      - name: Clone hxci, hxui and hxide
         run: |
-          git clone --quiet --depth 1 "$HXCI_REPO" hxci
-          echo "hxci $(git -C hxci rev-parse --short HEAD)"
+          for r in "$HXCI_REPO" "$HXUI_REPO" "$HXIDE_REPO"; do git clone --quiet --depth 1 "$r"; done
+          for d in hxci hxui hxide; do echo "$d $(git -C $d rev-parse --short HEAD)"; done
       - name: Install MinGW-w64 and lld
         run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 lld
-      - name: Build hxci (Linux, and hxci.exe for the Windows job)
+      - name: Build hxide
+        run: |
+          make -s -C hxide
+          echo "$PWD/hxide/build/boot" >> "$GITHUB_PATH"
+      - name: Build hxci.exe for the Windows job
         working-directory: hxci
-        run: |
-          cc -std=c99 -O2 -o hxci $(ls src/*.c | grep -v plat_win32)
-          x86_64-w64-mingw32-gcc -std=c99 -O2 -static -o hxci.exe $(ls src/*.c | grep -v plat_posix)
-          ./hxci version
+        run: x86_64-w64-mingw32-gcc -std=c99 -O2 -static -o hxci.exe $(ls src/*.c | grep -v plat_posix)
 
-      - name: Build the guests and the Linux tests (sanitized)
+      - name: Build the library and the examples
         working-directory: MicrogarbageOS
-        run: |
-          ci/build.sh guests
-          for t in linux linux-presched linux-audio-small; do ci/build.sh $t san; done
+        run: ci/build.sh examples
       - name: Let ASan map its shadow memory
         # Newer runner kernels randomize mmap more than ASan accepts, and its
         # programs then die at startup; 28 bits is what it expects.
         run: sudo sysctl -w vm.mmap_rnd_bits=28
-      - name: Test (Linux)
+      - name: Test (Linux, sanitized)
         working-directory: MicrogarbageOS
-        run: ../hxci/hxci run --no-cache --junit build/junit-linux.xml
+        run: |
+          rc=0
+          for t in linux linux-presched linux-audio-small; do
+            hxide test san -t $t --junit build/junit-$t.xml || rc=1
+          done
+          exit $rc
 
       - name: Build the Windows tests
         working-directory: MicrogarbageOS
-        run: for t in windows windows-presched windows-audio-small; do ci/build.sh $t; done
+        env:
+          HXIDE_WINE: none    # build them only: the Windows job runs them
+        run: for t in windows windows-presched windows-audio-small; do hxide test -t $t; done
       - name: Hand the Windows tests to the Windows job
         run: |
           mkdir -p win
           cp hxci/hxci.exe win/
           cd MicrogarbageOS
-          tar cf ../win/tests.tar build/windows*/debug/*.exe examples/*/build/*.elf
+          tar cf ../win/tests.tar build/windows*/debug/*.exe \
+            examples/01_hello/dist/*/release/*.elf examples/02_counter/dist/*/release/*.elf \
+            examples/04_keydump/dist/*/release/*.elf
       - uses: actions/upload-artifact@v7
         with:
           name: windows-tests
@@ -78,9 +89,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: hxci-results-linux
-          path: |
-            MicrogarbageOS/build/junit-linux.xml
-            MicrogarbageOS/build/hxci_temp/runs/
+          path: MicrogarbageOS/build/junit-*.xml
           if-no-files-found: ignore
 
   windows:

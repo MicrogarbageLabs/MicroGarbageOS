@@ -95,10 +95,8 @@ made that not work under preemption, now addressed:
 **Validated** end-to-end on native Windows: a parent guest spawning
 `/host/hello.elf` under the preemptive backend — the child runs as its own
 dynamically-created task, prints, exits; the parent reaps the exit code and
-resumes; clean shutdown, no deadlock. Reproduce with the preemptive shell
-(`GARBAGE_PREEMPTIVE=1 ./build-win.sh`, then `run /host/hello.elf` from a real
-terminal) or a minimal host that mounts `host_files/` and loads a spawning
-parent guest. (`test_vm_host_fs.c`'s spawn test drives the syscall directly
+resumes; clean shutdown, no deadlock. Reproduce it with a minimal host
+that mounts `host_files/` and loads a spawning parent guest. (`test_vm_host_fs.c`'s spawn test drives the syscall directly
 without a running scheduler, so it covers the cooperative path only.)
 
 ## The proof (build & run)
@@ -109,18 +107,10 @@ build it in preemptive mode and the same guests now exchange messages via
 `presched_block`/`presched_wake` instead of the cooperative fast path.
 
 ```
-# from repo root, with mingw-w64 + the build env (see the toolchain note)
-gcc -std=c11 -Wall -Wextra -pedantic -DGARBAGE_SCHED_MODE=1 -I include \
-    -o examples/03_mailbox/build/host_pre.exe \
-    examples/03_mailbox/host.c \
-    src/vm/vm_core.c src/vm/vm_loader.c src/vm/vm_ecall.c \
-    src/vm/vm_ecall_handlers.c src/vm/vm_mailbox.c src/vm/vm_sched.c \
-    src/vm/vm_sched_ops_coop.c src/vm/vm_sched_ops_pre.c src/vm/vm_system.c \
-    src/vm/vm_host_stdio.c src/vm/vm_host_stdio_win32.c \
-    src/vm/vm_host_platform.c src/vm/vm_host_tui.c src/vm/presched.c \
-    src/memory/bump.c src/memory/slab_stack.c \
-    src/containers/fifo_queue.c src/containers/ring_buffer.c -lpthread
-( cd examples/03_mailbox && ./build/host_pre.exe )   # expect: consumer got 0..9, done
+hxide build release -t linux-presched        # at the top: libmicrogarbage-presched.a
+cd examples/03_mailbox
+hxide build --all-targets                    # host-presched is the preemptive host
+./dist/host-presched/debug/mailbox           # expect: consumer got 0..9, done
 ```
 
 ## Validation boundary (honest)

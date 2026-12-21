@@ -5,8 +5,7 @@
  * which zeroes BSS, wires up stdio, and calls your main(). You reach
  * the host through the headers below.
  *
- * Build:   ./build.sh            (or build.ps1 on Windows PowerShell)
- *          needs only a RISC-V cross compiler.
+ * Build:   hxide build           (app.hxproj; needs clang and lld)
  * Run:     copy the resulting app.elf where your host can load it
  *          (e.g. a microgarbage shell's /host dir), then `run app.elf`.
  *
@@ -15,7 +14,7 @@
 #include "vm_runtime.h"   /* host hooks: SYS_*, _vm_sysN, exit, spawn, time, rand */
 #include <stdio.h>        /* mini-libc: printf/puts/fopen... routed to the host  */
 
-/* Other host hooks available (uncomment + see build.sh MODULES for tools):
+/* Other host hooks available (uncomment; the tools are opt-in in app.hxproj):
  *   #include "tui.h"                       extended-char TUI + PuTTY mouse
  *   #include "audio.h"                      mixer / SFX / music / FFT meter
  *   #include "fs.h"                          files + directories (open/read/readdir/mkdir)

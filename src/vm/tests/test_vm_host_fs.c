@@ -33,6 +33,7 @@
 #include "vm/vm_host_fs.h"
 #include "vm/vm_ecall.h"
 #include "vm/vm_core.h"
+#include "example_elf.h"
 #include "storage/trashfs.h"
 
 #include <stdio.h>
@@ -377,17 +378,8 @@ static const char *locate_minimal_elf(void) {
         FILE *f = fopen(env, "rb");
         if (f) { fclose(f); return env; }
     }
-    /* 2. Standard checked-in path, run from repo root. */
-    static const char *candidates[] = {
-        "examples/01_hello/build/guest_minimal.elf",
-        "../examples/01_hello/build/guest_minimal.elf",
-        "../../examples/01_hello/build/guest_minimal.elf",
-    };
-    for (size_t i = 0; i < sizeof(candidates) / sizeof(*candidates); i++) {
-        FILE *f = fopen(candidates[i], "rb");
-        if (f) { fclose(f); return candidates[i]; }
-    }
-    return NULL;
+    /* 2. The 01_hello example's build (example_elf.h). */
+    return example_elf("01_hello", "guest-minimal", "guest_minimal.elf");
 }
 
 /* Read a host file into a freshly malloc'd buffer. Caller frees. */

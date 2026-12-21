@@ -35,7 +35,9 @@ hxide build --all-targets
 ./dist/host/debug/mailbox
 ```
 
-`dist/host-windows/debug/mailbox.exe` is the same host for Windows. It needs the
+`dist/host-windows/debug/mailbox.exe` is the same host for Windows, and
+`dist/host-presched/debug/mailbox` the Linux host on the preemptive scheduler
+(it links `libmicrogarbage-presched.a`). It needs the
 library: the kit has it in `lib/`, and in the repo it's `hxide build release -t linux`
 (or `-t windows`) at the top. See [the examples' README](../README.md).
 

@@ -48,14 +48,9 @@ laziness.
 ### Opting out of -Werror
 
 A newer or stricter toolchain can flag something we don't see (this
-genuinely happens — compilers add warnings over time). To get a
-building tree on such a toolchain:
-
-- Native Windows (`build-win.ps1`): `.\build-win.ps1 -NoWerror`
-
-hxide (`microgarbage.hxproj` and the examples' projects) and `ci/build.sh`
-don't use `-Werror`,
-but CI expects a build with no warnings: fix any it reports.
+genuinely happens — compilers add warnings over time). hxide's projects (`microgarbage.hxproj` and the examples') don't use
+`-Werror`, so such a tree still builds, but CI expects a build with no
+warnings: fix any it reports.
 
 If you hit this, please open an issue with the warning text and your
 compiler version — that's a real portability signal worth fixing at
@@ -72,8 +67,8 @@ the source.
   (e.g. STM32) starts from `platform_stub.c`.
 - `examples/` — runnable hosts; `05_shell` is the main one.
 - `microgarbage.hxproj` — the hxide project: one target per platform
-  and kernel variant. `ci/build.sh` builds the same targets without
-  hxide, for CI; when you change one, change the other.
+  and kernel variant. Each example has its own (`examples/*/*.hxproj`),
+  and CI builds them all with hxide (`ci/build.sh`).
 
 ## Testing
 
@@ -104,7 +99,9 @@ having run first; one that needs another's output says so with
 them sanitized (`hxide test san -t linux`, as CI does) and run
 `hxci run` (see `README.md`). CI fails on any sanitizer report, so run
 the `san` config before pushing a change to C code. The VM tests that load real
-guest ELFs skip themselves until `ci/build.sh guests` has built them.
+guest ELFs skip themselves until their examples are built
+(`ci/build.sh examples`, or `hxide build release --all-targets` in
+`examples/01_hello`, `02_counter` and `04_keydump`).
 
 A test file goes in the target whose kernel build it needs: most in
 `linux`/`windows`, the preemptive scheduler's in `*-presched`, the
