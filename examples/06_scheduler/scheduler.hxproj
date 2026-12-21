@@ -1,0 +1,23 @@
+# 06_scheduler -- the preemptive scheduler on its own: native tasks, no guests.
+#
+#   host            scheduler_demo for Linux
+#   host-windows    scheduler_demo.exe, cross-compiled with MinGW-w64
+#
+# Links the kit's lib/<platform>/libmicrogarbage.a (in the repo, the library
+# hxide builds: hxide build release -t linux, or -t windows, at the top).
+
+name    = scheduler_demo
+std.c   = c11
+incdir  = ../../include
+cflags  = -Wall -Wextra
+
+[target host]
+main    = host.c
+ldflags = -L../../lib/linux-x86_64 -L../../dist/linux/release
+libs    = microgarbage m pthread
+
+[target host-windows]
+main    = host.c
+cc      = x86_64-w64-mingw32-gcc
+ldflags = -static -L../../lib/windows-x86_64 -L../../dist/windows/release
+libs    = microgarbage m pthread winmm ws2_32 ole32

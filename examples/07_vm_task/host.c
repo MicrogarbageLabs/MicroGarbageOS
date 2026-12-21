@@ -12,7 +12,7 @@
  * The VmCpu is owned by exactly one task thread (never shared) — the
  * single-thread-ownership invariant the VM core requires.
  *
- * Build:  ./build.sh run     Link: -lrt -lpthread (POSIX)
+ * Build:  vm_task.hxproj     (hxide build --all-targets)
  *
  * Public domain (CC0). No warranty.
  */
@@ -75,7 +75,9 @@ static void native_task(void *arg) {
 }
 
 int main(int argc, char **argv) {
-    FILE *f = fopen(argc > 1 ? argv[1] : "guest.elf", "rb");
+    const char *path = argc > 1 ? argv[1] : "dist/guest/debug/guest.elf";
+    FILE *f = fopen(path, "rb");
+    if (!f) { printf("vm_task: cannot open %s\n", path); return 1; }
     size_t n = fread(g_elf, 1, sizeof g_elf, f); fclose(f);
 
     static uint8_t region[2*1024*1024];

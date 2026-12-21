@@ -2,7 +2,7 @@
  * riscv64-unknown-elf-gcc with -march=rv32imc.
  *
  * The ELF is loaded as binary data at build time via objcopy
- * (the .elf is built by examples/01_hello/build.sh). For this test we read it
+ * (the .elf is built by ci/build.sh guests). For this test we read it
  * from disk at run time, since the test build doesn't have
  * a Makefile yet — we just keep the .elf checked in.
  *
@@ -56,7 +56,7 @@ HXTEST(hello_elf_runs_and_exits) {
     uint8_t *elf = NULL;
     size_t elf_size = 0;
     if (load_file("examples/01_hello/build/guest_minimal.elf", &elf, &elf_size) != 0) {
-        hxtests_skip("examples/01_hello/build/ not built: run examples/01_hello/build.sh (needs a RISC-V gcc)");
+        hxtests_skip("examples/01_hello/build/ not built: run ci/build.sh guests (needs clang and lld)");
     }
 
     VmSystem sys;
@@ -117,7 +117,7 @@ HXTEST(hello2_factorial_runs) {
     uint8_t *elf = NULL;
     size_t elf_size = 0;
     if (load_file("examples/01_hello/build/guest_factorial.elf", &elf, &elf_size) != 0) {
-        hxtests_skip("examples/01_hello/build/ not built: run examples/01_hello/build.sh (needs a RISC-V gcc)");
+        hxtests_skip("examples/01_hello/build/ not built: run ci/build.sh guests (needs clang and lld)");
     }
 
     VmSystem sys;
@@ -166,7 +166,7 @@ HXTEST(hello3_sum_of_squares_runs) {
     uint8_t *elf = NULL;
     size_t elf_size = 0;
     if (load_file("examples/01_hello/build/guest_squares.elf", &elf, &elf_size) != 0) {
-        hxtests_skip("examples/01_hello/build/ not built: run examples/01_hello/build.sh (needs a RISC-V gcc)");
+        hxtests_skip("examples/01_hello/build/ not built: run ci/build.sh guests (needs clang and lld)");
     }
 
     VmSystem sys;
@@ -220,7 +220,7 @@ HXTEST(stepped_halt_unloads_vm) {
     size_t elf_size = 0;
     if (load_file("examples/01_hello/build/guest_minimal.elf",
                   &elf, &elf_size) != 0) {
-        hxtests_skip("examples/01_hello/build/ not built: run examples/01_hello/build.sh (needs a RISC-V gcc)");
+        hxtests_skip("examples/01_hello/build/ not built: run ci/build.sh guests (needs clang and lld)");
     }
 
     VmSystem sys;

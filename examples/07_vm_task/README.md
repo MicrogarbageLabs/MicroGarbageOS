@@ -30,16 +30,19 @@ ECALLs are handled **in the VM task's own thread** (here, just `SYS_EXIT`)
 why ECALL handlers touching shared state need real concurrency safety
 (Step 5's audit).
 
-## Build & run
+## Build and run
+
+Open `vm_task.hxproj` in hxide, Build All Targets, then run the host (F5).
+Or, in this folder:
 
 ```
-./build.sh run
+hxide build --all-targets
+./dist/host/debug/vm_task
 ```
 
-`guest.elf` is checked in; it's rebuilt only if a RISC-V cross-compiler
-(`riscv64-unknown-elf-gcc` / `riscv-none-elf-gcc`) is present. The host
-needs a C compiler and, on Linux, `-lpthread -lrt` (added automatically);
-native Windows uses Win32 threads (build with mingw).
+`dist/host-windows/debug/vm_task.exe` is the same host for Windows. It needs the
+library: the kit has it in `lib/`, and in the repo it's `hxide build release -t linux`
+(or `-t windows`) at the top. See [the examples' README](../README.md).
 
 ## Where this sits
 

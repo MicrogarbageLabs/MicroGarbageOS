@@ -1,6 +1,6 @@
 /* host_files_src/memdemo.c — slab allocator demo guest.
  *
- * Built into host_files/memdemo.elf by the shell's build.sh.
+ * Built into host_files/memdemo.elf by apps.hxproj (hxide dist).
  * Run from inside the shell with:
  *
  *     run /host/memdemo.elf

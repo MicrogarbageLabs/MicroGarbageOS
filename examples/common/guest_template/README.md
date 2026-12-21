@@ -2,10 +2,20 @@
 
 A self-contained skeleton for a microgarbage VM guest (RV32IMC). **Copy
 this whole directory anywhere**, edit `main.c`, and build — you only need
-a RISC-V cross compiler (`riscv64-unknown-elf-gcc` or `riscv-none-elf-gcc`).
+clang and lld (with hxide), or a RISC-V GCC (with the scripts).
 No microgarbage repo or host toolchain required; everything is vendored here.
 
 ## Build
+
+With hxide (clang and lld cross-compile; no RISC-V GCC needed):
+
+```sh
+hxide build            # dist/debug/app.elf
+hxide build release    # dist/release/app.elf
+```
+
+Or open `app.hxproj` in hxide. Without hxide, the scripts use a
+RISC-V GCC (`riscv64-unknown-elf-gcc` or `riscv-none-elf-gcc`):
 
 ```sh
 ./build.sh        # bash: Linux / macOS / MSYS2 / Cygwin
@@ -14,7 +24,7 @@ No microgarbage repo or host toolchain required; everything is vendored here.
 .\build.ps1       # Windows PowerShell
 ```
 
-Produces `app.elf`. Copy it where your host loads guests (e.g. a
+They make `app.elf`. Copy it where your host loads guests (e.g. a
 microgarbage shell's `/host` directory) and `run app.elf`.
 
 ## Layout
@@ -34,7 +44,9 @@ microgarbage shell's `/host` directory) and `run app.elf`.
 ## Optional tools (containers / math)
 
 They're opt-in so unused code isn't linked. Add module paths to the
-`MODULES` line in `build.sh` (or `$Modules` in `build.ps1`):
+`MODULES` line in `build.sh` (or `$Modules` in `build.ps1`). In hxide,
+tick the file in the project window, or add a line to `app.hxproj` such
+as `exclude = !src/containers/ring_buffer.c`. For the scripts:
 
 ```sh
 MODULES=(containers/ring_buffer math/fixed_point)

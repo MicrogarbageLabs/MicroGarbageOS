@@ -105,7 +105,9 @@ exclude = examples/05_shell/shell.c examples/05_shell/audio_stress.c examples/05
 
 # ---- Packages: hxide dist (run ci/build.sh guests first for shell.elf) ----
 # The release build of the shell host with its shell, the library and its
-# headers. CI makes the same with ci/build.sh dist, for releases and nightlies.
+# headers. CI makes the same with ci/build.sh dist, for releases and nightlies,
+# and the dev kit beside them (ci/build.sh devkit, docs/devkit.md): its layout
+# (lib/<platform>/, the guest SDK) is more than a [package] can say.
 
 [package linux]
 targets = shell linux

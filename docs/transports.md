@@ -121,8 +121,8 @@ simultaneous sessions (see Multi-session below).
 - Sets `TCP_NODELAY` for low-latency interactive use
 - Sets `SO_REUSEADDR` for quick restarts
 
-Build: native Windows requires `-lws2_32`. The Linux `build.sh`
-auto-detects MSYS/MINGW environments and links it.
+Build: native Windows requires `-lws2_32`; the Windows targets of
+`microgarbage.hxproj` and `shell.hxproj` link it.
 
 #### Stopping the host (Ctrl-C) — native build under mintty
 
@@ -154,7 +154,7 @@ Fixes, in order of preference:
 The native host prints a one-line NOTE at startup when it detects it
 has no real console, as a reminder.
 
-(The Cygwin `build.sh` build — linked against `cygwin1.dll` — does
+(A Cygwin build — linked against `cygwin1.dll` — does
 participate in Cygwin signals, so Ctrl-C under mintty behaves
 normally there. The tradeoff is a Cygwin-DLL dependency rather than
 a standalone `.exe`.)

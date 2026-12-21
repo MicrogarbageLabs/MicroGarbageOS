@@ -133,15 +133,6 @@ static inline int sys_close(int fd) {
     return a0;
 }
 
-static inline int sys_lseek(int fd, int off, int whence) {
-    register int a0 asm("a0") = fd;
-    register int a1 asm("a1") = off;
-    register int a2 asm("a2") = whence;
-    register int a7 asm("a7") = SYS_LSEEK;
-    asm volatile ("ecall" : "+r"(a0) : "r"(a1), "r"(a2), "r"(a7) : "memory");
-    return a0;
-}
-
 static inline int sys_mkdirat(int dirfd, const char *path, unsigned mode) {
     register int      a0 asm("a0") = dirfd;
     register unsigned a1 asm("a1") = (unsigned)(unsigned long)path;
@@ -166,11 +157,6 @@ static inline int sys_readdir(int fd, Dirent *out) {
     register int      a7 asm("a7") = SYS_READDIR;
     asm volatile ("ecall" : "+r"(a0) : "r"(a1), "r"(a7) : "memory");
     return a0;
-}
-
-static inline void sys_yield(void) {
-    register int a7 asm("a7") = SYS_YIELD;
-    asm volatile ("ecall" : : "r"(a7) : "memory");
 }
 
 /* Block this VM for `n` ticks (host ticks are wall-clock ms, so

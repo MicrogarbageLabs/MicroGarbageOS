@@ -96,6 +96,14 @@ cd microgarbage-linux-x86_64
 filesystem; `vm.cfg.example` shows the host's settings (memory sizes,
 mounts, transports).
 
+To write apps, or hosts of your own, take the dev kit,
+`microgarbage-devkit.tar.gz`, from the same release: the library for
+Linux and Windows with its headers, the guest runtime and linker
+script, a template for an app, and the examples, each an hxide
+project. It has none of the OS's source and needs only hxide, clang
+and lld (and MinGW-w64 for the Windows hosts); its
+[README](docs/devkit.md) says how.
+
 ## Building
 
 The OS builds with [hxide](https://github.com/MicrogarbageLabs/hxide),
@@ -126,9 +134,10 @@ undefined-behaviour sanitizers).
 
 The apps are RISC-V. `ci/build.sh guests` builds the shell and the
 examples' guests with clang and lld (no RISC-V gcc needed) into
-`examples/*/build/`; the examples' own `build.sh` scripts and
-`build-win.ps1` do the same with a RISC-V gcc and embed the shell in
-the host.
+`examples/*/build/`, where the VM's tests look for them;
+`build-win.ps1` builds them with a RISC-V gcc and embeds the shell in
+the host. Each example is an hxide project of its own, host and
+guests: see [examples/README.md](examples/README.md).
 
 `ci/build.sh` builds every target with plain compilers, following
 `microgarbage.hxproj`, for CI machines that don't have hxide:
@@ -166,8 +175,9 @@ ones in the `san` config by `hxci.toml` (build them first with
   release; every night at 06:00 UTC, if anything changed, the
   `nightly` pre-release is replaced. Both run the tests first and
   publish nothing unless they pass, then attach
-  `microgarbage-linux-x86_64.tar.gz` and
-  `microgarbage-windows-x86_64.zip`.
+  `microgarbage-linux-x86_64.tar.gz`,
+  `microgarbage-windows-x86_64.zip` and the dev kit,
+  `microgarbage-devkit.tar.gz` (`ci/build.sh devkit`).
 
 ## Layout
 
@@ -199,10 +209,11 @@ An app is a freestanding RV32IMC C program linked with
 `examples/common/guest.ld`. `examples/common/guest/` is the SDK:
 `vm_runtime.h` (syscalls), `fs.h`, `tui.h`, `audio.h`, and a small libc
 (`stdio.h`, `stdlib.h`, `string.h`, `time.h`).
-`examples/common/guest_template/` is a starting point, and
-`examples/05_shell/host_files_src/` has a dozen small apps (snake, a
-music player, a file-system demo). Copy the result into the host's
-`host_files/` and run it from the shell.
+`examples/common/guest_template/` is a starting point (the dev kit's
+`guest-sdk/`), and `examples/05_shell/host_files_src/` has a dozen small
+apps (snake, a music player, a file-system demo). They're hxide
+projects, cross-compiled by clang and linked by lld. Copy the result
+into the host's `host_files/` and run it from the shell.
 
 ## Kernel building blocks
 

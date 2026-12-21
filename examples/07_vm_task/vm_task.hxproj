@@ -1,0 +1,39 @@
+# 07_vm_task -- one guest run as a preemptive task, time-sliced against a native one.
+#
+#   host            vm_task for Linux
+#   host-windows    vm_task.exe, cross-compiled with MinGW-w64
+#   guest           guest.elf
+#
+# The host links the kit's lib/<platform>/libmicrogarbage.a (in the repo, the
+# library hxide builds: hxide build release -t linux, or -t windows, at the top).
+# Guests are cross-compiled by clang and linked by lld (no RISC-V GCC needed),
+# with ../common/guest.ld. Build All Targets, then run the host (F5).
+
+name    = vm_task
+std.c   = c11
+incdir  = ../../include
+cflags  = -Wall -Wextra
+
+[target host]
+main    = host.c
+exclude = guest.c
+ldflags = -L../../lib/linux-x86_64 -L../../dist/linux/release
+libs    = microgarbage m pthread
+args    = dist/guest/debug/guest.elf
+
+[target host-windows]
+main    = host.c
+exclude = guest.c
+cc      = x86_64-w64-mingw32-gcc
+ldflags = -static -L../../lib/windows-x86_64 -L../../dist/windows/release
+libs    = microgarbage m pthread winmm ws2_32 ole32
+args    = dist/guest/debug/guest.elf
+
+[target guest]
+name    = guest.elf
+main    = guest.c
+exclude = host.c
+cc      = clang
+std.c   = gnu11                       # asm() in the syscall wrappers
+cflags  = --target=riscv32-unknown-elf -march=rv32imc -mabi=ilp32 -ffreestanding -ffunction-sections -fdata-sections
+ldflags = --target=riscv32-unknown-elf -nostdlib -fuse-ld=lld -Wl,--gc-sections -Wl,-T,../common/guest.ld

@@ -1,6 +1,6 @@
 /* host_files_src/hello.c — sample spawnable guest.
  *
- * Built into host_files/hello.elf by the shell's build.sh.
+ * Built into host_files/hello.elf by apps.hxproj (hxide dist).
  * Run from inside the shell with:
  *
  *     run /host/hello.elf

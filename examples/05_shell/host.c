@@ -385,8 +385,8 @@ int main(int argc, char **argv) {
      * mount, and returns. */
     if (!host_mounts_install(&hc, &g_trashfs_vol,
                              TRASHFS_REGION_BYTES / 1024,
-                             host_fs_root, host_fs_writable,
-                             host_fs_disabled)) {
+                             host_fs_root, host_fs_root_explicit,
+                             host_fs_writable, host_fs_disabled)) {
         return 1;
     }
 

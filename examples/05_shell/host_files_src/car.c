@@ -107,7 +107,6 @@ static int   g_score = 0;
 static int   g_distance = 0;          /* increments every scroll */
 static int   g_speed = 1;             /* rows per frame */
 static bool  g_dead = false;
-static int   g_death_frames = 0;      /* count frames after death for end screen */
 
 /* Road bend state */
 static int   g_bend_target_center = COLS / 2;  /* where the road *wants* to be */
@@ -506,12 +505,6 @@ static int car_top_world_row(void) {
 
 static int car_bot_world_row(void) {
     return g_car_row - GAME_TOP;
-}
-
-static bool car_overlaps_col(int col) {
-    int left = g_car_col - CAR_WIDTH / 2;
-    int right = left + CAR_WIDTH - 1;
-    return col >= left && col <= right;
 }
 
 static void check_collisions(void) {

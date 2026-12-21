@@ -23,7 +23,7 @@
 #include <signal.h>
 
 #define SHARED_BYTES  (64 * 1024)
-#define LOCAL_BYTES   (64 * 1024)
+#define LOCAL_BYTES   (32 * 1024)
 
 static uint8_t g_shared[SHARED_BYTES];
 static uint8_t g_local[LOCAL_BYTES];
@@ -52,13 +52,10 @@ static int load_file(const char *path, uint8_t **out_buf, size_t *out_size) {
 }
 
 int main(int argc, char **argv) {
-    const char *elf_path = (argc >= 2) ? argv[1] : "build/guest.elf";
+    const char *elf_path = (argc >= 2) ? argv[1] : "dist/guest/debug/guest.elf";
 
     /* Install SIGINT handler. */
-    struct sigaction sa;
-    memset(&sa, 0, sizeof(sa));
-    sa.sa_handler = on_sigint;
-    sigaction(SIGINT, &sa, NULL);
+    signal(SIGINT, on_sigint);   /* plain C: Linux and Windows alike */
 
     uint8_t *elf = NULL;
     size_t elf_size = 0;

@@ -27,17 +27,23 @@ the preemptive backend; see `docs/execution-model.md` §7):
 This is the full preemptive backend through Step 3 (see
 `docs/execution-model.md` §7 and `docs/scheduler-step3-rework.md`).
 
-## Build & run
+## Build and run
+
+Open `scheduler.hxproj` in hxide, Build All Targets, then run the host (F5).
+Or, in this folder:
 
 ```
-./build.sh run
+hxide build --all-targets
+./dist/host/debug/scheduler_demo
 ```
 
-Requires a C compiler and, on Linux, POSIX threads + realtime timer
-(`-lpthread -lrt`, added automatically). On native Windows the scheduler
-uses Win32 threads (`SuspendThread`/`ResumeThread`); build with the mingw
-toolchain — the demo's scheduler logic is the same, the preemption
-primitive differs per platform.
+`dist/host-windows/debug/scheduler_demo.exe` is the same host for Windows. It needs the
+library: the kit has it in `lib/`, and in the repo it's `hxide build release -t linux`
+(or `-t windows`) at the top. See [the examples' README](../README.md).
+
+There are no guests here. On Linux the scheduler preempts with a timer
+signal; on Windows it uses Win32 threads (`SuspendThread`/`ResumeThread`).
+The demo is the same; only the preemption primitive differs.
 
 ## Platform / porting
 

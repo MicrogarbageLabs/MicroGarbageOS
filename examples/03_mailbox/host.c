@@ -24,7 +24,7 @@
 /* Local arena needs to fit two VmCpus + two mailboxes + two
  * data regions + a bit of overhead. We size generously. */
 #define SHARED_BYTES  (64 * 1024)
-#define LOCAL_BYTES   (128 * 1024)
+#define LOCAL_BYTES   (64 * 1024)
 
 static uint8_t g_shared[SHARED_BYTES];
 static uint8_t g_local[LOCAL_BYTES];
@@ -45,12 +45,15 @@ static int load_file(const char *path, uint8_t **out_buf, size_t *out_size) {
     return 0;
 }
 
-int main(void) {
-    /* 1. Load both ELFs. */
+int main(int argc, char **argv) {
+    /* 1. Load both ELFs: the producer and the consumer, from the command
+     *    line or where hxide builds them. */
+    const char *producer_path = argc > 2 ? argv[1] : "dist/producer/debug/producer.elf";
+    const char *consumer_path = argc > 2 ? argv[2] : "dist/consumer/debug/consumer.elf";
     uint8_t *producer_elf = NULL, *consumer_elf = NULL;
     size_t producer_size = 0, consumer_size = 0;
-    if (load_file("build/producer.elf", &producer_elf, &producer_size) != 0) return 1;
-    if (load_file("build/consumer.elf", &consumer_elf, &consumer_size) != 0) return 1;
+    if (load_file(producer_path, &producer_elf, &producer_size) != 0) return 1;
+    if (load_file(consumer_path, &consumer_elf, &consumer_size) != 0) return 1;
 
     /* 2. Initialize the system. */
     VmSystem sys;

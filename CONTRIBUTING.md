@@ -51,10 +51,10 @@ A newer or stricter toolchain can flag something we don't see (this
 genuinely happens — compilers add warnings over time). To get a
 building tree on such a toolchain:
 
-- POSIX / Cygwin (`build.sh`, via `vm_objs.sh`): `WERROR=0 ./build.sh`
 - Native Windows (`build-win.ps1`): `.\build-win.ps1 -NoWerror`
 
-hxide (`microgarbage.hxproj`) and `ci/build.sh` don't use `-Werror`,
+hxide (`microgarbage.hxproj` and the examples' projects) and `ci/build.sh`
+don't use `-Werror`,
 but CI expects a build with no warnings: fix any it reports.
 
 If you hit this, please open an issue with the warning text and your

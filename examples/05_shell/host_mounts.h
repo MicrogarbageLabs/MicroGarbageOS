@@ -34,6 +34,7 @@ bool host_mounts_install(const HostConfig *hc,
                          TrashfsVolume   *trash_vol,
                          uint32_t         trash_region_kb,
                          const char      *host_fs_root,
+                         bool             host_fs_root_explicit,
                          bool             host_fs_writable,
                          bool             host_fs_disabled);
 

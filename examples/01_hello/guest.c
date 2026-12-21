@@ -11,7 +11,7 @@
  *       -nostdlib -nostartfiles -ffreestanding -O2 \
  *       -Wl,-T,../common/guest.ld -o build/guest.elf guest.c
  *
- * The build.sh in this directory does this for you.
+ * hello.hxproj does the same with clang and lld (the guest target).
  *
  * Public domain (CC0). No warranty.
  */

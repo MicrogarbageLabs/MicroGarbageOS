@@ -1,0 +1,47 @@
+# 05_shell -- the OS as a program: an interactive shell over a RAM disk (/td0)
+# and a folder of the host's (/host), which runs other programs from it.
+#
+#   host            the host for Linux (host shell.elf starts the shell)
+#   host-windows    host.exe, cross-compiled with MinGW-w64
+#   shell           shell.elf, the shell itself: a guest like any other
+#
+# The programs to run from the shell (snake, fsdemo, ...) are a project of
+# their own: host_files_src/apps.hxproj. Its hxide dist puts them in
+# host_files_src/dist/packages/host_files/, which the host's args mount as
+# /host, so "run /host/snake.elf" works once both are built.
+#
+# The host links the kit's lib/<platform>/libmicrogarbage.a (in the repo, the
+# library hxide builds: hxide build release -t linux, or -t windows, at the top).
+# The shell is cross-compiled by clang and linked by lld, with ../common/guest.ld.
+
+name    = host
+std.c   = c11
+incdir  = ../../include
+cflags  = -Wall -Wextra
+exclude = host_files_src/ tools/ host_files/
+exclude = audio_stress.c transport_template.c   # a stress harness, and a template to copy
+
+[target host]
+main    = host.c
+exclude = shell.c
+ldflags = -L../../lib/linux-x86_64 -L../../dist/linux/release
+libs    = microgarbage m pthread
+args    = dist/shell/debug/shell.elf --host-fs=host_files_src/dist/packages/host_files
+
+[target host-windows]
+main    = host.c
+exclude = shell.c
+cc      = x86_64-w64-mingw32-gcc
+defines = __USE_MINGW_ANSI_STDIO=1
+ldflags = -static -L../../lib/windows-x86_64 -L../../dist/windows/release
+libs    = microgarbage m pthread winmm ws2_32 ole32
+args    = dist/shell/debug/shell.elf --host-fs=host_files_src/dist/packages/host_files
+
+[target shell]
+name    = shell.elf
+main    = shell.c
+exclude = *.c !shell.c
+cc      = clang
+std.c   = gnu11                       # asm() in the syscall wrappers
+cflags  = --target=riscv32-unknown-elf -march=rv32imc -mabi=ilp32 -ffreestanding -ffunction-sections -fdata-sections
+ldflags = --target=riscv32-unknown-elf -nostdlib -fuse-ld=lld -Wl,--gc-sections -Wl,-T,../common/guest.ld

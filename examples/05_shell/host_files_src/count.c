@@ -1,6 +1,6 @@
 /* host_files_src/count.c — sample spawnable guest.
  *
- * Built into host_files/count.elf by the shell's build.sh.
+ * Built into host_files/count.elf by apps.hxproj (hxide dist).
  * Run from inside the shell with:
  *
  *     run /host/count.elf

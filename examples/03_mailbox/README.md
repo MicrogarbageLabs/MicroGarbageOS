@@ -27,20 +27,22 @@ sending typed messages to each other's mailboxes.
 
 ## Build and run
 
-```
-./build.sh run
-```
-
-Expected output:
+Open `mailbox.hxproj` in hxide, Build All Targets, then run the host (F5).
+Or, in this folder:
 
 ```
-03_mailbox: compiling host...
-03_mailbox: compiling producer (RV32IMC)...
-03_mailbox: compiling consumer (RV32IMC)...
-03_mailbox: built. To run:
-    .../examples/03_mailbox/build/host
+hxide build --all-targets
+./dist/host/debug/mailbox
+```
 
-03_mailbox: ===== running =====
+`dist/host-windows/debug/mailbox.exe` is the same host for Windows. It needs the
+library: the kit has it in `lib/`, and in the repo it's `hxide build release -t linux`
+(or `-t windows`) at the top. See [the examples' README](../README.md).
+
+The host takes the producer and the consumer as arguments, and defaults
+to where hxide builds them. Expected output:
+
+```
 host: loaded producer (vm 0) and consumer (vm 1)
 host: running until both halt...
 
@@ -64,7 +66,8 @@ happen.
 - `host.c` — loads both guests, runs the scheduler until both halt
 - `producer.c` — sends 10 counter values to VM 1
 - `consumer.c` — whitelists VM 0, receives 10 messages, prints
-- `build.sh` — compiles all three, optionally runs
+- `mailbox.hxproj` — the hxide project: the host for Linux and Windows,
+  the producer and the consumer
 
 ## What's next
 

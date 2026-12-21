@@ -137,7 +137,7 @@ HXTEST(counter_writes_to_stdout) {
                                       /*max_cycles=*/2000,
                                       buf, sizeof(buf));
     if (n < 0) {
-        hxtests_skip("examples/02_counter/build/ not built: run examples/02_counter/build.sh (needs a RISC-V gcc)");
+        hxtests_skip("examples/02_counter/build/ not built: run ci/build.sh guests (needs clang and lld)");
     }
     /* Should have written several lines like "counter: N\n". */
     HXREQUIRE(n > 0);
@@ -275,7 +275,7 @@ HXTEST(sys_read_basic_characters) {
     char out[1024];
     int n = run_keydump_with_input("hiq", 3, out, sizeof(out));
     if (n < 0) {
-        hxtests_skip("examples/04_keydump/build/ not built: run examples/04_keydump/build.sh (needs a RISC-V gcc)");
+        hxtests_skip("examples/04_keydump/build/ not built: run ci/build.sh guests (needs clang and lld)");
     }
     HXREQUIRE(strstr(out, "[68]") != NULL);
     HXREQUIRE(strstr(out, "[69]") != NULL);
@@ -292,7 +292,7 @@ HXTEST(sys_read_escape_sequences) {
     char out[1024];
     int n = run_keydump_with_input(input, sizeof(input), out, sizeof(out));
     if (n < 0) {
-        hxtests_skip("examples/04_keydump/build/ not built: run examples/04_keydump/build.sh (needs a RISC-V gcc)");
+        hxtests_skip("examples/04_keydump/build/ not built: run ci/build.sh guests (needs clang and lld)");
     }
     HXREQUIRE(strstr(out, "[1B][5B][41]") != NULL);
     HXREQUIRE(strstr(out, "[71]") != NULL);
@@ -304,7 +304,7 @@ HXTEST(sys_read_eof_handled) {
     char out[1024];
     int n = run_keydump_with_input("", 0, out, sizeof(out));
     if (n < 0) {
-        hxtests_skip("examples/04_keydump/build/ not built: run examples/04_keydump/build.sh (needs a RISC-V gcc)");
+        hxtests_skip("examples/04_keydump/build/ not built: run ci/build.sh guests (needs clang and lld)");
     }
     HXREQUIRE(strstr(out, "stdin closed") != NULL);
 }

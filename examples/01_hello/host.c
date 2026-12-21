@@ -29,7 +29,7 @@
  * --------------------------------------------------------------- */
 
 #define SHARED_BYTES  (64 * 1024)   /* SYS_ALLOC backs into this  */
-#define LOCAL_BYTES   (64 * 1024)   /* VmCpu structs, code, data  */
+#define LOCAL_BYTES   (32 * 1024)   /* VmCpu structs, code, data  */
 
 static uint8_t g_shared[SHARED_BYTES];
 static uint8_t g_local[LOCAL_BYTES];
@@ -61,7 +61,7 @@ static int load_file(const char *path, uint8_t **out_buf, size_t *out_size) {
 }
 
 int main(int argc, char **argv) {
-    const char *elf_path = (argc >= 2) ? argv[1] : "build/guest.elf";
+    const char *elf_path = (argc >= 2) ? argv[1] : "dist/guest/debug/guest.elf";
 
     /* 1. Load the guest ELF from disk. */
     uint8_t *elf = NULL;

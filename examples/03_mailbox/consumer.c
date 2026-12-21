@@ -47,11 +47,6 @@ static inline int sys_write(int fd, const void *buf, unsigned n) {
     return a0;
 }
 
-static inline void sys_yield(void) {
-    register int a7 asm("a7") = SYS_YIELD;
-    asm volatile ("ecall" : : "r"(a7) : "memory");
-}
-
 static inline void sys_exit(int code) {
     register int a0 asm("a0") = code;
     register int a7 asm("a7") = SYS_EXIT;

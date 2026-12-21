@@ -15,7 +15,9 @@
 #                                 CONFIG: debug (default), release, or san (address and
 #                                 UB sanitizers; Linux targets; what CI tests)
 #   ci/build.sh guests            the RISC-V guest ELFs the VM tests load, with clang + lld
-#   ci/build.sh dist              release packages in dist/packages/ (as hxide dist does)
+#   ci/build.sh dist              release packages in dist/packages/ (as hxide dist does),
+#                                 and the dev kit
+#   ci/build.sh devkit            just the dev kit: dist/packages/microgarbage-devkit.tar.gz
 #
 # CC and MINGW_CC pick the compilers (default: clang, x86_64-w64-mingw32-gcc).
 # HXCI points at the hxci checkout for hxtests.h (default: ../hxci).
@@ -130,7 +132,7 @@ build_guests() {
 # The packages, laid out as microgarbage.hxproj's [package]s (hxide dist).
 make_dist() {
     build_guests
-    for t in linux windows shell shell-windows; do build_target $t release; done
+    for t in linux linux-presched windows windows-presched shell shell-windows; do build_target $t release; done
     rm -rf dist/packages; mkdir -p dist/packages
     local plat p exe strip shell lib
     for plat in linux windows; do
@@ -146,12 +148,40 @@ make_dist() {
     sed -i 's/\r*$/\r/' dist/packages/microgarbage-windows-x86_64/vm.cfg.example
     (cd dist/packages && tar czf microgarbage-linux-x86_64.tar.gz microgarbage-linux-x86_64)
     (cd dist/packages && zip -qr microgarbage-windows-x86_64.zip microgarbage-windows-x86_64)
+    make_devkit
     ls -l dist/packages/*.tar.gz dist/packages/*.zip
+}
+
+# The dev kit (docs/devkit.md, its README): the release libraries for Linux
+# and Windows and their headers, the examples with their hxide projects, the
+# guest runtime and linker script, and the guest SDK, but none of the OS's
+# source. Needs the release builds of linux, linux-presched, windows and
+# windows-presched. The examples are what git tracks, less what only builds
+# in the repo: the guest template and its packager (guest-sdk/ is the
+# packaged template), and build-win.ps1's source list.
+make_devkit() {
+    local k=dist/packages/microgarbage-devkit plat lib
+    rm -rf "$k" "$k.tar.gz"
+    for plat in linux windows; do
+        lib="$k/lib/$plat-x86_64"
+        mkdir -p "$lib"
+        cp "dist/$plat/release/libmicrogarbage.a" "dist/$plat-presched/release/libmicrogarbage-presched.a" "$lib/"
+    done
+    cp -r include docs LICENSE "$k/"
+    mv "$k/docs/devkit.md" "$k/README.md"
+    git ls-files examples | grep -v -e '^examples/common/guest_template/' -e '^examples/common/package-guest-sdk\.sh$' \
+                                     -e '^examples/05_shell/host_sources\.txt$' |
+        while read -r f; do mkdir -p "$k/$(dirname "$f")"; cp "$f" "$k/$f"; done
+    bash examples/common/package-guest-sdk.sh "$k/guest-sdk" > /dev/null
+    (cd dist/packages && tar czf microgarbage-devkit.tar.gz microgarbage-devkit)
+    echo "   dist/packages/microgarbage-devkit.tar.gz"
 }
 
 case ${1:-} in
     guests) build_guests ;;
     dist)   make_dist ;;
-    ""|-h|--help) sed -n '2,22p' "$0"; exit 2 ;;
+    devkit) for t in linux linux-presched windows windows-presched; do build_target $t release; done
+            make_devkit ;;
+    ""|-h|--help) sed -n '2,24p' "$0"; exit 2 ;;
     *)      build_target "$@" ;;
 esac

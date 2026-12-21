@@ -1,0 +1,84 @@
+# The programs the 05_shell example runs from /host: one target per program,
+# each a guest on the guest runtime in ../../common/guest (stdio, the TUI,
+# audio and files over the VM's syscalls). hxide dist puts them all in
+# dist/packages/host_files/, the folder the shell's host mounts as /host.
+#
+#   hxide build --all-targets     each in dist/<program>/debug/<program>.elf
+#   hxide dist                    the release builds, in dist/packages/host_files/
+#
+# Cross-compiled by clang and linked by lld, with ../../common/guest.ld.
+
+name    = apps
+std.c   = gnu11
+incdir  = . ../../common/guest ../../common/guest/include
+cc      = clang
+cflags  = --target=riscv32-unknown-elf -march=rv32imc -mabi=ilp32 -ffreestanding -ffunction-sections -fdata-sections
+cflags  = -Wall -Wextra
+ldflags = --target=riscv32-unknown-elf -nostdlib -fuse-ld=lld -Wl,--gc-sections -Wl,-T,../../common/guest.ld
+source  = ../../common/guest/vm_runtime.c ../../common/guest/tui.c ../../common/guest/mg_audio.c
+
+[target audiotest]
+name    = audiotest.elf
+main    = audiotest.c
+exclude = *.c !audiotest.c
+
+[target car]
+name    = car.elf
+main    = car.c
+exclude = *.c !car.c
+
+[target count]
+name    = count.elf
+main    = count.c
+exclude = *.c !count.c
+
+[target fire]
+name    = fire.elf
+main    = fire.c
+exclude = *.c !fire.c
+
+[target fsdemo]
+name    = fsdemo.elf
+main    = fsdemo.c
+exclude = *.c !fsdemo.c
+
+[target hello]
+name    = hello.elf
+main    = hello.c
+exclude = *.c !hello.c
+
+[target libcdemo]
+name    = libcdemo.elf
+main    = libcdemo.c
+exclude = *.c !libcdemo.c
+
+[target memdemo]
+name    = memdemo.elf
+main    = memdemo.c
+exclude = *.c !memdemo.c
+
+[target musicplayer]
+name    = musicplayer.elf
+main    = musicplayer.c
+exclude = *.c !musicplayer.c
+
+[target snake]
+name    = snake.elf
+main    = snake.c
+exclude = *.c !snake.c
+
+[target tiledemo]
+name    = tiledemo.elf
+main    = tiledemo.c
+exclude = *.c !tiledemo.c
+
+[target tuidemo]
+name    = tuidemo.elf
+main    = tuidemo.c
+exclude = *.c !tuidemo.c
+
+[package apps]
+targets = audiotest car count fire fsdemo hello libcdemo memdemo musicplayer snake tiledemo tuidemo
+strip   = no
+archive = none
+folder  = host_files

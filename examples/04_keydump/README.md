@@ -25,10 +25,17 @@ boundaries, etc.
 
 ## Build and run
 
+Open `keydump.hxproj` in hxide, Build All Targets, then run the host (F5).
+Or, in this folder:
+
 ```
-./build.sh
-./build/host
+hxide build --all-targets
+./dist/host/debug/keydump
 ```
+
+`dist/host-windows/debug/keydump.exe` is the same host for Windows. It needs the
+library: the kit has it in `lib/`, and in the repo it's `hxide build release -t linux`
+(or `-t windows`) at the top. See [the examples' README](../README.md).
 
 You'll see a banner and then a flashing cursor waiting for input.
 Press some keys — try arrow keys, Home, End, F1, etc. Press `q`

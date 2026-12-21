@@ -111,6 +111,7 @@ bool host_mounts_install(const HostConfig *hc,
                          TrashfsVolume   *trash_vol,
                          uint32_t         trash_region_kb,
                          const char      *host_fs_root,
+                         bool             host_fs_root_explicit,
                          bool             host_fs_writable,
                          bool             host_fs_disabled) {
     if (hc->mount_count == 0) {
@@ -120,7 +121,16 @@ bool host_mounts_install(const HostConfig *hc,
 
     bool any_td_mounted = false;
     for (unsigned i = 0; i < hc->mount_count; i++) {
-        if (!install_one(&hc->mounts[i], trash_vol, trash_region_kb,
+        /* The command line's /host knobs (--host-fs=, --host-fs-rw,
+         * --no-host-fs) win over vm.cfg's [mount.host]. */
+        HostMount m = hc->mounts[i];
+        if (m.kind == HOST_MOUNT_HOST && strcmp(m.name, "host") == 0) {
+            if (host_fs_disabled) continue;
+            if (host_fs_root_explicit)
+                snprintf(m.path, sizeof m.path, "%s", host_fs_root);
+            if (host_fs_writable) m.writable = true;
+        }
+        if (!install_one(&m, trash_vol, trash_region_kb,
                          &any_td_mounted)) {
             return false;
         }

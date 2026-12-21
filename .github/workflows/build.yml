@@ -9,6 +9,8 @@
 # (the layout of microgarbage.hxproj's [package]s, as hxide dist makes them):
 #   microgarbage-linux-x86_64.tar.gz    host, shell.elf, libmicrogarbage.a, include/, docs/
 #   microgarbage-windows-x86_64.zip     host.exe, the same, built with MinGW-w64
+#   microgarbage-devkit.tar.gz          the libraries for both, headers, the guest
+#                                       runtime and SDK, the examples (docs/devkit.md)
 name: build
 
 on:
@@ -62,6 +64,7 @@ jobs:
           path: |
             MicrogarbageOS/dist/packages/microgarbage-linux-x86_64.tar.gz
             MicrogarbageOS/dist/packages/microgarbage-windows-x86_64.zip
+            MicrogarbageOS/dist/packages/microgarbage-devkit.tar.gz
 
   publish:
     needs: package
@@ -75,7 +78,7 @@ jobs:
         if: github.event_name == 'push'
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Microgarbage OS $GITHUB_REF_NAME" --generate-notes \
-            dist/microgarbage-linux-x86_64.tar.gz dist/microgarbage-windows-x86_64.zip
+            dist/microgarbage-linux-x86_64.tar.gz dist/microgarbage-windows-x86_64.zip dist/microgarbage-devkit.tar.gz
       - name: Publish the nightly
         if: github.event_name != 'push'
         run: |
@@ -83,4 +86,4 @@ jobs:
           gh release create nightly --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
             --title "Nightly build $(date -u +%Y-%m-%d)" \
             --notes "Built automatically from ${GITHUB_REF_NAME} at ${GITHUB_SHA:0:7} on $(date -u '+%Y-%m-%d %H:%M UTC'). Passed the hxci unit tests on Linux and Windows; use a numbered release for anything that matters." \
-            dist/microgarbage-linux-x86_64.tar.gz dist/microgarbage-windows-x86_64.zip
+            dist/microgarbage-linux-x86_64.tar.gz dist/microgarbage-windows-x86_64.zip dist/microgarbage-devkit.tar.gz

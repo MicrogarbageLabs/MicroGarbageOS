@@ -225,8 +225,8 @@ local/
 #
 # Already covered by `build/` and `*.elf` above; calling it
 # out here so future maintainers know where these come from.
-# Pre-built ELFs are NOT committed: examples/NN_name/build.sh
-# rebuilds them via gcc-riscv64-unknown-elf.
+# Pre-built ELFs are NOT committed: each example's .hxproj builds
+# them into its dist/, and ci/build.sh guests into its build/.
 
 # hxide: the window's session and lock
 .hxide/

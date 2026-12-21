@@ -35,24 +35,30 @@ from this repo — there is no external library to download.
 
 ## Build and run
 
-```
-./build.sh run
-```
-
-You'll see something like:
+There are two hxide projects: `shell.hxproj` (the host, for Linux and
+Windows, and the shell) and `host_files_src/apps.hxproj` (the programs to
+run from the shell, one target each). In this folder:
 
 ```
-05_shell: compiling host...
-05_shell: compiling guest (RV32IMC)...
-05_shell: built. To run:
-    .../examples/05_shell/build/host
-
-  Type 'help' once inside the shell for a command list.
-
-05_shell: ===== running =====
-VM shell — type 'help' for commands
-/$
+hxide build --all-targets
+(cd host_files_src && hxide dist)
+./dist/host/debug/host dist/shell/debug/shell.elf --host-fs=host_files_src/dist/packages/host_files
 ```
+
+`hxide dist` gathers the programs into `host_files_src/dist/packages/host_files/`,
+which `--host-fs=` mounts as `/host` (in hxide, F5 passes the same arguments).
+Then, in the shell:
+
+```
+VM shell -- type 'help' for commands
+[/td0]
+$ ls /host
+$ run /host/snake.elf
+```
+
+`dist/host-windows/debug/host.exe` is the same host for Windows. The host
+needs the library: the kit has it in `lib/`, and in the repo it's
+`hxide build release -t linux` (or `-t windows`) at the top.
 
 The host pre-creates `/home`, `/tmp`, and a `/readme.txt` so
 `ls` shows something on first launch.
@@ -134,12 +140,15 @@ of RAM per spawned VM (code + rodata + 16 KB data region).
 ### Host-fs CLI options
 
 ```
-./build/host [--host-fs=PATH] [--host-fs-rw] [--no-host-fs] [shell.elf]
+./dist/host/debug/host [--host-fs=PATH] [--host-fs-rw] [--no-host-fs] [shell.elf]
 
   --host-fs=PATH     mount PATH as /host (default: ./host_files)
   --host-fs-rw       allow writes to /host (default: read-only)
   --no-host-fs       disable the /host mount entirely
 ```
+
+These win over `vm.cfg`'s `[mount.host]`: `--host-fs=` replaces its
+path, `--host-fs-rw` makes it writable and `--no-host-fs` leaves it out.
 
 The mount is **read-only by default** to keep a buggy or
 malicious guest from clobbering real files. Pass `--host-fs-rw`
@@ -211,10 +220,10 @@ the one host process (audio, the filesystem, etc. are shared).
 To use it:
 
 ```
-$ ./build/host.exe --tcp=5000
+$ ./dist/host-windows/debug/host.exe --tcp=5000
 host: listening on TCP port 5000 (connect: nc localhost 5000)
 # ...and for two concurrent sessions:
-$ ./build/host.exe --tcp=5000 --tcp=5001
+$ ./dist/host-windows/debug/host.exe --tcp=5000 --tcp=5001
 ```
 
 In PuTTY:
@@ -245,10 +254,9 @@ mutually exclusive; multiple `--tcp` ports are fine.
   including `--host-fs=`, `--tcp=`, and `--pty`.
 - `shell.c` — the guest shell with a raw-mode line editor
   including up/down history recall, Ctrl-L, Ctrl-U, etc.
-- `host_files_src/` — sources for the sample spawnable guests
-  (`hello.c`, `count.c`, `snake.c`). `build.sh` compiles each
-  into a matching `.elf` under `host_files/`.
-- `host_files/` — auto-populated by `build.sh` with the sample
-  ELFs. This directory is what the shell sees as `/host`.
-- `build.sh` — builds the host, the shell guest, and each
-  spawnable.
+- `host_files_src/` — sources for the programs to run from the
+  shell (`hello.c`, `snake.c`, `fsdemo.c`, ...), on the guest
+  runtime in `../common/guest/`, and `apps.hxproj`, which builds
+  each into a matching `.elf`.
+- `shell.hxproj` — the hxide project: the host for Linux and
+  Windows, and the shell.

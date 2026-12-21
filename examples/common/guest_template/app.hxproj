@@ -1,0 +1,24 @@
+# A guest program of your own: main.c, on the guest runtime in src/.
+#
+#   hxide build            dist/debug/app.elf
+#   hxide build release    dist/release/app.elf
+#
+# Copy this folder anywhere: it needs nothing outside it. clang cross-compiles
+# and lld links (no RISC-V GCC needed), with guest.ld. Run the .elf from a
+# microgarbage shell (put it in the folder the host mounts as /host, then
+# "run /host/app.elf") or load it from a host of your own.
+#
+# The containers and fixed-point maths in src/ are left out until you want
+# one: tick it in the project window, or add a line such as
+#   exclude = !src/containers/ring_buffer.c
+# (mind what each needs: fifo_queue.c uses ring_buffer.c, for one).
+
+name    = app.elf
+std.c   = gnu11
+incdir  = include
+cc      = clang
+cflags  = --target=riscv32-unknown-elf -march=rv32imc -mabi=ilp32 -ffreestanding -ffunction-sections -fdata-sections
+cflags  = -Wall -Wextra
+ldflags = --target=riscv32-unknown-elf -nostdlib -fuse-ld=lld -Wl,--gc-sections -Wl,-T,guest.ld
+main    = main.c
+exclude = src/containers/ src/math/

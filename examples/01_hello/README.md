@@ -15,19 +15,21 @@ The guest program itself is six lines of actual code — a single
 
 ## Build and run
 
+Open `hello.hxproj` in hxide, Build All Targets, then run the host (F5).
+Or, in this folder:
+
 ```
-./build.sh run
+hxide build --all-targets
+./dist/host/debug/hello
 ```
+
+`dist/host-windows/debug/hello.exe` is the same host for Windows. It needs the
+library: the kit has it in `lib/`, and in the repo it's `hxide build release -t linux`
+(or `-t windows`) at the top. See [the examples' README](../README.md).
 
 Expected output:
 
 ```
-01_hello: compiling host...
-01_hello: compiling guest (RV32IMC)...
-01_hello: built. To run:
-    .../examples/01_hello/build/host
-
-01_hello: ===== running =====
 Hello from inside the VM!
 ```
 
@@ -35,7 +37,11 @@ Hello from inside the VM!
 
 - `host.c` — host application (~80 lines, mostly setup boilerplate)
 - `guest.c` — guest program (~25 lines)
-- `build.sh` — compiles both, optionally runs
+- `guest_factorial.c`, `guest_squares.c`, `guest_minimal.c` — more guests
+  (calls and the stack, multiply and divide, the smallest program the
+  loader takes), which the VM's tests also run
+- `hello.hxproj` — the hxide project: the host for Linux and Windows,
+  and each guest
 
 ## What's next
 

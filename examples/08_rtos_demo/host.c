@@ -13,7 +13,7 @@
  * the two ecalls the demo guests use: SYS_WRITE (their puts) and
  * SYS_EXIT.
  *
- * Build:  ./build.sh run        Link: -lpthread (+ -lrt on Linux)
+ * Build:  rtos_demo.hxproj      (hxide build --all-targets)
  *
  * Public domain (CC0). No warranty.
  */
@@ -65,7 +65,8 @@ static void vm_task(void *arg) {
 }
 
 int main(int argc, char **argv) {
-    const char *def[] = { "guest_a.elf", "guest_b.elf", "guest_c.elf" };
+    const char *def[] = { "dist/guest-a/debug/guest_a.elf", "dist/guest-b/debug/guest_b.elf",
+                          "dist/guest-c/debug/guest_c.elf" };
     int ng = (argc > 1) ? (argc - 1) : 3;
     if (ng > MAX_GUESTS) ng = MAX_GUESTS;
 

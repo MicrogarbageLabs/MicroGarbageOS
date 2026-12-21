@@ -20,8 +20,8 @@ rm -rf "$OUT"
 mkdir -p "$OUT/include/containers" "$OUT/include/math" \
          "$OUT/src/containers" "$OUT/src/math"
 
-# Template: skeleton main.c, build scripts, README.
-cp "$TMPL/main.c" "$TMPL/build.sh" "$TMPL/build.ps1" "$TMPL/README.md" "$OUT/"
+# Template: skeleton main.c, its hxide project, build scripts, README.
+cp "$TMPL/main.c" "$TMPL/app.hxproj" "$TMPL/build.sh" "$TMPL/build.ps1" "$TMPL/README.md" "$OUT/"
 chmod +x "$OUT/build.sh"
 
 # Linker script.
@@ -37,6 +37,10 @@ cp "$REPO_ROOT"/include/containers/*.h "$OUT/include/containers/"
 cp "$REPO_ROOT"/include/math/*.h       "$OUT/include/math/"
 cp "$REPO_ROOT"/src/containers/*.c     "$OUT/src/containers/"
 cp "$REPO_ROOT"/src/math/*.c           "$OUT/src/math/"
+# ...except spsc_ring: a lock-free ring between host cores, built on C11
+# atomics, which RV32IMC (no A extension) can't do -- a guest calling it
+# wouldn't link.
+rm -f "$OUT/include/containers/spsc_ring.h" "$OUT/src/containers/spsc_ring.c"
 
 echo "package-guest-sdk: bundle ready -> $OUT"
 echo "  copy it anywhere, then:  cd '$OUT' && ./build.sh"

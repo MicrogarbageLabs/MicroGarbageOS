@@ -18,7 +18,7 @@
  * built here). Block/wake/sleep (Step 3) is not in this demo — it awaits
  * the scheduler-thread rework (docs/scheduler-step3-rework.md).
  *
- * Build:  ./build.sh        (or ./build.sh run)
+ * Build:  scheduler.hxproj   (hxide build --all-targets)
  * Link:   -lrt -lpthread on POSIX.
  *
  * Public domain (CC0). No warranty.
@@ -27,6 +27,7 @@
 #include "vm/presched.h"
 
 #include <stdio.h>
+#include <stdint.h>
 #include <stdatomic.h>
 
 /* Each task does a few chunks of busy work, announcing each chunk so you
@@ -48,7 +49,7 @@ static void burn(unsigned long iters) {
 
 /* a labeled worker: does CHUNKS chunks, recording its label each chunk */
 static void worker(void *arg) {
-    int id = (int)(long)arg;
+    int id = (int)(intptr_t)arg;
     for (int c = 0; c < CHUNKS; c++) {
         burn(20000000UL);
         record(id);
@@ -69,7 +70,7 @@ static void demo_round_robin(void) {
     printf("Expect: interleaved progress (e.g. 0123012301...), not 0000011111...\n");
     atomic_store(&g_log_n, 0);
     PreSched *s = presched_create(1000);   /* 1 ms systick */
-    for (long i = 0; i < 4; i++) presched_add_task(s, worker, (void *)i);
+    for (long i = 0; i < 4; i++) presched_add_task(s, worker, (void *)(intptr_t)i);
     presched_run(s);
     print_order();
     printf("  -> %llu systicks, %llu context switches\n",

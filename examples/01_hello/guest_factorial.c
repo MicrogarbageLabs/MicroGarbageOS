@@ -7,7 +7,7 @@
  * function epilogues — more than guest.c does.
  *
  * Used by the test suite to verify the dispatcher handles call
- * conventions correctly. Build via build.sh; the host doesn't
+ * conventions correctly. Build with hello.hxproj (the guest-factorial target); the host doesn't
  * use this guest directly.
  * Public domain (CC0). No warranty. */
 

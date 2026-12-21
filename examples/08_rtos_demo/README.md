@@ -17,11 +17,19 @@ supplies `_start`, and `puts()` routes to the host over `SYS_WRITE`. The
 host stays tiny — it routes just the two ecalls the demo uses (`SYS_WRITE`
 and `SYS_EXIT`) in each VM's own task thread.
 
-## Build & run
+## Build and run
 
-```sh
-./build.sh run
+Open `rtos_demo.hxproj` in hxide, Build All Targets, then run the host (F5).
+Or, in this folder:
+
 ```
+hxide build --all-targets
+./dist/host/debug/rtos_demo
+```
+
+`dist/host-windows/debug/rtos_demo.exe` is the same host for Windows. It needs the
+library: the kit has it in `lib/`, and in the repo it's `hxide build release -t linux`
+(or `-t windows`) at the top. See [the examples' README](../README.md).
 
 You'll see the three guests interleave, e.g.:
 
@@ -46,7 +54,7 @@ the guests, decides who runs when.)
 Run with your own guest ELFs:
 
 ```sh
-(cd build && ./rtos_demo path/to/g1.elf path/to/g2.elf)
+./dist/host/debug/rtos_demo path/to/g1.elf path/to/g2.elf
 ```
 
 ## Notes
