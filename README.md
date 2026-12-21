@@ -705,7 +705,8 @@ Architecture:
 Properties:
 - Caller provides the memory region. Allocator partitions it at init.
 - Config struct specifies per-bin block counts; bins with 0 are unused.
-- 8-byte header per block (4B magic + 4B bin index).
+- 8-byte header per block (4B magic + 4B bin index), outside the
+  block: a request of exactly a bin's size (say 8 KB) takes that bin.
 - Magic catches double-free, foreign pointers, and header corruption.
   Strip with `-DSLAB_NO_MAGIC` for release builds.
 - No fallback to larger bins: if your bin is exhausted, alloc fails.

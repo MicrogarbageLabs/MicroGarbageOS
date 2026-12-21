@@ -130,7 +130,7 @@ HXTEST(alloc_picks_correct_bin) {
     SlabAllocator a;
     slab_init(&a, g_region, sizeof(g_region), &cfg, slab_null_locker);
 
-    /* Asking for 50 bytes -> 50 + 8 header = 58, fits in 64B bin (bin 1). */
+    /* Asking for 50 bytes -> the 64B bin (bin 1). */
     void *p = slab_alloc(&a, 50);
     HXREQUIRE((p) != NULL);
     HXREQUIRE_EQ_INT(1, (int)a.bins[1].blocks_in_use);
@@ -155,6 +155,29 @@ HXTEST(alloc_too_big_returns_null) {
     void *p = slab_alloc(&a, 2 * 1024 * 1024);
     HXREQUIRE((p) == NULL);
     HXREQUIRE_EQ_INT(1, (int)a.failed_alloc_count);
+    slab_destroy(&a);
+}
+
+HXTEST(exact_power_of_two_fits_its_own_bin) {
+    /* The header sits outside the block, so a request of exactly a
+     * bin's size takes that bin, not the next one up. */
+    SlabConfig cfg = small_config();
+    SlabAllocator a;
+    slab_init(&a, g_region, sizeof(g_region), &cfg, slab_null_locker);
+    uint8_t *p32 = slab_alloc(&a, 32);
+    uint8_t *p64 = slab_alloc(&a, 64);
+    HXREQUIRE(p32 != NULL && p64 != NULL);
+    HXREQUIRE_EQ_INT(1, (int)a.bins[0].blocks_in_use);
+    HXREQUIRE_EQ_INT(1, (int)a.bins[1].blocks_in_use);
+    HXREQUIRE_EQ_INT(32, (int)slab_block_size(&a, p32));
+    HXREQUIRE_EQ_INT(64, (int)slab_block_size(&a, p64));
+    memset(p32, 0x11, 32);
+    memset(p64, 0x22, 64);
+    for (int i = 0; i < 32; i++) HXREQUIRE_EQ_INT(0x11, p32[i]);
+    HXREQUIRE_EQ_INT(0, slab_bin_for_size(32));
+    HXREQUIRE_EQ_INT(1, slab_bin_for_size(33));
+    HXREQUIRE_EQ_INT(8, slab_bin_for_size(8 * 1024));     /* 32 << 8 */
+    HXREQUIRE_EQ_INT(9, slab_bin_for_size(8 * 1024 + 1));
     slab_destroy(&a);
 }
 
@@ -616,12 +639,12 @@ HXTEST(locker_called) {
 
 HXTEST(typical_use_pattern) {
     /* Imagine a small allocator that services many small structs.
-     * Item is 32 bytes; with 8B header that's 40 total, which
-     * lands in bin 1 (64-byte bin). */
+     * Item is 32 bytes, so it lands in bin 0 (the 32-byte bin): the
+     * 8B header sits outside the block. */
     typedef struct { int id; char name[28]; } Item;
 
     SlabConfig cfg = {0};
-    cfg.bucket_counts[1] = 16;  /* 64-byte bin */
+    cfg.bucket_counts[0] = 16;  /* 32-byte bin */
     SlabAllocator a;
     slab_init(&a, g_region, sizeof(g_region), &cfg, slab_null_locker);
 
@@ -646,7 +669,7 @@ HXTEST(typical_use_pattern) {
         slab_free(&a, items[i]);
     }
     HXREQUIRE_EQ_INT(0, (int)a.total_bytes_in_use);
-    HXREQUIRE(a.peak_bytes_in_use >= 10 * 64);
+    HXREQUIRE(a.peak_bytes_in_use >= 10 * 32);
     slab_destroy(&a);
 }
 

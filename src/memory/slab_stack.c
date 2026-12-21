@@ -95,17 +95,17 @@ static int sw_clz32(uint32_t x) {
 /* Given a payload size in bytes, return the bin index that holds it,
  * or SLAB_BIN_COUNT if too large.
  *
- * We need a block that's at least (size + SLAB_HEADER_SIZE) bytes.
- * Bin sizes are 32 << N, so we want the smallest N with
- * (32 << N) >= total_bytes.
+ * A block's header sits in front of it, outside its (32 << N) bytes
+ * (slab_required_bytes and slab_init lay out block_size +
+ * SLAB_HEADER_SIZE per block), so the payload gets the whole block:
+ * we want the smallest N with (32 << N) >= payload_size.
  *
- * For total_bytes <= 32: bin 0.
- * For total_bytes in 33..64: bin 1.
- * etc.
+ * For payload_size <= 32: bin 0.
+ * For payload_size in 33..64: bin 1.
+ * etc. An exact power of two fits its own bin: 8 KB is the 8 KB bin.
  */
 static int size_to_bin(size_t payload_size) {
-    /* Add header overhead. */
-    size_t total = payload_size + SLAB_HEADER_SIZE;
+    size_t total = payload_size;
     if (total <= SLAB_MIN_BLOCK) return 0;
 
     /* Find ceil(log2(total)). bit_length-1 if total is a power of 2,

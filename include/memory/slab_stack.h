@@ -210,15 +210,14 @@ size_t slab_required_bytes(const SlabConfig *cfg);
  * last bin index — caller should check size against the bin's
  * block_size before relying on the result.
  *
- * Accounts for the per-block header overhead (SLAB_HEADER_SIZE
- * bytes) so a caller asking "where would a 64 KB block land?"
- * gets the right answer (the 128 KB bin, since 64 KB + 8 header
- * exceeds the 64 KB bin's capacity).
+ * The per-block header (SLAB_HEADER_SIZE bytes) sits outside the
+ * block, so a 64 KB request lands in the 64 KB bin: slab_alloc
+ * gives the caller the block's whole size.
  *
  * Useful when laying out a SlabConfig: "I want N blocks of about
  * 64 KB each → bucket_counts[slab_bin_for_size(64*1024)] = N". */
 static inline int slab_bin_for_size(size_t bytes) {
-    size_t total = bytes + SLAB_HEADER_SIZE;
+    size_t total = bytes;
     int bin = 0;
     size_t sz = 32;
     while (sz < total && bin < SLAB_BIN_COUNT - 1) {

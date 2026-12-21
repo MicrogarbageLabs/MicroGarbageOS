@@ -887,6 +887,56 @@ static bool install_system_handlers(VmEcallRouter *r) {
  *  Lifecycle
  * ============================================================ */
 
+/* The local slab's bins, for max_vms VMs with spawn_data_kb of data and
+ * mailboxes of mbox_bytes each. vm_system_init and
+ * vm_system_local_required both size the slab from this, so they agree.
+ *
+ * Each VM loaded takes, from the local slab:
+ *
+ *    VmCpu          - one block (sizeof(VmCpu): the 512 B bin)
+ *    Mailbox        - one block of mbox_bytes (the default 32 B x 8
+ *                     slots: the 512 B bin)
+ *    Data region    - one block of spawn_data_kb (8 KB: the 8 KB bin)
+ *    Text, rodata   - one block each, of whatever size the guest has
+ *
+ * A block's 8 B header sits outside its power-of-two size, so a request
+ * of exactly a bin's size takes that bin (slab_bin_for_size).
+ *
+ * Text and rodata sizes vary wildly across guests:
+ *   - minimal hello.elf: ~10 B text, no rodata
+ *   - shell.elf: ~15-20 KB text, a few KB rodata
+ *   - TUI guests: text 5-16 KB, rodata < 1 KB
+ * so every bin from 32 B up to the data region's (a segment may be as
+ * large as the data region) holds one block per VM, and the loader
+ * takes whichever fits.
+ *
+ * Spare blocks: a guest's text and rodata can land in the same bin, so
+ * the bins up to 2 KB, where small guests' segments and most rodata
+ * land, get a spare (one, or one per 16 VMs from 32 VMs up). The large
+ * bins get none: that was a whole extra VM's worth of space. */
+static void local_slab_config(SlabConfig *cfg, uint16_t max_vms,
+                              uint32_t spawn_data_kb, size_t mbox_bytes) {
+    memset(cfg, 0, sizeof(*cfg));
+    uint16_t spare = (uint16_t)((max_vms < 32) ? 1 : (max_vms / 16));
+
+    int bin_cpu   = slab_bin_for_size(sizeof(VmCpu));
+    int bin_mbox  = slab_bin_for_size(mbox_bytes);
+    int bin_data  = slab_bin_for_size((size_t)spawn_data_kb * 1024);
+    int bin_small = slab_bin_for_size(2048);
+
+    /* The per-VM blocks. */
+    cfg->bucket_counts[bin_cpu]  += max_vms;
+    cfg->bucket_counts[bin_mbox] += max_vms;
+    cfg->bucket_counts[bin_data] += max_vms;
+
+    /* Text and rodata: a block per VM in every bin up to the data
+     * region's, and the spares in the small ones. */
+    for (int b = 0; b <= bin_data; b++) {
+        cfg->bucket_counts[b] += max_vms;
+        if (b <= bin_small) cfg->bucket_counts[b] += spare;
+    }
+}
+
 bool vm_system_init(VmSystem *sys, const VmSystemConfig *cfg) {
     if (!sys || !cfg) return false;
     if (!cfg->shared_storage || cfg->shared_storage_size == 0) return false;
@@ -951,56 +1001,14 @@ bool vm_system_init(VmSystem *sys, const VmSystemConfig *cfg) {
         return false;
     }
 
-    /* 2. Initialize the local slab.
-     *
-     * Bin sizing is derived from max_vms and spawn_data_kb. Each
-     * VM consumes one block from each of these bins on load:
-     *
-     *    VmCpu          - one  512 B block
-     *    Mailbox        - one    2 KB block (default mailbox shape)
-     *    Text           - one block at ceil-pow2(text filesz)
-     *    Rodata         - one block at ceil-pow2(rodata filesz)
-     *    Data region    - one  bin sized to ceil-pow2(spawn_data_kb)
-     *
-     * Text and rodata sizes vary wildly across guests:
-     *   - minimal hello.elf: ~10 B text, no rodata
-     *   - shell.elf: ~30 KB text, several KB rodata
-     *   - TUI guests: text 5-16 KB, rodata < 1 KB
-     *
-     * Rather than picking one text bin and rounding everything up,
-     * we populate several small-to-medium bins (256 B through the
-     * configured spawn_data bin) with max_vms+headroom slots each.
-     * The slab's per-block headers are 8 B so the overhead is fine
-     * even on small bins. This way any guest fits into some bin
-     * without manual tuning.
-     *
-     * Add a small headroom in each bin (one extra slot) so a brief
-     * over-by-one due to ELF variation or temp allocations during
-     * load doesn't hit the limit. */
-    SlabConfig local_cfg = (SlabConfig){0};
-    uint16_t headroom = (uint16_t)((sys->config.max_vms < 32)
-                                   ? 1 : (sys->config.max_vms / 16));
-    uint16_t per_bin_slots = sys->config.max_vms + headroom;
-
-    int bin_cpu  = slab_bin_for_size(sizeof(VmCpu));
-    int bin_mbox = slab_bin_for_size(2048);
-    int bin_data = slab_bin_for_size(
-                       (size_t)sys->config.spawn_data_kb * 1024);
-
-    /* The per-VM bins. */
-    local_cfg.bucket_counts[bin_cpu]  += per_bin_slots;
-    local_cfg.bucket_counts[bin_mbox] += per_bin_slots;
-    local_cfg.bucket_counts[bin_data] += per_bin_slots;
-
-    /* Variable-size guest segments (text, rodata) might land in
-     * any bin from 32 B (a near-empty .text in a minimal hello
-     * program) up to slightly below the data bin. Make sure each
-     * of those bins can hold at least one per-VM block — the
-     * loader picks whichever bin fits. */
-    int bin_segment_hi = bin_data > 0 ? bin_data - 1 : 0;
-    for (int b = 0; b <= bin_segment_hi; b++) {
-        local_cfg.bucket_counts[b] += per_bin_slots;
-    }
+    /* 2. Initialize the local slab: the per-VM blocks
+     *    (local_slab_config says what and why). */
+    SlabConfig local_cfg;
+    local_slab_config(&local_cfg, sys->config.max_vms,
+                      sys->config.spawn_data_kb,
+                      vm_mailbox_required_storage_bytes(
+                          sys->config.default_mailbox_slot_size,
+                          sys->config.default_mailbox_depth));
 
     sr = slab_init(sys->local_slab,
                    sys->config.local_storage,
@@ -1323,25 +1331,11 @@ size_t vm_system_local_required(uint16_t max_vms, uint32_t spawn_data_kb) {
     if (max_vms == 0) max_vms = 8;
     if (spawn_data_kb == 0) spawn_data_kb = 16;
 
-    /* Mirror the bin selection logic from vm_system_init. */
-    uint16_t headroom = (max_vms < 32) ? 1 : (max_vms / 16);
-    uint16_t per_bin = max_vms + headroom;
-
-    SlabConfig cfg = (SlabConfig){0};
-
-    int bin_cpu  = slab_bin_for_size(sizeof(VmCpu));
-    int bin_mbox = slab_bin_for_size(2048);
-    int bin_data = slab_bin_for_size((size_t)spawn_data_kb * 1024);
-
-    cfg.bucket_counts[bin_cpu]  += per_bin;
-    cfg.bucket_counts[bin_mbox] += per_bin;
-    cfg.bucket_counts[bin_data] += per_bin;
-
-    int bin_segment_hi = bin_data > 0 ? bin_data - 1 : 0;
-    for (int b = 0; b <= bin_segment_hi; b++) {
-        cfg.bucket_counts[b] += per_bin;
-    }
-
+    /* As vm_system_init lays it out, with the default mailbox. */
+    SlabConfig cfg;
+    local_slab_config(&cfg, max_vms, spawn_data_kb,
+                      vm_mailbox_required_storage_bytes(
+                          DEFAULT_MAILBOX_SLOT_SIZE, DEFAULT_MAILBOX_DEPTH));
     return slab_required_bytes(&cfg);
 }
 
