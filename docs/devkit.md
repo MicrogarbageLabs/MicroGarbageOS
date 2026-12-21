@@ -18,11 +18,15 @@ docs/                    how the OS works
 
 ## What you need
 
-- hxide
-- clang and lld, for the RISC-V programs: `sudo apt install clang lld`.
-  clang cross-compiles them as it is, with no RISC-V GCC or sysroot.
-- For the Windows hosts: MinGW-w64 (`sudo apt install gcc-mingw-w64-x86-64`),
-  and wine to run them on Linux.
+- hxide. Its release
+  ([github.com/MicrogarbageLabs/hxide/releases](https://github.com/MicrogarbageLabs/hxide/releases))
+  has everything else with it: clang and lld, which build the RISC-V
+  programs too, with no RISC-V GCC or sysroot, and MinGW-w64 for the
+  Windows hosts.
+- With an hxide built from source instead: clang and lld
+  (`sudo apt install clang lld`), and MinGW-w64 for the Windows hosts
+  (`sudo apt install gcc-mingw-w64-x86-64`).
+- wine, to run the Windows hosts on Linux.
 
 ## Building the examples
 

@@ -409,7 +409,6 @@ static int32_t fs_close_fd(int fd) {
  * the ones in vm_host_stdio.c. */
 typedef int32_t (*vm_host_fs_read_hook_t)(int, void *, uint32_t);
 typedef int32_t (*vm_host_fs_write_hook_t)(int, const void *, uint32_t);
-typedef int32_t (*vm_host_fs_close_hook_t)(int);
 
 /* ============================================================
  *  Syscall handlers
@@ -1136,8 +1135,7 @@ static void handle_tty_set_raw(VmCpu *cpu, void *system) {
  * ============================================================ */
 
 extern void vm_host_stdio_set_fs_hooks(vm_host_fs_read_hook_t,
-                                       vm_host_fs_write_hook_t,
-                                       vm_host_fs_close_hook_t);
+                                       vm_host_fs_write_hook_t);
 
 /* ============================================================
  *  Install / reset
@@ -1156,7 +1154,7 @@ static void vm_host_fs_close_all(void) {
 void vm_host_fs_reset(void) {
     vm_host_fs_close_all();
     vm_host_fs_unmount_all();
-    vm_host_stdio_set_fs_hooks(NULL, NULL, NULL);
+    vm_host_stdio_set_fs_hooks(NULL, NULL);
 }
 
 /* Locking trampolines: serialize each FS entry point under the
@@ -1182,9 +1180,6 @@ static int32_t lk_fs_read_fd(int fd, void *buf, uint32_t n) {
 static int32_t lk_fs_write_fd(int fd, const void *buf, uint32_t n) {
     fs_lock(); int32_t r = fs_write_fd(fd, buf, n); fs_unlock(); return r;
 }
-static int32_t lk_fs_close_fd(int fd) {
-    fs_lock(); int32_t r = fs_close_fd(fd); fs_unlock(); return r;
-}
 
 bool vm_host_install_fs(VmSystem *sys) {
     if (!sys || !sys->ecall_router) return false;
@@ -1203,7 +1198,7 @@ bool vm_host_install_fs(VmSystem *sys) {
                                                             handle_tty_set_raw))   goto fail_spawn;
 
     /* Wire up stdio's hooks so fd >= 3 routes here (also locked). */
-    vm_host_stdio_set_fs_hooks(lk_fs_read_fd, lk_fs_write_fd, lk_fs_close_fd);
+    vm_host_stdio_set_fs_hooks(lk_fs_read_fd, lk_fs_write_fd);
 
     return true;
 

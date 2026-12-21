@@ -149,31 +149,28 @@ static void stdio_transport_unload_hook(uint16_t vm_id, void *userdata) {
  *
  *  When vm_host_fs is also installed, it calls the setter below
  *  to install function pointers that handle fd >= 3. Our
- *  read/write/close handlers consult the hooks for any fd
+ *  read and write handlers consult the hooks for any fd
  *  outside the stdio range (0/1/2) and delegate the actual work.
  *  When fs is NOT installed (hooks remain NULL), reads/writes
- *  to fd >= 3 return -EBADF.
+ *  to fd >= 3 return -EBADF. (fs registers its own SYS_CLOSE,
+ *  so closing a file fd needs no hook.)
  *
  *  The hooks are stored as static here (not extern from fs)
  *  so that vm_host_stdio.c can be linked without vm_host_fs.c.
  *  The fs module only needs to know about the setter function. */
 typedef int32_t (*vm_host_fs_read_hook_t)(int fd, void *buf, uint32_t n);
 typedef int32_t (*vm_host_fs_write_hook_t)(int fd, const void *buf, uint32_t n);
-typedef int32_t (*vm_host_fs_close_hook_t)(int fd);
 
 static vm_host_fs_read_hook_t  g_fs_read_hook  = NULL;
 static vm_host_fs_write_hook_t g_fs_write_hook = NULL;
-static vm_host_fs_close_hook_t g_fs_close_hook = NULL;
 
 /* Called by vm_host_install_fs to wire up the delegate. Pass NULL
- * for all three to disconnect. Public so vm_host_fs.c can reach it
+ * for both to disconnect. Public so vm_host_fs.c can reach it
  * without including vm_host_stdio.h's private types. */
 void vm_host_stdio_set_fs_hooks(vm_host_fs_read_hook_t r,
-                                vm_host_fs_write_hook_t w,
-                                vm_host_fs_close_hook_t c) {
+                                vm_host_fs_write_hook_t w) {
     g_fs_read_hook  = r;
     g_fs_write_hook = w;
-    g_fs_close_hook = c;
 }
 
 /* Whether we've already saved and modified stdin's termios. If

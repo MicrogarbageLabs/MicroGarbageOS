@@ -1,6 +1,7 @@
 # Runs the unit tests on every push and pull request, and for build.yml
 # before a release or a nightly. Everything is built by hxide
-# (https://github.com/MicrogarbageLabs/hxide), bootstrapped here from source.
+# (https://github.com/MicrogarbageLabs/hxide), from its release
+# (ci/get-hxide.sh), with the clang, lld and MinGW-w64 that come with it.
 #
 #   Linux:   ci/build.sh examples builds the library and every example (the
 #            VM's tests load the 01, 02 and 04 guests); hxide test san runs the
@@ -25,8 +26,6 @@ permissions:
 
 env:
   HXCI_REPO: https://github.com/MicrogarbageLabs/hxci.git
-  HXUI_REPO: https://github.com/MicrogarbageLabs/hxui.git
-  HXIDE_REPO: https://github.com/MicrogarbageLabs/hxide.git
 
 jobs:
   linux:
@@ -36,19 +35,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: MicrogarbageOS
-      - name: Clone hxci, hxui and hxide
+      - name: Clone hxci (for hxtests.h, and hxci.exe)
         run: |
-          for r in "$HXCI_REPO" "$HXUI_REPO" "$HXIDE_REPO"; do git clone --quiet --depth 1 "$r"; done
-          for d in hxci hxui hxide; do echo "$d $(git -C $d rev-parse --short HEAD)"; done
-      - name: Install MinGW-w64 and lld
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 lld
-      - name: Build hxide
+          git clone --quiet --depth 1 "$HXCI_REPO"
+          echo "hxci $(git -C hxci rev-parse --short HEAD)"
+      - name: Get hxide (its release, with its toolchain)
         run: |
-          make -s -C hxide
-          echo "$PWD/hxide/build/boot" >> "$GITHUB_PATH"
+          MicrogarbageOS/ci/get-hxide.sh hxide
+          echo "$PWD/hxide" >> "$GITHUB_PATH"
       - name: Build hxci.exe for the Windows job
         working-directory: hxci
-        run: x86_64-w64-mingw32-gcc -std=c99 -O2 -static -o hxci.exe $(ls src/*.c | grep -v plat_posix)
+        run: ../hxide/toolchain/bin/x86_64-w64-mingw32-gcc -std=c99 -O2 -static -o hxci.exe $(ls src/*.c | grep -v plat_posix)
 
       - name: Build the library and the examples
         working-directory: MicrogarbageOS

@@ -11,6 +11,8 @@
 #   microgarbage-windows-x86_64.zip     host.exe, the same, built with MinGW-w64
 #   microgarbage-devkit.tar.gz          the libraries for both, headers, the guest
 #                                       runtime and SDK, the examples (docs/devkit.md)
+# hxide is its release (ci/get-hxide.sh), with the clang, lld and MinGW-w64
+# that come with it.
 name: build
 
 on:
@@ -25,8 +27,6 @@ permissions:
 
 env:
   HXCI_REPO: https://github.com/MicrogarbageLabs/hxci.git
-  HXUI_REPO: https://github.com/MicrogarbageLabs/hxui.git
-  HXIDE_REPO: https://github.com/MicrogarbageLabs/hxide.git
   GH_TOKEN: ${{ github.token }}
 
 jobs:
@@ -53,14 +53,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: MicrogarbageOS
-      - name: Clone hxci (for hxtests.h), hxui and hxide
-        run: for r in "$HXCI_REPO" "$HXUI_REPO" "$HXIDE_REPO"; do git clone --quiet --depth 1 "$r"; done
-      - name: Install MinGW-w64, lld and zip
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 lld zip
-      - name: Build hxide
+      - name: Clone hxci (for hxtests.h)
+        run: git clone --quiet --depth 1 "$HXCI_REPO"
+      - name: Get hxide (its release, with its toolchain)
         run: |
-          make -s -C hxide
-          echo "$PWD/hxide/build/boot" >> "$GITHUB_PATH"
+          MicrogarbageOS/ci/get-hxide.sh hxide
+          echo "$PWD/hxide" >> "$GITHUB_PATH"
+      - name: Install zip (hxide dist zips the Windows package with it)
+        run: command -v zip || { sudo apt-get update -qq && sudo apt-get install -y -qq zip; }
       - name: Build the packages
         working-directory: MicrogarbageOS
         run: ci/build.sh dist

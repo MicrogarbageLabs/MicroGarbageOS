@@ -100,15 +100,17 @@ To write apps, or hosts of your own, take the dev kit,
 `microgarbage-devkit.tar.gz`, from the same release: the library for
 Linux and Windows with its headers, the guest runtime and linker
 script, a template for an app, and the examples, each an hxide
-project. It has none of the OS's source and needs only hxide, clang
-and lld (and MinGW-w64 for the Windows hosts); its
+project. It has none of the OS's source and needs only hxide's release,
+which has clang, lld and MinGW-w64 with it; its
 [README](docs/devkit.md) says how.
 
 ## Building
 
 The OS builds with [hxide](https://github.com/MicrogarbageLabs/hxide),
 from `microgarbage.hxproj`, on Linux, for Linux and for Windows (with
-MinGW-w64). [hxci](https://github.com/MicrogarbageLabs/hxci) is a
+MinGW-w64). hxide's release has clang, lld and MinGW-w64 with it, and
+nothing else needs installing; `ci/get-hxide.sh DIR` fetches the one CI
+uses. [hxci](https://github.com/MicrogarbageLabs/hxci) is a
 sibling checkout for the tests' `hxtests.h`:
 
 ```sh
