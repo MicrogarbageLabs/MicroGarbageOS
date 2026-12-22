@@ -3,10 +3,11 @@
 #   hxide build            dist/debug/app.elf
 #   hxide build release    dist/release/app.elf
 #
-# Copy this folder anywhere: it needs nothing outside it. clang cross-compiles
-# and lld links (no RISC-V GCC needed), with guest.ld. Run the .elf from a
-# microgarbage shell (put it in the folder the host mounts as /host, then
-# "run /host/app.elf") or load it from a host of your own.
+# Copy this folder anywhere: it needs nothing outside it but hxide, whose
+# release has the clang and lld that build it (no RISC-V GCC needed), with
+# guest.ld. Run the .elf from a microgarbage shell (put it in the folder the
+# host mounts as /host, then "run /host/app.elf") or load it from a host of
+# your own.
 #
 # The containers and fixed-point maths in src/ are left out until you want
 # one: tick it in the project window, or add a line such as

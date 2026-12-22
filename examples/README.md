@@ -16,12 +16,12 @@ their paths as arguments.
 
 ## What you need
 
-- [hxide](https://github.com/MicrogarbageLabs/hxide)
-- clang and lld, for the guests (`sudo apt install clang lld`). They
-  cross-compile out of the box: no RISC-V GCC or sysroot. Any clang
-  from the last few years has the RISC-V target.
-- MinGW-w64 for the Windows hosts (`sudo apt install gcc-mingw-w64-x86-64`),
-  and wine to run them on Linux.
+- [hxide](https://github.com/MicrogarbageLabs/hxide)'s release. It has
+  everything that builds the examples with it: clang and lld, which build
+  the RISC-V guests as they are (no RISC-V GCC or sysroot), and MinGW-w64
+  for the Windows hosts. (An hxide built from source uses the clang, lld
+  and MinGW-w64 you install: `sudo apt install clang lld gcc-mingw-w64-x86-64`.)
+- wine, to run the Windows hosts on Linux.
 - The library. In the dev kit it's in `lib/linux-x86_64/` and
   `lib/windows-x86_64/`. In the repo, build it at the top first:
   `hxide build release -t linux` and `hxide build release -t windows`.

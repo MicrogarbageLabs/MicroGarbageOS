@@ -4,7 +4,8 @@
 # Vendors the shared guest runtime + host-hook headers + mini-libc +
 # guest.ld + the guest-safe containers/math into one self-contained
 # directory, alongside a skeleton main.c and its hxide project. The result
-# can be copied anywhere and built with hxide (clang and lld).
+# can be copied anywhere and built with hxide alone (its release has clang
+# and lld with it).
 #
 #   ./package-guest-sdk.sh [OUT_DIR]      (default: build/guest_sdk)
 #

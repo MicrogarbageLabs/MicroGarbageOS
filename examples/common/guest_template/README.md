@@ -1,13 +1,17 @@
 # microgarbage guest SDK — app template
 
 A self-contained skeleton for a microgarbage VM guest (RV32IMC). **Copy
-this whole directory anywhere**, edit `main.c`, and build it with hxide —
-you only need clang and lld.
-No microgarbage repo or host toolchain required; everything is vendored here.
+this whole directory anywhere**, edit `main.c`, and build it with
+[hxide](https://github.com/MicrogarbageLabs/hxide). That's all you need:
+hxide's release has its compiler with it (clang and lld, which build
+RISC-V as they are; no RISC-V GCC or sysroot), and everything else is
+vendored here. No microgarbage repo required.
 
 ## Build
 
-With hxide (clang and lld cross-compile; no RISC-V GCC needed):
+Get hxide's release
+([github.com/MicrogarbageLabs/hxide/releases](https://github.com/MicrogarbageLabs/hxide/releases)),
+or use the one you have, then here:
 
 ```sh
 hxide build            # dist/debug/app.elf
