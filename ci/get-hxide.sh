@@ -9,7 +9,7 @@
 # on the PATH: hxide finds its toolchain from where it is.
 set -euo pipefail
 
-ver=${HXIDE_VERSION:-v0.2.1}
+ver=${HXIDE_VERSION:-v0.2.4}
 dir=${1:-hxide}
 url=https://github.com/MicrogarbageLabs/hxide/releases/download/$ver
 name=hxide-$ver-linux-x86_64.tar.xz
