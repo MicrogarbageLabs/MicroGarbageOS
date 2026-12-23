@@ -5,7 +5,7 @@
 #   hxide build                         build/... and dist/linux/debug/libmicrogarbage.a
 #   hxide test --all-targets            every suite on Linux, then under wine for Windows
 #   hxide test san -t linux             the Linux suites under the address and UB sanitizers (as CI)
-#   hxide build release --all-targets   the library for Linux and for Windows (MinGW-w64)
+#   hxide build release --all-targets   the library for Linux, Windows (MinGW-w64) and the STM32H745's two cores
 #   hxide dist                          dist/packages/: the shell host, library and headers, per platform
 #                                       (build examples/05_shell in release first; see the packages below)
 #
@@ -85,6 +85,32 @@ exclude = !src/host/platform_win.c !src/vm/channel_win32.c !src/vm/vm_host_stdio
 exclude = !src/audio/audio_sink_wasapi.c !src/audio/audio_sink_waveout.c
 defines = AUDIO_POOL_BLOCK_SIZE=64 AUDIO_ARBITER_MAX_TRACKS=4
 exclude = src/*/tests/** !src/audio/tests/test_audio_pool.c !src/audio/tests/test_audio_arbiter.c !src/audio/tests/test_audio_pool_stream.c
+
+# ---- STM32H745 (Cortex-M7 and Cortex-M4; the bundled clang and newlib) --
+# The library for each core of the Nucleo-H745ZI-Q, built with hxide's own
+# clang and its Cortex-M runtimes. No tests: they run on the host. The board
+# brings its own platform layer; until then platform_stub.c's weak functions
+# stand in. Left out: what needs an OS (POSIX clocks, pthreads, semaphores,
+# directories, termios) and the host's ecalls built on them. The board
+# replaces them: the preemptive scheduler with SysTick and PendSV
+# (docs/scheduler-mcu-port.md), and files and the console over the channel
+# between the cores (docs/intercore-channel.md).
+
+[target cm7]
+name    = microgarbage-cm7
+cflags  = --target=arm-none-eabi -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -ffunction-sections -fdata-sections
+exclude = src/*/tests/**
+exclude = src/host/platform_posix.c src/vm/channel_thread.c src/vm/presched.c src/vm/vm_host_fs.c src/vm/vm_host_stdio.c
+exclude = src/vm/vm_host_fs_spawn.c src/vm/vm_host_tui.c src/vm/vm_host_tui_input.c   # the host's files and terminal, on the two above
+exclude = !src/host/platform_stub.c
+
+[target cm4]
+name    = microgarbage-cm4
+cflags  = --target=arm-none-eabi -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard -ffunction-sections -fdata-sections
+exclude = src/*/tests/**
+exclude = src/host/platform_posix.c src/vm/channel_thread.c src/vm/presched.c src/vm/vm_host_fs.c src/vm/vm_host_stdio.c
+exclude = src/vm/vm_host_fs_spawn.c src/vm/vm_host_tui.c src/vm/vm_host_tui_input.c   # the host's files and terminal, on the two above
+exclude = !src/host/platform_stub.c
 
 # ---- Packages: hxide dist ----------------------------------------------
 # The OS for each platform: the shell host and shell.elf, built by the 05_shell

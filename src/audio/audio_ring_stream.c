@@ -45,13 +45,30 @@ void audio_ring_stream_set_eof(AudioRingStream *s) {
     if (s) atomic_store_explicit(&s->eof, true, memory_order_release);
 }
 
+/* The clock in two 32-bit halves (see the header). The writer fills the
+ * slot for the next generation, then publishes the generation; the
+ * release fence first orders the previous generation's publication
+ * before the slot's stores, so a reader that sees any of them also sees
+ * the generation move on, and retries. */
 void audio_ring_stream_set_external_clock(AudioRingStream *s, uint64_t ticks) {
-    if (s) atomic_store_explicit(&s->external_clock, ticks, memory_order_relaxed);
+    if (!s) return;
+    uint32_t g = atomic_load_explicit(&s->clock_gen, memory_order_relaxed) + 1u;
+    atomic_thread_fence(memory_order_release);
+    atomic_store_explicit(&s->clock_lo[g & 1u], (uint32_t)ticks, memory_order_relaxed);
+    atomic_store_explicit(&s->clock_hi[g & 1u], (uint32_t)(ticks >> 32), memory_order_relaxed);
+    atomic_store_explicit(&s->clock_gen, g, memory_order_release);
 }
 
 uint64_t audio_ring_stream_external_clock(const AudioRingStream *s) {
     if (!s) return 0;
-    return atomic_load_explicit(&s->external_clock, memory_order_relaxed);
+    for (;;) {
+        uint32_t g  = atomic_load_explicit(&s->clock_gen, memory_order_acquire);
+        uint32_t lo = atomic_load_explicit(&s->clock_lo[g & 1u], memory_order_relaxed);
+        uint32_t hi = atomic_load_explicit(&s->clock_hi[g & 1u], memory_order_relaxed);
+        atomic_thread_fence(memory_order_acquire);
+        if (atomic_load_explicit(&s->clock_gen, memory_order_relaxed) == g)
+            return ((uint64_t)hi << 32) | lo;
+    }
 }
 
 uint32_t audio_ring_stream_underruns(const AudioRingStream *s) {

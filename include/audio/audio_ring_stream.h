@@ -46,8 +46,17 @@ typedef struct {
      * representing how far the producer's clock (e.g. a video or
      * network clock) has advanced. A consumer can feed it to the mixer's
      * drift PLL so device-paced playback tracks that clock instead of
-     * free-running. Monotonic; survives reset(). */
-    _Atomic uint64_t external_clock;
+     * free-running. Monotonic; survives reset().
+     *
+     * Kept as two 32-bit halves, in two slots picked by clock_gen, so
+     * that it needs only 32-bit atomics: Cortex-M has no 64-bit ones.
+     * The writer fills the slot readers aren't using, then bumps
+     * clock_gen. A reader retries only if a write finished while it
+     * read, so an interrupt reading it never waits on the code it
+     * interrupted. Use the functions below, not these fields. */
+    _Atomic uint32_t clock_gen;
+    _Atomic uint32_t clock_lo[2];
+    _Atomic uint32_t clock_hi[2];
 } AudioRingStream;
 
 /* Reset to empty + clear eof. Call before (re)starting a stream. */

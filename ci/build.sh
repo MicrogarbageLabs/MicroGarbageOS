@@ -29,6 +29,11 @@ build_libs() {
     for t in linux linux-presched windows windows-presched; do
         "$HXIDE" build release -t "$t"
     done
+    # The library for the STM32H745's two cores: built so that CI keeps
+    # it building, not shipped yet.
+    for t in cm7 cm4; do
+        "$HXIDE" build release -t "$t"
+    done
 }
 
 build_examples() {
