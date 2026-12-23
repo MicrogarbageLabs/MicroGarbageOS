@@ -4,8 +4,9 @@
 # (examples/*/*.hxproj).
 #
 #   ci/build.sh examples [CONFIG]   the library in release, then every example's
-#                                   targets in CONFIG (default: release). The VM's
-#                                   tests load the 01, 02 and 04 guests from these.
+#                                   and board's targets in CONFIG (default: release).
+#                                   The VM's tests load the 01, 02 and 04 guests
+#                                   from these.
 #   ci/build.sh dist                the release packages in dist/packages/
 #                                   (microgarbage.hxproj's [package]s), and the dev kit
 #   ci/build.sh devkit              just the dev kit: dist/packages/microgarbage-devkit.tar.gz
@@ -22,6 +23,9 @@ HXIDE=${HXIDE:-hxide}
 EXAMPLES="examples/01_hello examples/02_counter examples/03_mailbox examples/04_keydump
           examples/05_shell/host_files_src examples/05_shell examples/06_scheduler
           examples/07_vm_task examples/08_rtos_demo"
+
+# The boards: each an hxide project, a target per core.
+BOARDS="boards/nucleo-h745"
 
 # The release libraries: the hosts link them, and the dev kit and packages ship them.
 build_libs() {
@@ -44,6 +48,10 @@ build_examples() {
         (cd "$d" && "$HXIDE" build "$config" --all-targets)
     done
     (cd examples/05_shell/host_files_src && "$HXIDE" dist)
+    for d in $BOARDS; do
+        echo "== $d ($config)"
+        (cd "$d" && "$HXIDE" build "$config" --all-targets)
+    done
     bash examples/common/package-guest-sdk.sh build/guest-sdk-check > /dev/null
     (cd build/guest-sdk-check && "$HXIDE" build "$config")
 }

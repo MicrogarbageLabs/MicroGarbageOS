@@ -75,7 +75,7 @@ acceleration, audio, ...). The full table is
 | | |
 |---|---|
 | Linux, Windows | Run the OS as a program (the shell host). Every unit test passes on both. |
-| Microcontrollers | The kernel is portable C11 with no OS calls outside the HAL. The first board port (STM32H745) is in progress; the scheduler's hooks for it are specified, not yet wired. |
+| Microcontrollers | The kernel is portable C11 with no OS calls outside the HAL. The first board, the Nucleo-H745ZI-Q, is in progress: the library builds for both its cores, and the M7 runs a first program ([boards/nucleo-h745](boards/nucleo-h745/README.md)). The scheduler's hooks for it are specified, not yet wired. |
 
 ## Quick start
 
@@ -134,6 +134,7 @@ Or open the project in the hxide window and pick a target there.
 | `linux-presched` | the kernel with the preemptive scheduler, and its tests |
 | `linux-audio-small` | a tiny audio pool and arbiter, so their tests reach the limits |
 | `windows`, `windows-presched`, `windows-audio-small` | the same for Windows |
+| `cm7`, `cm4` | the library for the STM32H745's two cores, with hxide's clang and Cortex-M newlib (no tests: they run on the host) |
 
 Configs are `debug` (the default), `release` and `san` (address and
 undefined-behaviour sanitizers).
@@ -144,8 +145,12 @@ guests (clang and lld cross-compile them; no RISC-V gcc needed): see
 and `shell.elf`, is `examples/05_shell`. The VM's tests load the guests
 of 01_hello, 02_counter and 04_keydump from those examples' `dist/`, and
 skip when they aren't built. `ci/build.sh examples` builds the library
-in release and then every example; `ci/build.sh dist` makes the release
-packages and the dev kit, as CI does.
+in release and then every example and board; `ci/build.sh dist` makes
+the release packages and the dev kit, as CI does.
+
+Boards are hxide projects of their own too, under `boards/`: so far the
+Nucleo-H745ZI-Q ([boards/nucleo-h745](boards/nucleo-h745/README.md)),
+which also says how to flash it.
 
 ## Tests
 
@@ -190,7 +195,7 @@ MicrogarbageOS/
 ├── microgarbage.hxproj     ← hxide project: targets, configs, packages
 ├── hxci.toml               ← hxci: the Linux test programs
 ├── hxci-windows.toml       ← hxci: the Windows test programs
-├── ci/build.sh             ← CI's builds with hxide: the examples, packages, dev kit
+├── ci/build.sh             ← CI's builds with hxide: the examples, boards, packages, dev kit
 ├── include/                ← every public header
 │   ├── vm/                 ← the kernel: VM, loader, syscalls, scheduler, mailboxes, services
 │   ├── containers/ memory/ storage/ audio/ math/ util/ ik/
@@ -200,6 +205,7 @@ MicrogarbageOS/
 │   ├── host/               ← the HAL: POSIX, Win32, and the stub for new targets
 │   ├── containers/ memory/ storage/ audio/ math/ util/ ik/
 │   └── */tests/            ← the unit tests (hxci)
+├── boards/nucleo-h745/     ← the first board: an STM32H745 (Cortex-M7 and M4)
 ├── examples/
 │   ├── 01_hello … 08_rtos_demo   ← embedding the kernel, step by step
 │   ├── 05_shell/           ← the shell host and the shell (the OS as a program)

@@ -1,0 +1,28 @@
+# The Nucleo-H745ZI-Q: Microgarbage OS's first board, an STM32H745 with a
+# Cortex-M7 and a Cortex-M4. Built with hxide's bundled clang and its
+# Cortex-M newlib: nothing else to install.
+#
+#   hxide build                 dist/cm7/debug/blink-cm7.elf
+#   hxide build release
+#
+# Flash it with OpenOCD through an ST-LINK (README.md). common/ is for both
+# cores; cm7/ is the M7's program. The M4's comes later, in cm4/.
+
+name    = nucleo-h745
+std.c   = c11
+cflags  = -Wall -Wextra -Wpedantic -ffunction-sections -fdata-sections
+incdir  = common ../../include
+
+[debug]
+cflags  = -Og -g3
+
+[release]
+cflags  = -Os -g
+
+[target cm7]
+name    = blink-cm7.elf
+folder  = cm7 common
+incdir  = cm7
+cflags  = --target=arm-none-eabi -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard
+ldflags = --target=arm-none-eabi -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard
+ldflags = -nostartfiles -T cm7/h745_cm7.ld -Wl,--gc-sections -Wl,-Map=build/blink-cm7.map

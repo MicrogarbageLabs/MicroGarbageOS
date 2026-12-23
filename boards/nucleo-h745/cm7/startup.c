@@ -1,0 +1,61 @@
+/* ============================================================
+ *  startup.c — the M7's vector table and reset handler.
+ *
+ *  Reset: turn on the FPU (the code is built for it), copy .data from
+ *  flash to DTCM, clear .bss, run constructors, then main. The table
+ *  has the core's exceptions only: no peripheral interrupt is enabled
+ *  yet, and each one that is gets its entry here.
+ *  Public domain (CC0). No warranty.
+ * ============================================================ */
+#include "h745.h"
+#include "board.h"
+
+#include <stdint.h>
+#include <string.h>
+
+extern uint32_t _estack, _sidata, _sdata, _edata, _sbss, _ebss;
+extern int main(void);
+extern void __libc_init_array(void);
+
+void Reset_Handler(void);
+void SysTick_Handler(void);
+static void fault_handler(void);
+
+/* __libc_init_array calls these around the constructors. */
+void _init(void) {}
+void _fini(void) {}
+
+void Reset_Handler(void) {
+    SCB_CPACR |= 0xFu << 20;               /* CP10 and CP11: the FPU */
+    __asm__ volatile("dsb\n isb" ::: "memory");
+    memcpy(&_sdata, &_sidata, (size_t)((char *)&_edata - (char *)&_sdata));
+    memset(&_sbss, 0, (size_t)((char *)&_ebss - (char *)&_sbss));
+    __libc_init_array();
+    main();
+    for (;;) __asm__ volatile("wfi");
+}
+
+/* A fault: blink the red LED (LD3) fast, for ever. */
+static void fault_handler(void) {
+    __asm__ volatile("cpsid i");
+    board_fault_blink();
+}
+
+typedef void (*Vector)(void);
+
+__attribute__((section(".isr_vector"), used))
+static const Vector g_vectors[16] = {
+    (Vector)(uintptr_t)&_estack,           /* initial stack pointer */
+    Reset_Handler,
+    fault_handler,                         /* NMI */
+    fault_handler,                         /* HardFault */
+    fault_handler,                         /* MemManage */
+    fault_handler,                         /* BusFault */
+    fault_handler,                         /* UsageFault */
+    0, 0, 0, 0,
+    fault_handler,                         /* SVCall */
+    fault_handler,                         /* DebugMonitor */
+    0,
+    fault_handler,                         /* PendSV */
+    SysTick_Handler,
+};
