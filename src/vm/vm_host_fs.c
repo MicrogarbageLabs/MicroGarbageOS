@@ -924,6 +924,66 @@ static void handle_unlinkat(VmCpu *cpu, void *system) {
     cpu->regs[VM_REG_A0] = (uint32_t)-VM_EIO;
 }
 
+/* SYS_RENAMEAT
+ *
+ *   a0 = olddirfd (must be VM_AT_FDCWD)
+ *   a1 = old path
+ *   a2 = newdirfd (must be VM_AT_FDCWD)
+ *   a3 = new path
+ *   → a0 = 0, or -errno: -EXDEV when the paths are on different
+ *     mounts (callers copy instead, as Linux's mv does), -ENOSYS on
+ *     a trashfs mount (no rename there yet), -EROFS on a read-only
+ *     one, -EBUSY for a file a guest has open on an hxFAT volume.
+ *     An existing file at the new path is replaced.
+ */
+static void handle_renameat(VmCpu *cpu, void *system) {
+    (void)system;
+    int32_t  odirfd = (int32_t)cpu->regs[VM_REG_A0];
+    uint32_t opath  = cpu->regs[VM_REG_A1];
+    int32_t  ndirfd = (int32_t)cpu->regs[VM_REG_A2];
+    uint32_t npath  = cpu->regs[VM_REG_A3];
+    if (odirfd != VM_AT_FDCWD || ndirfd != VM_AT_FDCWD) {
+        cpu->regs[VM_REG_A0] = (uint32_t)-VM_EINVAL;
+        return;
+    }
+
+    char from[VM_HOST_FS_MAX_PATH], to[VM_HOST_FS_MAX_PATH];
+    PathBackend fb, tb;
+    bool fw, tw;
+    const Mount *fm = NULL, *tm = NULL;
+    int rc = resolve_guest_path(cpu, opath, from, sizeof from, &fb, &fw, &fm);
+    if (rc == 0) rc = resolve_guest_path(cpu, npath, to, sizeof to, &tb, &tw, &tm);
+    if (rc < 0) { cpu->regs[VM_REG_A0] = (uint32_t)rc; return; }
+    if (fm != tm) { cpu->regs[VM_REG_A0] = (uint32_t)-VM_EXDEV; return; }
+    if (!fw) { cpu->regs[VM_REG_A0] = (uint32_t)-VM_EROFS; return; }
+
+    if (fb == PATH_BACKEND_HXFAT) {
+        HxFat *fs = fm ? fm->hxfat : NULL;
+        cpu->regs[VM_REG_A0] = (uint32_t)(fs ? hxfat_rename(fs, from, to) : -VM_EIO);
+        return;
+    }
+    if (fb == PATH_BACKEND_HOST) {
+        if (rename(from, to) == 0) { cpu->regs[VM_REG_A0] = 0; return; }
+        int e;
+        switch (errno) {
+            case ENOENT:    e = -VM_ENOENT;    break;
+            case EEXIST:    e = -VM_EEXIST;    break;
+            case ENOTEMPTY: e = -VM_ENOTEMPTY; break;
+            case EISDIR:    e = -VM_EISDIR;    break;
+            case ENOTDIR:   e = -VM_ENOTDIR;   break;
+            case EXDEV:     e = -VM_EXDEV;     break;
+            case EINVAL:    e = -VM_EINVAL;    break;
+            case EACCES:
+            case EPERM:     e = -VM_EPERM;     break;
+            default:        e = -VM_EIO;       break;
+        }
+        cpu->regs[VM_REG_A0] = (uint32_t)e;
+        return;
+    }
+    /* trashfs has no rename yet: callers copy and unlink instead. */
+    cpu->regs[VM_REG_A0] = (uint32_t)-VM_ENOSYS;
+}
+
 /* SYS_READDIR
  *
  *   a0 = fd (must be an open directory fd from openat with O_DIRECTORY)
@@ -1301,7 +1361,11 @@ extern void vm_host_stdio_set_fs_hooks(vm_host_fs_read_hook_t,
 
 static void vm_host_fs_close_all(void) {
     for (unsigned i = 0; i < VM_HOST_FS_MAX_FILES; i++) {
-        if (g_fds[i].kind == SLOT_HOST_FILE && g_fds[i].u.host)
+        /* hxFAT files hold sizes not yet on the volume, and sit in its
+         * open-file list: close them properly. */
+        if (g_fds[i].kind == SLOT_FAT_FILE || g_fds[i].kind == SLOT_FAT_DIR)
+            (void)fs_close_fd((int)(FD_BASE + i));
+        else if (g_fds[i].kind == SLOT_HOST_FILE && g_fds[i].u.host)
             fclose(g_fds[i].u.host);
         else if (g_fds[i].kind == SLOT_HOST_DIR && g_fds[i].u.host_dir.dir)
             closedir(g_fds[i].u.host_dir.dir);
@@ -1329,6 +1393,7 @@ FS_LK(handle_close)
 FS_LK(handle_lseek)
 FS_LK(handle_mkdirat)
 FS_LK(handle_unlinkat)
+FS_LK(handle_renameat)
 FS_LK(handle_readdir)
 #undef FS_LK
 
@@ -1350,8 +1415,9 @@ bool vm_host_install_fs(VmSystem *sys) {
     if (!vm_ecall_register(sys->ecall_router, SYS_MKDIRAT,  lk_handle_mkdirat))  goto fail_lseek;
     if (!vm_ecall_register(sys->ecall_router, SYS_UNLINKAT, lk_handle_unlinkat)) goto fail_mkdirat;
     if (!vm_ecall_register(sys->ecall_router, SYS_READDIR,  lk_handle_readdir))  goto fail_unlinkat;
+    if (!vm_ecall_register(sys->ecall_router, SYS_RENAMEAT, lk_handle_renameat)) goto fail_readdir;
     if (!vm_ecall_register(sys->ecall_router, SYS_SPAWN_AND_WAIT,
-                                                            vm_host_fs_handle_spawn_and_wait)) goto fail_readdir;
+                                                            vm_host_fs_handle_spawn_and_wait)) goto fail_renameat;
     if (!vm_ecall_register(sys->ecall_router, SYS_TTY_SET_RAW,
                                                             handle_tty_set_raw))   goto fail_spawn;
 
@@ -1361,6 +1427,7 @@ bool vm_host_install_fs(VmSystem *sys) {
     return true;
 
 fail_spawn:    vm_ecall_unregister(sys->ecall_router, SYS_SPAWN_AND_WAIT);
+fail_renameat: vm_ecall_unregister(sys->ecall_router, SYS_RENAMEAT);
 fail_readdir:  vm_ecall_unregister(sys->ecall_router, SYS_READDIR);
 fail_unlinkat: vm_ecall_unregister(sys->ecall_router, SYS_UNLINKAT);
 fail_mkdirat:  vm_ecall_unregister(sys->ecall_router, SYS_MKDIRAT);

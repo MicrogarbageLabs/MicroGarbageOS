@@ -203,7 +203,9 @@ puts a volume the host has mounted into the guests' namespace, beside
 `/td0` (trashfs) and `/host`. The file syscalls map one to one: open
 flags and error numbers are Linux's on both sides, `unlinkat` keeps
 POSIX's split (`-EISDIR` without `AT_REMOVEDIR`, `-ENOTDIR` with it on
-a file), and `run /sd0/x.elf` loads from it. A volume mounted
+a file), `SYS_RENAMEAT` (38) renames and moves in place, files and
+directories, and `run /sd0/x.elf` loads from it. A rename across mounts
+says `-EXDEV`, as on Linux; the shell's `mv` then copies. A volume mounted
 `HXFAT_MOUNT_RDONLY` gives `-EROFS` to every write. Unmounting the entry
 closes the guests' fds on it first, so the sizes they hold reach the
 volume. Two limits come from the guest ABI rather than hxFAT: `readdir`'s
@@ -222,5 +224,5 @@ RAM-disk `/sd0`.
 
 1. An SD card `BlockDev` over SPI, once the bus seam exists.
 2. A read-only build knob for bootloaders, and an fsck.
-3. Rename for guests: there's no `renameat` syscall yet (the shell's
-   `mv` copies and deletes).
+3. Rename on trashfs, so `SYS_RENAMEAT` works on `/td0` too (it says
+   `-ENOSYS` there today, and the shell's `mv` copies instead).

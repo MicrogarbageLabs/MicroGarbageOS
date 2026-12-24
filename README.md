@@ -913,6 +913,7 @@ Exposes POSIX-shaped file operations to guest VMs via ECALL:
 | SYS_WRITE    | 64 | (same) |
 | SYS_MKDIRAT  | 34 | create a directory |
 | SYS_UNLINKAT | 35 | remove a file or empty directory |
+| SYS_RENAMEAT | 38 | rename or move within one mount (`-EXDEV` across mounts) |
 | SYS_READDIR  | 120 | read one directory entry |
 
 Syscall numbers match Linux's RISC-V generic ABI for compatibility

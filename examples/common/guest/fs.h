@@ -110,6 +110,14 @@ static inline int fs_rmdir(const char *path) {
                          (uint32_t)(uintptr_t)path, FS_AT_REMOVEDIR);
 }
 
+/* Rename or move within one mount; an existing file at `to` is
+ * replaced. Returns 0 or -errno: -EXDEV (18) across mounts, -ENOSYS
+ * (38) where the mount can't rename (trashfs): copy instead. */
+static inline int fs_rename(const char *from, const char *to) {
+    return (int)_vm_sys4(SYS_RENAMEAT, (uint32_t)FS_AT_FDCWD, (uint32_t)(uintptr_t)from,
+                         (uint32_t)FS_AT_FDCWD, (uint32_t)(uintptr_t)to);
+}
+
 /* Open a directory for iteration. Returns an fd >= 0, or -errno. */
 static inline int fs_opendir(const char *path) {
     return fs_open(path, O_RDONLY | O_DIRECTORY);

@@ -110,6 +110,7 @@
  *      SYS_WRITE     (64)   write to fd (stdio or file)
  *      SYS_MKDIRAT   (34)   create a directory
  *      SYS_UNLINKAT  (35)   remove a file or directory
+ *      SYS_RENAMEAT  (38)   rename or move within one mount
  *      SYS_READDIR   (120)  read one directory entry
  *
  *  ---------------------------------------------------------------
@@ -202,7 +203,7 @@ typedef struct {
  *
  * On success:
  *   - Registers handlers for SYS_OPENAT, SYS_CLOSE, SYS_LSEEK,
- *     SYS_MKDIRAT, SYS_UNLINKAT, SYS_READDIR.
+ *     SYS_MKDIRAT, SYS_UNLINKAT, SYS_RENAMEAT, SYS_READDIR.
  *   - Hooks into the stdio bridge (if installed) so SYS_READ/
  *     SYS_WRITE/SYS_CLOSE on fds >= 3 are routed here. If stdio
  *     is not yet installed, install it AFTER fs and it'll pick

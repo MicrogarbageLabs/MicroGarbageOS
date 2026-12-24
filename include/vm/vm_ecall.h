@@ -166,6 +166,10 @@
  * but is documented here for clustering with the other fs calls. */
 #define SYS_MKDIRAT           34   /* mkdirat(AT_FDCWD, path, mode) */
 #define SYS_UNLINKAT          35   /* unlinkat(AT_FDCWD, path, flags) */
+#define SYS_RENAMEAT          38   /* renameat(AT_FDCWD, old, AT_FDCWD, new)
+                                    * asm-generic's slot for renameat; RISC-V
+                                    * Linux itself only has renameat2 (276),
+                                    * past this range. -EXDEV across mounts. */
 #define SYS_OPENAT            56   /* openat(AT_FDCWD, path, flags, mode) → fd */
 #define SYS_CLOSE             57   /* close(fd) */
 #define SYS_LSEEK             62   /* lseek(fd, offset, whence) → new pos */
@@ -808,6 +812,7 @@
 #define VM_EFAULT         14   /* bad address (out-of-bounds ptr)  */
 #define VM_EBUSY          16   /* resource busy (block-in-critical) */
 #define VM_EEXIST         17   /* file already exists              */
+#define VM_EXDEV          18   /* rename across mounts              */
 #define VM_ENOTDIR        20   /* not a directory                  */
 #define VM_EISDIR         21   /* is a directory                   */
 #define VM_EINVAL         22   /* invalid argument                  */

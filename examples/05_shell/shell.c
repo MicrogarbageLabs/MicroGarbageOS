@@ -34,6 +34,7 @@
 
 #define SYS_MKDIRAT    34
 #define SYS_UNLINKAT   35
+#define SYS_RENAMEAT   38
 #define SYS_OPENAT     56
 #define SYS_CLOSE      57
 #define SYS_LSEEK      62
@@ -85,6 +86,10 @@
 #define E_NOSPC     28
 #define E_ROFS      30
 #define E_NAMETOOLONG 36
+#define E_BUSY      16
+#define E_XDEV      18
+#define E_NOSYS     38
+#define E_NOTEMPTY  39
 
 /* Dirent layout — matches VmDirent in include/vm/vm_host_fs.h. */
 typedef struct {
@@ -148,6 +153,17 @@ static inline int sys_unlinkat(int dirfd, const char *path, unsigned flags) {
     register unsigned a2 asm("a2") = flags;
     register int      a7 asm("a7") = SYS_UNLINKAT;
     asm volatile ("ecall" : "+r"(a0) : "r"(a1), "r"(a2), "r"(a7) : "memory");
+    return a0;
+}
+
+static inline int sys_renameat(int olddirfd, const char *oldpath,
+                               int newdirfd, const char *newpath) {
+    register int      a0 asm("a0") = olddirfd;
+    register unsigned a1 asm("a1") = (unsigned)(unsigned long)oldpath;
+    register int      a2 asm("a2") = newdirfd;
+    register unsigned a3 asm("a3") = (unsigned)(unsigned long)newpath;
+    register int      a7 asm("a7") = SYS_RENAMEAT;
+    asm volatile ("ecall" : "+r"(a0) : "r"(a1), "r"(a2), "r"(a3), "r"(a7) : "memory");
     return a0;
 }
 
@@ -430,6 +446,10 @@ static const char *errno_name(int err) {
         case E_NOSPC:       return "no space left on device";
         case E_ROFS:        return "read-only filesystem";
         case E_NAMETOOLONG: return "name too long";
+        case E_BUSY:        return "file is open";
+        case E_XDEV:        return "not on the same mount";
+        case E_NOSYS:       return "not supported here";
+        case E_NOTEMPTY:    return "directory not empty";
         default:            return "unknown error";
     }
 }
@@ -1616,14 +1636,12 @@ static void cmd_cp(int argc, char **argv) {
 
 /* mv src dst
  *
- * Moves (renames) a file. Implementation: copy src to dst,
- * then unlink src. If the unlink fails after a successful
- * copy, the file ends up duplicated rather than moved, and
- * we print a warning so the user knows to clean up.
- *
- * A future commit could add a SYS_RENAME for the same-mount
- * case (trashfs and the host fs can both rename in place), but
- * cp+unlink works as a portable fallback for all our cases today. */
+ * Moves (renames) a file or a directory. Within one mount that
+ * supports it (/sd0, a writable /host) it's SYS_RENAMEAT: in place,
+ * nothing copied, and directories move too. Across mounts (-EXDEV)
+ * or on trashfs (-ENOSYS) it falls back to copying a file to dst and
+ * then unlinking src; if that unlink fails the file ends up
+ * duplicated rather than moved, and we say so. */
 static void cmd_mv(int argc, char **argv) {
     if (argc < 3) { putln("mv: usage: mv <src> <dst>"); return; }
     char src[PATH_CAP], dst[PATH_CAP];
@@ -1637,6 +1655,10 @@ static void cmd_mv(int argc, char **argv) {
     }
     if (reject_if_builtin("mv", src, BLTN_BOTH)) return;
     if (reject_if_builtin("mv", dst, BLTN_WRITE)) return;
+
+    int rr = sys_renameat(AT_FDCWD, src, AT_FDCWD, dst);
+    if (rr == 0) return;
+    if (rr != -E_XDEV && rr != -E_NOSYS) { perror_("mv", rr); return; }
 
     int sfd = sys_openat(AT_FDCWD, src, O_RDONLY, 0);
     if (sfd < 0) { perror_("mv", sfd); return; }

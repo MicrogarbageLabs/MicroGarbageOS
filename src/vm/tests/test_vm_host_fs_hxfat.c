@@ -305,6 +305,66 @@ HXTEST(unmount_closes_open_files) {
     fixture_teardown();
 }
 
+static int32_t g_rename(const char *from, const char *to) {
+    return sys(SYS_RENAMEAT, (uint32_t)VM_AT_FDCWD, gstr(from, 0), (uint32_t)VM_AT_FDCWD, gstr(to, 512));
+}
+
+HXTEST(renameat_on_sd0) {
+    fixture_init(0);
+    int32_t fd = g_open("/sd0/draft.txt", VM_O_WRONLY | VM_O_CREAT);
+    HXCHECK_EQ_INT(5, g_write(fd, "draft", 5));
+    sys(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
+    fd = g_open("/sd0/final.txt", VM_O_WRONLY | VM_O_CREAT);
+    HXCHECK_EQ_INT(3, g_write(fd, "old", 3));
+    sys(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
+    HXCHECK_EQ_INT(0, sys(SYS_MKDIRAT, (uint32_t)VM_AT_FDCWD, gstr("/sd0/Projects", 0), 0, 0));
+    HXCHECK_EQ_INT(0, sys(SYS_MKDIRAT, (uint32_t)VM_AT_FDCWD, gstr("/sd0/Archive", 0), 0, 0));
+
+    /* rename, to a long name */
+    HXCHECK_EQ_INT(0, g_rename("/sd0/draft.txt", "/sd0/A Much Longer Name.txt"));
+    /* replace an existing file */
+    HXCHECK_EQ_INT(0, g_rename("/sd0/A Much Longer Name.txt", "/sd0/final.txt"));
+    fd = g_open("/sd0/final.txt", VM_O_RDONLY);
+    char buf[8] = {0};
+    HXCHECK_EQ_INT(5, g_read(fd, buf, sizeof buf));
+    HXCHECK_EQ_MEM("draft", buf, 5);
+    /* a file a guest has open can't move */
+    HXCHECK_EQ_INT(-VM_EBUSY, g_rename("/sd0/final.txt", "/sd0/moved.txt"));
+    sys(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
+    /* into a directory, and a whole directory */
+    HXCHECK_EQ_INT(0, g_rename("/sd0/final.txt", "/sd0/Projects/final.txt"));
+    HXCHECK_EQ_INT(0, g_rename("/sd0/Projects", "/sd0/Archive/Projects 2026"));
+    HXCHECK_EQ_INT(-VM_EINVAL, g_rename("/sd0/Archive", "/sd0/Archive/Projects 2026/x"));
+    HXCHECK_EQ_INT(-VM_ENOENT, g_rename("/sd0/nothing", "/sd0/x"));
+    HXCHECK_EQ_INT(-VM_ENOENT, g_rename("/sd0/Archive", "/nomount/x"));
+    char names[256];
+    list_dir("/sd0", names, sizeof names);
+    HXCHECK_EQ_STR("Archive/,", names);
+    list_dir("/sd0/archive/projects 2026", names, sizeof names);
+    HXCHECK_EQ_STR("final.txt,", names);
+    fd = g_open("/sd0/Archive/Projects 2026/final.txt", VM_O_RDONLY);
+    HXCHECK_EQ_INT(5, g_read(fd, buf, sizeof buf));
+    sys(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
+    fixture_teardown();
+
+    /* read-only: refused */
+    fixture_init(HXFAT_MOUNT_RDONLY);
+    HXCHECK_EQ_INT(-VM_EROFS, g_rename("/sd0/a", "/sd0/b"));
+    fixture_teardown();
+}
+
+HXTEST(reset_closes_open_files) {
+    fixture_init(0);
+    int32_t fd = g_open("/sd0/pending.txt", VM_O_WRONLY | VM_O_CREAT);
+    HXCHECK_EQ_INT(7, g_write(fd, "pending", 7));
+    vm_host_fs_reset();                 /* the size must reach the volume */
+    HxFatStat st;
+    HXCHECK_EQ_INT(0, hxfat_stat(&g_sd, "pending.txt", &st));
+    HXCHECK_EQ_UINT(7, st.size);
+    HXCHECK(g_sd.open == NULL);
+    fixture_teardown();
+}
+
 HXTEST(spawn_reads_from_sd0) {
     fixture_init(0);
     int32_t fd = g_open("/sd0/note.elf", VM_O_WRONLY | VM_O_CREAT);

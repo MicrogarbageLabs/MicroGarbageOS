@@ -687,6 +687,50 @@ HXTEST(mount_host_writable) {
     fixture_teardown();
 }
 
+HXTEST(renameat_host_trashfs_and_across) {
+    HXREQUIRE(fixture_init());
+    char rootbuf[256];
+    const char *root = tp_path(rootbuf, sizeof rootbuf, "microgarbage_mount_test_mv");
+    tp_mkdir(root);
+    HXREQUIRE(vm_host_fs_mount_host("h0", root, true));
+    HXREQUIRE(vm_host_fs_mount_host("ro", root, false));
+
+    uint32_t a = put_string("/h0/a.txt", 0);
+    int32_t fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, a, VM_O_WRONLY | VM_O_CREAT, 0);
+    HXREQUIRE(fd >= 3);
+    invoke_syscall(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
+
+    /* Within a writable host mount: a real rename. */
+    uint32_t b = put_string("/h0/b.txt", 128);
+    HXCHECK_EQ_INT(0, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, a, VM_AT_FDCWD, b));
+    char p[300];
+    snprintf(p, sizeof p, "%s/b.txt", root);
+    FILE *f = fopen(p, "rb");
+    HXCHECK(f != NULL);
+    if (f) fclose(f);
+    HXCHECK_EQ_INT(-VM_ENOENT, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, a, VM_AT_FDCWD, b));
+
+    /* A read-only view of the same folder refuses. */
+    uint32_t rb = put_string("/ro/b.txt", 0), rc = put_string("/ro/c.txt", 256);
+    HXCHECK_EQ_INT(-VM_EROFS, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, rb, VM_AT_FDCWD, rc));
+
+    /* Across mounts: EXDEV, so callers copy instead. */
+    uint32_t td = put_string("/td0/b.txt", 0);
+    HXCHECK_EQ_INT(-VM_EXDEV, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, b, VM_AT_FDCWD, td));
+
+    /* trashfs can't rename yet. */
+    fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, td, VM_O_WRONLY | VM_O_CREAT, 0);
+    HXREQUIRE(fd >= 3);
+    invoke_syscall(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
+    uint32_t td2 = put_string("/td0/c.txt", 256);
+    HXCHECK_EQ_INT(-VM_ENOSYS, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, td, VM_AT_FDCWD, td2));
+    HXCHECK_EQ_INT(-VM_EINVAL, invoke_syscall(SYS_RENAMEAT, 3, td, VM_AT_FDCWD, td2));
+
+    remove(p);
+    rmdir(root);
+    fixture_teardown();
+}
+
 HXTEST(mount_dotdot_rejected) {
     HXREQUIRE(fixture_init());
 

@@ -56,6 +56,7 @@
 #define SYS_READDIR                  120
 #define SYS_MKDIRAT                   34
 #define SYS_UNLINKAT                  35
+#define SYS_RENAMEAT                  38
 
 #define SYS_SELF                    1024
 #define SYS_TICKS_NOW               1043
