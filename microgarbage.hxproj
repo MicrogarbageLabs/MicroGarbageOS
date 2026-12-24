@@ -12,10 +12,12 @@
 # The examples are hxide projects of their own (examples/*/*.hxproj), which
 # link the library built here.
 #
-# Three builds of the same sources each get a target, because their settings
+# Four builds of the same sources each get a target, because their settings
 # change what the library is: the cooperative scheduler (the default), the
-# preemptive one (GARBAGE_SCHED_MODE=1), and a tiny audio pool and arbiter
-# that make the pool's edge cases reachable in a test.
+# preemptive one (GARBAGE_SCHED_MODE=1), a tiny audio pool and arbiter
+# that make the pool's edge cases reachable in a test, and hxFAT with exFAT
+# and 4 KB sectors compiled in (HXFAT_EXFAT=1; off by default, see
+# include/storage/hxfat_config.h).
 
 name    = microgarbage
 kind    = lib
@@ -52,6 +54,11 @@ name    = microgarbage-audio-small
 defines = AUDIO_POOL_BLOCK_SIZE=64 AUDIO_ARBITER_MAX_TRACKS=4
 exclude = src/*/tests/** !src/audio/tests/test_audio_pool.c !src/audio/tests/test_audio_arbiter.c !src/audio/tests/test_audio_pool_stream.c
 
+[target linux-exfat]                 # hxFAT with exFAT and 4 KB sectors
+name    = microgarbage-exfat
+defines = HXFAT_EXFAT=1 HXFAT_MAX_SECTOR_SIZE=4096
+exclude = src/*/tests/** !src/storage/tests/test_hxfat*.c
+
 # ---- Windows (cross-compiled with MinGW-w64; tests run under wine) ------
 
 [target windows]
@@ -86,6 +93,17 @@ exclude = !src/audio/audio_sink_wasapi.c !src/audio/audio_sink_waveout.c
 defines = AUDIO_POOL_BLOCK_SIZE=64 AUDIO_ARBITER_MAX_TRACKS=4
 exclude = src/*/tests/** !src/audio/tests/test_audio_pool.c !src/audio/tests/test_audio_arbiter.c !src/audio/tests/test_audio_pool_stream.c
 
+[target windows-exfat]
+name    = microgarbage-exfat
+cc      = x86_64-w64-mingw32-gcc
+libs    = winmm ws2_32 ole32
+ldflags = -static
+exclude = src/host/platform_posix.c src/vm/channel_thread.c   # Win32 threads and channel instead
+exclude = !src/host/platform_win.c !src/vm/channel_win32.c !src/vm/vm_host_stdio_win32.c
+exclude = !src/audio/audio_sink_wasapi.c !src/audio/audio_sink_waveout.c
+defines = HXFAT_EXFAT=1 HXFAT_MAX_SECTOR_SIZE=4096
+exclude = src/*/tests/** !src/storage/tests/test_hxfat*.c
+
 # ---- STM32H745 (Cortex-M7 and Cortex-M4; the bundled clang and newlib) --
 # The library for each core of the Nucleo-H745ZI-Q, built with hxide's own
 # clang and its Cortex-M runtimes. No tests: they run on the host. The board
@@ -102,6 +120,7 @@ cflags  = --target=arm-none-eabi -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard
 exclude = src/*/tests/**
 exclude = src/host/platform_posix.c src/vm/channel_thread.c src/vm/presched.c src/vm/vm_host_fs.c src/vm/vm_host_stdio.c
 exclude = src/vm/vm_host_fs_spawn.c src/vm/vm_host_tui.c src/vm/vm_host_tui_input.c   # the host's files and terminal, on the two above
+exclude = src/storage/blockdev_file.c   # disk images: a host's files
 exclude = !src/host/platform_stub.c
 
 [target cm4]
@@ -110,6 +129,7 @@ cflags  = --target=arm-none-eabi -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=h
 exclude = src/*/tests/**
 exclude = src/host/platform_posix.c src/vm/channel_thread.c src/vm/presched.c src/vm/vm_host_fs.c src/vm/vm_host_stdio.c
 exclude = src/vm/vm_host_fs_spawn.c src/vm/vm_host_tui.c src/vm/vm_host_tui_input.c   # the host's files and terminal, on the two above
+exclude = src/storage/blockdev_file.c   # disk images: a host's files
 exclude = !src/host/platform_stub.c
 
 # ---- Packages: hxide dist ----------------------------------------------

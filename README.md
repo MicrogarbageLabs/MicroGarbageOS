@@ -19,8 +19,9 @@ been brought up on, and on Linux and Windows, where the OS runs as an
 ordinary program for development.
 
 Public domain (CC0), no warranty — and CC0 all the way down: no
-third-party or vendored code anywhere, not even the filesystem
-(`trashfs` is a native public-domain implementation).
+third-party or vendored code anywhere, not even the filesystems
+(`trashfs` and the FAT/exFAT driver `hxFAT` are native public-domain
+implementations).
 
 ## The kernel
 
@@ -51,6 +52,11 @@ third-party or vendored code anywhere, not even the filesystem
   `mkdirat`, `unlinkat`, `readdir`) with Linux's RISC-V numbers, so
   newlib or picolibc wrappers work as-is. Mount points choose the
   backend: a `trashfs` RAM disk (`/td0`) or a host directory (`/host`).
+  **hxFAT** reads and writes PC-formatted media: FAT12/16/32 with long
+  names, and exFAT as a build option, formats them too, and runs on any
+  `BlockDev` (RAM disk, image file, SD card). Which formats are in is a
+  build-time choice ([include/storage/hxfat_config.h](include/storage/hxfat_config.h),
+  [docs/fat-design.md](docs/fat-design.md)).
 - **Console.** Pluggable transports (stdio, a pty, TCP), one shell
   session per transport, raw terminal input and a tile-based text UI
   for full-screen apps.
@@ -133,7 +139,8 @@ Or open the project in the hxide window and pick a target there.
 | `linux` | `libmicrogarbage.a` and most of the test programs |
 | `linux-presched` | the kernel with the preemptive scheduler, and its tests |
 | `linux-audio-small` | a tiny audio pool and arbiter, so their tests reach the limits |
-| `windows`, `windows-presched`, `windows-audio-small` | the same for Windows |
+| `linux-exfat` | hxFAT with exFAT and 4 KB sectors compiled in, and its tests |
+| `windows`, `windows-presched`, `windows-audio-small`, `windows-exfat` | the same for Windows |
 | `cm7`, `cm4` | the library for the STM32H745's two cores, with hxide's clang and Cortex-M newlib (no tests: they run on the host) |
 
 Configs are `debug` (the default), `release` and `san` (address and

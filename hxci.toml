@@ -2,8 +2,8 @@
 # as one dependency graph: in parallel, one process per test, with a timeout,
 # and a failure's dependents reported as blocked.
 #
-#   hxide test san -t linux            (and -t linux-presched, -t linux-audio-small)
-#   hxci run --junit build/junit.xml   all three targets' tests as one set
+#   hxide test san -t linux            (and -t linux-presched, -t linux-audio-small, -t linux-exfat)
+#   hxci run --junit build/junit.xml   all four targets' tests as one set
 #
 # These are the Linux programs in the san config: the address and UB
 # sanitizers, as CI tests them (with hxide test san). The Windows

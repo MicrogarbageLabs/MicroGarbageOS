@@ -47,4 +47,11 @@
  * ------------------------------------------------------------ */
 #include "containers/containers_config.h"
 
+/* ------------------------------------------------------------
+ *  hxFAT: which FAT formats are compiled in (FAT12/16/32 on,
+ *  exFAT off by default) and its memory budget. Same override
+ *  rule as above.
+ * ------------------------------------------------------------ */
+#include "storage/hxfat_config.h"
+
 #endif /* GARBAGE_CONFIG_H */

@@ -5,9 +5,10 @@
 #
 #   Linux:   ci/build.sh examples builds the library and every example (the
 #            VM's tests load the 01, 02 and 04 guests); hxide test san runs the
-#            three Linux targets' tests under the address and undefined-
-#            behaviour sanitizers. The Windows targets' tests are cross-built
-#            here with MinGW-w64.
+#            four Linux targets' tests under the address and undefined-
+#            behaviour sanitizers (hxFAT's compatibility tests use
+#            dosfstools, mtools and exfatprogs, installed first). The
+#            Windows targets' tests are cross-built here with MinGW-w64.
 #   Windows: hxci.exe (https://github.com/MicrogarbageLabs/hxci) runs those
 #            Windows test programs natively.
 #
@@ -47,6 +48,9 @@ jobs:
         working-directory: hxci
         run: ../hxide/toolchain/bin/x86_64-w64-mingw32-gcc -std=c99 -O2 -static -o hxci.exe $(ls src/*.c | grep -v plat_posix)
 
+      - name: Install the FAT tools (hxFAT's compatibility tests)
+        run: sudo apt-get install -y --no-install-recommends dosfstools mtools exfatprogs
+
       - name: Build the library and the examples
         working-directory: MicrogarbageOS
         run: ci/build.sh examples
@@ -58,7 +62,7 @@ jobs:
         working-directory: MicrogarbageOS
         run: |
           rc=0
-          for t in linux linux-presched linux-audio-small; do
+          for t in linux linux-presched linux-audio-small linux-exfat; do
             hxide test san -t $t --junit build/junit-$t.xml || rc=1
           done
           exit $rc
@@ -67,7 +71,7 @@ jobs:
         working-directory: MicrogarbageOS
         env:
           HXIDE_WINE: none    # build them only: the Windows job runs them
-        run: for t in windows windows-presched windows-audio-small; do hxide test -t $t; done
+        run: for t in windows windows-presched windows-audio-small windows-exfat; do hxide test -t $t; done
       - name: Hand the Windows tests to the Windows job
         run: |
           mkdir -p win
