@@ -52,6 +52,9 @@ typedef struct {
     bool        host_fs_writable;      /* --host-fs-rw */
     bool        host_fs_disabled;      /* --no-host-fs */
 
+    /* /sd0: a FAT/exFAT disk image mounted through hxFAT. */
+    const char *sd_image;              /* --sd=<image>, NULL = none */
+
     /* Transports. --pty is single-instance; --tcp= is multi. main()
      * rejects the combination. */
     bool        want_pty;              /* --pty */

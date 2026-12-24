@@ -158,6 +158,22 @@ able to `write` or `touch` files visible to the host.
 Path traversal escapes are rejected: `/host/../etc/passwd`
 returns `-EPERM`. The mount is sandboxed to its configured root.
 
+### An SD card image as /sd0
+
+```
+./dist/host/debug/host --sd=sd0.img [shell.elf]
+```
+
+mounts a disk image as `/sd0`, read and written through hxFAT
+(FAT12/16/32 with long names; exFAT too in a library built with
+`HXFAT_EXFAT=1`). If the file doesn't exist it's created, 64 MB with
+one partition, and formatted. The same image works with the PC tools:
+`mdir -i sd0.img@@1M ::`, a loop mount, or written to a real card.
+In `vm.cfg` it's a `[mount.<name>]` with `type = fat` and
+`path = <image>` (plus `size_mb=` and `writable=`); `--sd=` replaces
+a `[mount.sd0]` there. The host unmounts the image cleanly on exit,
+and says so at startup if it last wasn't.
+
 ## Example session
 
 ```

@@ -10,7 +10,8 @@
  *   host_pty       optional POSIX pty transport (--pty)
  *   host_tcp       TCP socket transport (--tcp=<port>)
  *   host_runloop   multi-session TCP accept/reap/step loop
- *   host_mounts    install /td0 + /host (or vm.cfg's mounts)
+ *   host_mounts    install /td0 + /host (or vm.cfg's mounts), and /sd0
+ *                  from --sd=<image>
  *   host_util      mkdir / exe-dir / load_file / no-console warning
  *
  * Static storage in this file: the shared + local slab regions
@@ -386,7 +387,8 @@ int main(int argc, char **argv) {
     if (!host_mounts_install(&hc, &g_trashfs_vol,
                              TRASHFS_REGION_BYTES / 1024,
                              host_fs_root, host_fs_root_explicit,
-                             host_fs_writable, host_fs_disabled)) {
+                             host_fs_writable, host_fs_disabled,
+                             cli.sd_image)) {
         return 1;
     }
 
@@ -450,6 +452,7 @@ int main(int argc, char **argv) {
 #ifdef HOST_AUDIO_SUPPORTED
     host_audio_stop();
 #endif
+    host_mounts_shutdown();    /* /sd0 and other disk images: unmount cleanly */
     vm_system_destroy(&sys);
     free(elf_owned);   /* NULL for the embedded/XIP image — safe */
     return 0;

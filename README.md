@@ -51,10 +51,11 @@ implementations).
 - **Files.** POSIX-shaped syscalls (`openat`, `read`, `write`, `lseek`,
   `mkdirat`, `unlinkat`, `readdir`) with Linux's RISC-V numbers, so
   newlib or picolibc wrappers work as-is. Mount points choose the
-  backend: a `trashfs` RAM disk (`/td0`) or a host directory (`/host`).
-  **hxFAT** reads and writes PC-formatted media: FAT12/16/32 with long
-  names, and exFAT as a build option, formats them too, and runs on any
-  `BlockDev` (RAM disk, image file, SD card). Which formats are in is a
+  backend: a `trashfs` RAM disk (`/td0`), a host directory (`/host`),
+  or a PC-formatted card or disk image (`/sd0`). That last is
+  **hxFAT**: FAT12/16/32 with long names, and exFAT as a build
+  option, formatting included, on any `BlockDev` (RAM disk, image
+  file, SD card). Which formats are in is a
   build-time choice ([include/storage/hxfat_config.h](include/storage/hxfat_config.h),
   [docs/fat-design.md](docs/fat-design.md)).
 - **Console.** Pluggable transports (stdio, a pty, TCP), one shell

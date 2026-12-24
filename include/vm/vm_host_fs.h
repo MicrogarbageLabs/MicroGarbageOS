@@ -3,7 +3,8 @@
  *
  *  Adds POSIX-shaped file operations (open, close, read, write,
  *  lseek, mkdir, unlink, readdir) to the VM's ECALL surface,
- *  backed by the native trashfs RAM disk and/or a read-only
+ *  backed by the native trashfs RAM disk, hxFAT volumes (SD cards,
+ *  disk images: FAT12/16/32, and exFAT when built in) and/or a
  *  host-directory passthrough. This gives a guest a real read/write
  *  filesystem inside a host-managed RAM region — no external library.
  *
@@ -48,7 +49,7 @@
  *  Backends
  *  ---------------------------------------------------------------
  *
- *  Two backend kinds are implemented:
+ *  Three backend kinds are implemented:
  *
  *  HOST    — passthrough to a real directory on the host machine.
  *            Read-only by default; writability is a per-mount flag.
@@ -57,6 +58,12 @@
  *  TRASHFS — backed by a mounted trashfs volume (the native RAM
  *            disk). The mount table stores a pointer to a host-owned
  *            TrashfsVolume the caller has already formatted+mounted.
+ *
+ *  HXFAT   — backed by a mounted hxFAT volume (storage/hxfat.h): a
+ *            PC-readable FAT or exFAT card or image, conventionally
+ *            /sd0. Writable unless hxfat_mount was given
+ *            HXFAT_MOUNT_RDONLY. Long names are UTF-8; readdir cuts
+ *            names past 63 bytes (VmDirent's name field).
  *
  *  ---------------------------------------------------------------
  *  Installation
@@ -75,6 +82,11 @@
  *      trashfs_mount(&g_vol, g_region, sizeof g_region);
  *      vm_host_fs_mount_trashfs("td0", &g_vol);
  *      vm_host_fs_mount_host   ("host", "./host_files", false);
+ *
+ *      // And a FAT/exFAT card or image as /sd0:
+ *      static HxFat g_sd;                       // the BlockDev too
+ *      hxfat_mount(&g_sd, &sd_blockdev, 0);
+ *      vm_host_fs_mount_hxfat("sd0", &g_sd);
  *
  *      vm_system_load_vm(...);
  *      vm_system_run(...);
@@ -217,7 +229,7 @@ bool vm_host_install_fs_atexit(VmSystem *sys);
  *  Every path the guest passes to a file syscall must start with
  *  "/<name>/". The <name> looks up an entry in this
  *  table; the rest of the path is the location within the
- *  mount's backend. Two backend kinds are supported:
+ *  mount's backend. Three backend kinds are supported:
  *
  *    HOST    — passes through to a real directory on the host's
  *              OS filesystem. ".." escapes are rejected. Read-only
@@ -227,12 +239,17 @@ bool vm_host_install_fs_atexit(VmSystem *sys);
  *              disk). The mount stores a pointer to the host-owned
  *              TrashfsVolume the caller has already mounted.
  *
+ *    HXFAT   — backed by a mounted hxFAT volume (FAT12/16/32 or
+ *              exFAT card or image). The caller mounts it with
+ *              hxfat_mount and keeps owning it.
+ *
  *  Names must match [A-Za-z0-9_-]{1,15} and be unique across
  *  the table. There's no enforced order; mounts are looked up
  *  by name. The table size cap is VM_HOST_FS_MAX_MOUNTS.
  *
  *  mount_* / unmount_* calls don't touch the underlying backend or
- *  open files. Closing open fds on unmount is the caller's
+ *  open files (except that unmounting an HXFAT entry closes its
+ *  open fds, which hold unwritten file sizes). Closing open fds on unmount is the caller's
  *  responsibility — the cleanest sequence is unload_all_vms() ->
  *  unmount_all().
  * ============================================================ */
@@ -267,6 +284,19 @@ bool vm_host_fs_mount_host(const char *name,
  * Returns true on success; false on invalid name, full table,
  * duplicate name, or NULL volume. */
 bool vm_host_fs_mount_trashfs(const char *name, void *vol);
+
+/* Mount an hxFAT volume under <name> (conventionally "sd0"). `fs` is
+ * a volume the caller has already mounted with hxfat_mount, and keeps
+ * owning: vm_host_fs never calls hxfat_unmount. Writes are allowed
+ * unless the volume was mounted HXFAT_MOUNT_RDONLY. Unmounting this
+ * entry (vm_host_fs_unmount / _unmount_all) closes the guests' open
+ * fds on it first, so their sizes reach the volume; then the caller
+ * should hxfat_unmount it to clear the dirty flag.
+ *
+ * Returns false on an invalid or duplicate name, a full table, or a
+ * volume that isn't mounted. */
+struct HxFat;
+bool vm_host_fs_mount_hxfat(const char *name, struct HxFat *fs);
 
 /* Remove a mount by name. Returns true if the mount existed and
  * was removed; false if no such mount. Doesn't touch the

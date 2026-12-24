@@ -62,6 +62,7 @@ typedef enum {
     HOST_MOUNT_TMPFS = 0,
     HOST_MOUNT_SD    = 1,
     HOST_MOUNT_HOST  = 2,
+    HOST_MOUNT_FAT   = 3,   /* a FAT/exFAT disk image through hxFAT */
 } HostMountKind;
 
 #define HOST_MOUNT_MAX 8
@@ -70,10 +71,13 @@ typedef struct {
     HostMountKind kind;
     char          name[16];
     /* TMPFS/SD: size in KB.
-     * HOST:     path string. */
+     * HOST:     path string.
+     * FAT:      path of the image; size_mb to create it at if missing. */
     uint32_t      size_kb;
+    uint32_t      size_mb;
     char          path[128];
     bool          writable;
+    bool          writable_set;   /* vm.cfg said writable= (FAT defaults to true) */
 } HostMount;
 
 /* ----------------------------------------------------------------

@@ -6,6 +6,12 @@
  *  configured. Calls into vm_host_fs_mount_{trashfs,host} for each
  *  entry; emits a one-line status to stderr for each mount.
  *
+ *  `type = fat` mounts (and --sd=<image>, which is /sd0) are disk
+ *  images holding a FAT12/16/32 or exFAT volume, read and written
+ *  through hxFAT: an image that doesn't exist yet is created and
+ *  formatted (size_mb, default 64 MB). Call host_mounts_shutdown
+ *  before exiting so those volumes are unmounted cleanly.
+ *
  *  Failure modes:
  *    - tmpfs/sd mount install failure: hard fail (return false)
  *    - host (passthrough) mount install failure: soft fail (logged,
@@ -36,6 +42,12 @@ bool host_mounts_install(const HostConfig *hc,
                          const char      *host_fs_root,
                          bool             host_fs_root_explicit,
                          bool             host_fs_writable,
-                         bool             host_fs_disabled);
+                         bool             host_fs_disabled,
+                         const char      *sd_image);
+
+/* Unmount the disk-image (fat) mounts: guests' open files on them are
+ * closed, the volumes written back and marked clean, the images
+ * closed. Safe to call when there are none. */
+void host_mounts_shutdown(void);
 
 #endif /* HOST_MOUNTS_H */

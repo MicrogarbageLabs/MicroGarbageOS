@@ -12,8 +12,10 @@ knobs: [include/storage/hxfat_config.h](../include/storage/hxfat_config.h).
 
 Status: read, write, create, delete, rename, truncate and mkfs work for
 all four formats, on the host and in the library for both cores of the
-STM32H745. Not yet wired: a `vm_host_fs` mount (`/sd0`) and an SD-card
-`BlockDev`.
+STM32H745. Guests reach a volume through `vm_host_fs`
+(`vm_host_fs_mount_hxfat`, conventionally `/sd0`); the shell host
+mounts a disk image there with `--sd=<image>` or a `type = fat` mount
+in `vm.cfg`. Not yet: an SD-card `BlockDev`.
 
 ## Formats, chosen at build time
 
@@ -194,9 +196,31 @@ or removed (`-HXFAT_EBUSY`).
   `linux-exfat` and `windows-exfat` build with `HXFAT_EXFAT=1` and
   `HXFAT_MAX_SECTOR_SIZE=4096` and run them all.
 
+## Guests: /sd0
+
+`vm_host_fs_mount_hxfat(name, fs)` ([vm_host_fs.h](../include/vm/vm_host_fs.h))
+puts a volume the host has mounted into the guests' namespace, beside
+`/td0` (trashfs) and `/host`. The file syscalls map one to one: open
+flags and error numbers are Linux's on both sides, `unlinkat` keeps
+POSIX's split (`-EISDIR` without `AT_REMOVEDIR`, `-ENOTDIR` with it on
+a file), and `run /sd0/x.elf` loads from it. A volume mounted
+`HXFAT_MOUNT_RDONLY` gives `-EROFS` to every write. Unmounting the entry
+closes the guests' fds on it first, so the sizes they hold reach the
+volume. Two limits come from the guest ABI rather than hxFAT: `readdir`'s
+`VmDirent` holds 63 bytes of name (longer names are cut at a UTF-8
+character boundary), and `lseek` and sizes are 32-bit.
+
+In the 05_shell host, `--sd=<image>` mounts a disk image as `/sd0`,
+creating and formatting it (64 MB, one partition) if it's missing; in
+`vm.cfg`, `[mount.<name>]` with `type = fat`, `path=`, `size_mb=` and
+`writable=` does the same for any name. The host stamps files with its
+local time and unmounts cleanly on exit.
+`src/vm/tests/test_vm_host_fs_hxfat.c` drives the syscalls against a
+RAM-disk `/sd0`.
+
 ## Next
 
-1. Mount hxFAT volumes through `vm_host_fs` (`/sd0`), beside `/td0`
-   and `/host`.
-2. An SD card `BlockDev` over SPI, once the bus seam exists.
-3. A read-only build knob for bootloaders, and an fsck.
+1. An SD card `BlockDev` over SPI, once the bus seam exists.
+2. A read-only build knob for bootloaders, and an fsck.
+3. Rename for guests: there's no `renameat` syscall yet (the shell's
+   `mv` copies and deletes).

@@ -15,6 +15,7 @@
 #include "vm/vm_host_fs.h"
 #include "vm/vm_core.h"
 #include "storage/trashfs.h"
+#include "storage/hxfat.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -29,6 +30,7 @@ typedef enum {
     MOUNT_KIND_FREE    = 0,
     MOUNT_KIND_HOST    = 1,
     MOUNT_KIND_TRASHFS = 3,
+    MOUNT_KIND_HXFAT   = 4,
 } MountKind;
 
 #define MOUNT_NAME_MAX 15    /* names fit in [A-Za-z0-9_-]{1,15} */
@@ -44,12 +46,16 @@ typedef struct {
 
     /* TRASHFS fields */
     TrashfsVolume *trashfs_vol;
+
+    /* HXFAT fields: a mounted FAT/exFAT volume (SD card, image) */
+    HxFat *hxfat;
 } Mount;
 
 /* Which backend a path was routed to. */
 typedef enum {
     PATH_BACKEND_HOST    = 1,
     PATH_BACKEND_TRASHFS = 2,
+    PATH_BACKEND_HXFAT   = 3,
 } PathBackend;
 
 /* FS-wide lock helpers. Coarse mutex under the preemptive scheduler,

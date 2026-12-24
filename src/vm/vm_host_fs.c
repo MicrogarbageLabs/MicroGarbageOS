@@ -80,6 +80,8 @@ typedef enum {
     SLOT_HOST_DIR,    /* Host-filesystem directory (u.host_dir) */
     SLOT_TRASH_FILE,  /* trashfs file (u.tfile) */
     SLOT_TRASH_DIR,   /* trashfs directory (u.tdir) */
+    SLOT_FAT_FILE,    /* hxFAT file (u.ffile) */
+    SLOT_FAT_DIR,     /* hxFAT directory (u.fdir) */
 } SlotKind;
 
 typedef struct {
@@ -100,6 +102,8 @@ typedef struct {
         } host_dir;
         TrashfsFile tfile;     /* SLOT_TRASH_FILE */
         TrashfsDir  tdir;      /* SLOT_TRASH_DIR  */
+        HxFatFile   ffile;     /* SLOT_FAT_FILE   */
+        HxFatDir    fdir;      /* SLOT_FAT_DIR    */
     } u;
 } FdSlot;
 
@@ -307,6 +311,18 @@ int resolve_guest_path(VmCpu *cpu, uint32_t guest_addr,
         return 0;
     }
 
+    /* HXFAT: the mount-relative path, as for trashfs; hxFAT resolves
+     * "." and ".." itself and can't climb above its root. */
+    if (m->kind == MOUNT_KIND_HXFAT) {
+        size_t rel_len = strlen(rel);
+        if (rel_len + 1 > cap) return -VM_ENAMETOOLONG;
+        memcpy(out, rel, rel_len + 1);
+        *out_backend  = PATH_BACKEND_HXFAT;
+        *out_writable = m->writable;
+        if (out_mount) *out_mount = m;
+        return 0;
+    }
+
     /* TRASHFS: pass the full mount-relative path (with its leading
      * '/'), which trashfs resolves through nested dirs + "."/"..".
      * The volume is reached via *out_mount. */
@@ -356,6 +372,7 @@ static int32_t fs_read_fd(int fd, void *buf, uint32_t n) {
         if (r != TRASHFS_OK) return -VM_EIO;
         return (int32_t)got;
     }
+    if (s->kind == SLOT_FAT_FILE) return hxfat_read(&s->u.ffile, buf, n);
     return -VM_EBADF;
 }
 
@@ -378,6 +395,7 @@ static int32_t fs_write_fd(int fd, const void *buf, uint32_t n) {
         if (r != TRASHFS_OK) return -VM_EIO;
         return (int32_t)wrote;
     }
+    if (s->kind == SLOT_FAT_FILE) return hxfat_write(&s->u.ffile, buf, n);
     return -VM_EBADF;
 }
 
@@ -396,6 +414,12 @@ static int32_t fs_close_fd(int fd) {
         trashfs_close(&s->u.tfile);
     } else if (s->kind == SLOT_TRASH_DIR) {
         trashfs_closedir(&s->u.tdir);
+    } else if (s->kind == SLOT_FAT_FILE) {
+        /* close writes the size back to the volume and flushes it */
+        int rc = hxfat_close(&s->u.ffile);
+        if (rc < 0) result = rc;
+    } else if (s->kind == SLOT_FAT_DIR) {
+        /* nothing held */
     } else if (s->kind == SLOT_ROOT) {
         /* No underlying resource; nothing to free beyond the slot. */
     }
@@ -617,7 +641,49 @@ static void handle_openat(VmCpu *cpu, void *system) {
         return;
     }
 
-    /* Only HOST and TRASHFS backends exist; both returned above. */
+    /* ---- hxFAT path: its flags and errors are Linux's, as ours are ---- */
+    if (backend == PATH_BACKEND_HXFAT) {
+        HxFat *fs = mnt ? mnt->hxfat : NULL;
+        if (!fs) { cpu->regs[VM_REG_A0] = (uint32_t)-VM_EIO; return; }
+        if (flags & VM_O_DIRECTORY) {
+            if ((flags & VM_O_ACCMODE) != VM_O_RDONLY) {
+                cpu->regs[VM_REG_A0] = (uint32_t)-VM_EISDIR;
+                return;
+            }
+            int fd = alloc_fd(SLOT_FAT_DIR);
+            if (fd < 0) { cpu->regs[VM_REG_A0] = (uint32_t)-VM_EMFILE; return; }
+            FdSlot *s = &g_fds[fd - FD_BASE];
+            int rc = hxfat_opendir(fs, &s->u.fdir, buf);
+            if (rc < 0) {
+                free_slot(s);
+                cpu->regs[VM_REG_A0] = (uint32_t)rc;
+                return;
+            }
+            cpu->regs[VM_REG_A0] = (uint32_t)fd;
+            return;
+        }
+        bool wants_write = (flags & VM_O_ACCMODE) != VM_O_RDONLY ||
+                           (flags & (VM_O_CREAT | VM_O_TRUNC | VM_O_APPEND));
+        if (wants_write && !writable) {
+            cpu->regs[VM_REG_A0] = (uint32_t)-VM_EROFS;
+            return;
+        }
+        int fd = alloc_fd(SLOT_FAT_FILE);
+        if (fd < 0) { cpu->regs[VM_REG_A0] = (uint32_t)-VM_EMFILE; return; }
+        FdSlot *s = &g_fds[fd - FD_BASE];
+        s->writable = writable;
+        int hflags = (int)(flags & (VM_O_ACCMODE | VM_O_CREAT | VM_O_EXCL | VM_O_TRUNC | VM_O_APPEND));
+        int rc = hxfat_open(fs, &s->u.ffile, buf, hflags);
+        if (rc < 0) {
+            free_slot(s);
+            cpu->regs[VM_REG_A0] = (uint32_t)rc;
+            return;
+        }
+        cpu->regs[VM_REG_A0] = (uint32_t)fd;
+        return;
+    }
+
+    /* HOST, TRASHFS and HXFAT all returned above. */
     cpu->regs[VM_REG_A0] = (uint32_t)-VM_EIO;
 }
 
@@ -706,8 +772,18 @@ static void handle_lseek(VmCpu *cpu, void *system) {
         return;
     }
 
-    /* Only trashfs files support lseek; anything else (host file/dir,
-     * trashfs dir) is not seekable here. */
+    if (s->kind == SLOT_FAT_FILE) {
+        if (whence > VM_SEEK_END) {
+            cpu->regs[VM_REG_A0] = (uint32_t)-VM_EINVAL;
+            return;
+        }
+        int64_t pos = hxfat_seek(&s->u.ffile, off, (int)whence);
+        if (pos > 0x7FFFFFFF) pos = -VM_EINVAL;   /* past what a0 can say */
+        cpu->regs[VM_REG_A0] = (uint32_t)(int32_t)pos;
+        return;
+    }
+
+    /* Directories aren't seekable here. */
     cpu->regs[VM_REG_A0] = (uint32_t)-VM_EBADF;
 }
 
@@ -760,7 +836,15 @@ static void handle_mkdirat(VmCpu *cpu, void *system) {
         return;
     }
 
-    /* Only HOST and TRASHFS backends exist; both returned above. */
+    if (backend == PATH_BACKEND_HXFAT) {
+        HxFat *fs = mnt ? mnt->hxfat : NULL;
+        if (!fs) { cpu->regs[VM_REG_A0] = (uint32_t)-VM_EIO; return; }
+        if (!writable) { cpu->regs[VM_REG_A0] = (uint32_t)-VM_EROFS; return; }
+        cpu->regs[VM_REG_A0] = (uint32_t)hxfat_mkdir(fs, buf);
+        return;
+    }
+
+    /* HOST, TRASHFS and HXFAT all returned above. */
     cpu->regs[VM_REG_A0] = (uint32_t)-VM_EIO;
 }
 
@@ -818,7 +902,25 @@ static void handle_unlinkat(VmCpu *cpu, void *system) {
         return;
     }
 
-    /* Only HOST and TRASHFS backends exist; both returned above. */
+    if (backend == PATH_BACKEND_HXFAT) {
+        HxFat *fs = mnt ? mnt->hxfat : NULL;
+        if (!fs) { cpu->regs[VM_REG_A0] = (uint32_t)-VM_EIO; return; }
+        if (!writable) { cpu->regs[VM_REG_A0] = (uint32_t)-VM_EROFS; return; }
+        /* hxfat_unlink takes either; keep POSIX's split between
+         * unlink (files) and rmdir (AT_REMOVEDIR, directories). */
+        HxFatStat st;
+        int rc = hxfat_stat(fs, buf, &st);
+        if (rc == 0) {
+            bool is_dir = (st.attr & HXFAT_ATTR_DIR) != 0;
+            if (is_dir && !(flags & VM_AT_REMOVEDIR))      rc = -VM_EISDIR;
+            else if (!is_dir && (flags & VM_AT_REMOVEDIR)) rc = -VM_ENOTDIR;
+            else                                           rc = hxfat_unlink(fs, buf);
+        }
+        cpu->regs[VM_REG_A0] = (uint32_t)rc;
+        return;
+    }
+
+    /* HOST, TRASHFS and HXFAT all returned above. */
     cpu->regs[VM_REG_A0] = (uint32_t)-VM_EIO;
 }
 
@@ -956,7 +1058,29 @@ static void handle_readdir(VmCpu *cpu, void *system) {
         return;
     }
 
-    /* Not a directory fd (SLOT_ROOT/HOST_DIR/TRASH_DIR handled above). */
+    if (s->kind == SLOT_FAT_DIR) {
+        HxFatStat st;
+        int rc = hxfat_readdir(&s->u.fdir, &st);
+        if (rc < 0) { cpu->regs[VM_REG_A0] = (uint32_t)rc; return; }
+        if (rc == 0) { cpu->regs[VM_REG_A0] = 1; return; }   /* end */
+        memset(out, 0, sizeof(VmDirent));
+        bool is_dir = (st.attr & HXFAT_ATTR_DIR) != 0;
+        out->type = is_dir ? VM_DT_DIR : VM_DT_REG;
+        out->size = is_dir ? 0 : st.size > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)st.size;
+        /* Long names past 63 bytes are cut, at a UTF-8 character
+         * boundary so what's left is still valid text. */
+        size_t n = strlen(st.name), name_max = sizeof(out->name) - 1;
+        if (n > name_max) {
+            n = name_max;
+            while (n > 0 && ((unsigned char)st.name[n] & 0xC0) == 0x80) n--;
+        }
+        memcpy(out->name, st.name, n);
+        out->name[n] = '\0';
+        cpu->regs[VM_REG_A0] = 0;
+        return;
+    }
+
+    /* Not a directory fd. */
     cpu->regs[VM_REG_A0] = (uint32_t)-VM_EBADF;
 }
 
@@ -1029,12 +1153,43 @@ bool vm_host_fs_mount_trashfs(const char *name, void *vol) {
     return true;
 }
 
+bool vm_host_fs_mount_hxfat(const char *name, struct HxFat *fs) {
+    if (!valid_mount_name(name)) return false;
+    if (find_mount(name)) return false;
+    if (!fs || hxfat_type(fs) == HXFAT_TYPE_NONE) return false;
+
+    Mount *m = find_free_mount_slot();
+    if (!m) return false;
+
+    memset(m, 0, sizeof(*m));
+    m->kind     = MOUNT_KIND_HXFAT;
+    memcpy(m->name, name, strlen(name) + 1);
+    m->hxfat    = fs;
+    m->writable = !fs->rdonly;
+    g_mount_count++;
+    return true;
+}
+
+/* An hxFAT volume's open fds hold its files' unwritten sizes: close
+ * them before the mount goes, so nothing is lost or left dangling. */
+static void close_hxfat_fds(const HxFat *fs) {
+    for (unsigned i = 0; i < VM_HOST_FS_MAX_FILES; i++) {
+        FdSlot *s = &g_fds[i];
+        if ((s->kind == SLOT_FAT_FILE && s->u.ffile.fs == fs) ||
+            (s->kind == SLOT_FAT_DIR && s->u.fdir.fs == fs))
+            (void)fs_close_fd((int)(FD_BASE + i));
+    }
+}
+
 bool vm_host_fs_unmount(const char *name) {
     for (unsigned i = 0; i < VM_HOST_FS_MAX_MOUNTS; i++) {
         if (g_mounts[i].kind != MOUNT_KIND_FREE &&
             strcmp(g_mounts[i].name, name) == 0) {
             if (g_mounts[i].kind == MOUNT_KIND_HOST) {
                 free(g_mounts[i].host_root);
+            }
+            if (g_mounts[i].kind == MOUNT_KIND_HXFAT) {
+                close_hxfat_fds(g_mounts[i].hxfat);
             }
             memset(&g_mounts[i], 0, sizeof(g_mounts[i]));
             g_mount_count--;
@@ -1048,6 +1203,9 @@ void vm_host_fs_unmount_all(void) {
     for (unsigned i = 0; i < VM_HOST_FS_MAX_MOUNTS; i++) {
         if (g_mounts[i].kind == MOUNT_KIND_HOST) {
             free(g_mounts[i].host_root);
+        }
+        if (g_mounts[i].kind == MOUNT_KIND_HXFAT) {
+            close_hxfat_fds(g_mounts[i].hxfat);
         }
         memset(&g_mounts[i], 0, sizeof(g_mounts[i]));
     }

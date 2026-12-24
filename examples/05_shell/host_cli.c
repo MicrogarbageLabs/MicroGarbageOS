@@ -17,6 +17,7 @@ void host_cli_set_defaults(HostCli *cli) {
     cli->host_fs_root_explicit = false;
     cli->host_fs_writable     = false;
     cli->host_fs_disabled     = false;
+    cli->sd_image             = NULL;
     cli->want_pty             = false;
     cli->n_tcp_ports          = 0;
     cli->cfg_path             = NULL;
@@ -44,6 +45,7 @@ static void print_usage(void) {
     fprintf(stderr, "  --host-fs=<path>    mount path as /host (default: ./host_files)\n");
     fprintf(stderr, "  --host-fs-rw        allow writes to /host (default: read-only)\n");
     fprintf(stderr, "  --no-host-fs        disable /host mount\n");
+    fprintf(stderr, "  --sd=<image>        mount a FAT/exFAT disk image as /sd0 (made, 64 MB, if missing)\n");
     fprintf(stderr, "  --pty               route stdio through a POSIX pty (Linux/Cygwin)\n");
     fprintf(stderr, "  --tcp=<port>        listen on TCP port; first client gets the shell\n");
 }
@@ -81,6 +83,12 @@ bool host_cli_parse(int argc, char **argv, HostCli *cli) {
             cli->host_fs_writable = true;
         } else if (strcmp(argv[i], "--no-host-fs") == 0) {
             cli->host_fs_disabled = true;
+        } else if (strncmp(argv[i], "--sd=", 5) == 0) {
+            if (!argv[i][5]) {
+                fprintf(stderr, "host: --sd needs an image path\n");
+                return false;
+            }
+            cli->sd_image = argv[i] + 5;
         } else if (strcmp(argv[i], "--pty") == 0) {
             cli->want_pty = true;
         } else if (strncmp(argv[i], "--tcp=", 6) == 0) {

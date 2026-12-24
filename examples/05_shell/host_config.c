@@ -110,9 +110,10 @@ static bool apply_inicfg(const IniCfg *cfg, HostConfig *hc) {
             if (strcmp(v, "host") == 0)       m->kind = HOST_MOUNT_HOST;
             else if (strcmp(v, "tmpfs") == 0) m->kind = HOST_MOUNT_TMPFS;
             else if (strcmp(v, "sd") == 0)    m->kind = HOST_MOUNT_SD;
+            else if (strcmp(v, "fat") == 0)   m->kind = HOST_MOUNT_FAT;
             else {
                 fprintf(stderr, "vm.cfg: line %u: [mount.%s] unknown type "
-                        "'%s' (expected 'host', 'tmpfs', or 'sd')\n",
+                        "'%s' (expected 'host', 'tmpfs', 'sd' or 'fat')\n",
                         cfg->entries[i].line, name, v);
                 return false;
             }
@@ -127,9 +128,19 @@ static bool apply_inicfg(const IniCfg *cfg, HostConfig *hc) {
         } else if (strcmp(k, "writable") == 0) {
             if (inicfg_get_bool(cfg, s, k, &bv)) {
                 m->writable = bv;
+                m->writable_set = true;
             } else {
                 fprintf(stderr, "vm.cfg: line %u: [mount.%s] writable: "
                         "unparseable bool '%s'\n",
+                        cfg->entries[i].line, name, v);
+                return false;
+            }
+        } else if (strcmp(k, "size_mb") == 0) {
+            if (inicfg_get_int(cfg, s, k, &lv) && lv >= 1 && lv <= 32768) {
+                m->size_mb = (uint32_t)lv;
+            } else {
+                fprintf(stderr, "vm.cfg: line %u: [mount.%s] size_mb: "
+                        "expected 1..32768, got '%s'\n",
                         cfg->entries[i].line, name, v);
                 return false;
             }

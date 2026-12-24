@@ -96,3 +96,15 @@
 # path     = ./host_files
 # writable = false
 
+#   type = fat    A disk image holding a FAT12/16/32 volume (exFAT too
+#                 in an HXFAT_EXFAT=1 build), read and written through
+#                 hxFAT: the same bytes an SD card would hold. Created
+#                 and formatted at size_mb (default 64) if missing.
+#                 Writable unless writable = false. On the command
+#                 line, --sd=<image> mounts one as /sd0.
+
+# [mount.sd0]
+# type     = fat
+# path     = ./sd0.img
+# size_mb  = 64
+# writable = true

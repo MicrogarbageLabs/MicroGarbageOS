@@ -95,8 +95,22 @@ uint8_t *slurp_file(const char *path, PathBackend backend,
         if (tr != TRASHFS_OK || got != sz) { free(buf); *out_err = VM_EIO; return NULL; }
         *out_size = sz;
         return buf;
+    } else if (backend == PATH_BACKEND_HXFAT) {
+        HxFat *fs = mnt ? mnt->hxfat : NULL;
+        if (!fs) { *out_err = VM_EIO; return NULL; }
+        HxFatFile f;
+        int rc = hxfat_open(fs, &f, path, HXFAT_O_RDONLY);
+        if (rc < 0) { *out_err = -rc; return NULL; }
+        uint64_t sz = hxfat_size(&f);
+        uint8_t *buf = sz <= 0x7FFFFFFF ? malloc(sz ? (size_t)sz : 1) : NULL;
+        if (!buf) { hxfat_close(&f); *out_err = VM_ENOMEM; return NULL; }
+        int32_t got = hxfat_read(&f, buf, (size_t)sz);
+        hxfat_close(&f);
+        if (got < 0 || (uint64_t)got != sz) { free(buf); *out_err = VM_EIO; return NULL; }
+        *out_size = (size_t)sz;
+        return buf;
     }
-    /* Only HOST and TRASHFS backends exist. */
+    /* HOST, TRASHFS and HXFAT are the backends. */
     *out_err = VM_EIO;
     return NULL;
 }
