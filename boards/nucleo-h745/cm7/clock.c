@@ -26,7 +26,7 @@ static void icache_on(void) {
 }
 
 ClockInfo clock_init(void) {
-    ClockInfo c = { H745_HSI_HZ, H745_HSI_HZ, H745_HSI_HZ, 0 };
+    ClockInfo c = { H745_HSI_HZ, H745_HSI_HZ, H745_HSI_HZ, 0, false, false };
     icache_on();
 
     /* 1. The supply: direct SMPS, as the board is wired. CR3 takes one
@@ -67,13 +67,34 @@ ClockInfo clock_init(void) {
     c.ahb_hz = H745_HSI_HZ / 2;             /* until the switch, on the HSI */
     c.apb_hz = H745_HSI_HZ / 4;
 
-    /* 5. PLL1 from the HSI: 64 MHz / M 4 = 16 MHz in (the 8-16 MHz range),
-     * x N 50 = an 800 MHz VCO (the wide one, 192-960), / P 2 = 400 MHz.
-     * The HSI, not the HSE: the Nucleo's HSE comes from the onboard
-     * ST-LINK's clock output, which isn't there when it isn't running. */
-    RCC_PLLCKSELR = (RCC_PLLCKSELR & ~(3u | (0x3Fu << 4))) | (0u << 0) | (4u << 4);
-    RCC_PLLCFGR = (RCC_PLLCFGR & ~(0xFu | (7u << 16))) | (3u << 2) | (1u << 16);
-    RCC_PLL1DIVR = (50u - 1u) | ((2u - 1u) << 9) | ((4u - 1u) << 16) | ((2u - 1u) << 24);
+    /* 5. The PLLs' input. The Nucleo feeds PH0 the onboard ST-LINK's
+     * 8 MHz clock output (UM2408 7.9.1), from its crystal: that, when the
+     * ST-LINK is powered, or else the HSI. The HSE also gives USB an exact
+     * 48 MHz from PLL3; on the HSI, USB has the HSI48. */
+    RCC_CR = (RCC_CR & ~RCC_CR_HSEON) | RCC_CR_HSEBYP;
+    RCC_CR |= RCC_CR_HSEON;
+    c.hse = wait_for(&RCC_CR, RCC_CR_HSERDY, RCC_CR_HSERDY);
+    if (!c.hse) RCC_CR &= ~(RCC_CR_HSEON | RCC_CR_HSEBYP);
+
+    /* PLL1, for the system clock: an 800 MHz VCO (the wide one, 192-960),
+     * / P 2 = 400 MHz. From the HSE: 8 MHz / M 2 = 4 MHz in (the 4-8 MHz
+     * range), x N 200. From the HSI: 64 MHz / M 4 = 16 MHz (8-16), x N 50.
+     * PLLCKSELR's source is shared by every PLL. */
+    if (c.hse) {
+        RCC_PLLCKSELR = (RCC_PLLCKSELR & ~(3u | (0x3Fu << 4) | (0x3Fu << 20)))
+                      | (2u << 0) | (2u << 4) | (2u << 20);
+        RCC_PLLCFGR = (RCC_PLLCFGR & ~(0xFu | (0xFu << 8) | (7u << 16) | (7u << 22)))
+                    | (2u << 2) | (2u << 10) | (1u << 16) | (1u << 23);
+        RCC_PLL1DIVR = (200u - 1u) | ((2u - 1u) << 9) | ((4u - 1u) << 16) | ((2u - 1u) << 24);
+        /* PLL3: 4 MHz x N 72 = 288 MHz (wide VCO), / Q 6 = 48 MHz for USB. */
+        RCC_PLL3DIVR = (72u - 1u) | ((2u - 1u) << 9) | ((6u - 1u) << 16) | ((2u - 1u) << 24);
+        RCC_CR |= RCC_CR_PLL3ON;
+        c.usb48 = wait_for(&RCC_CR, RCC_CR_PLL3RDY, RCC_CR_PLL3RDY);
+    } else {
+        RCC_PLLCKSELR = (RCC_PLLCKSELR & ~(3u | (0x3Fu << 4))) | (0u << 0) | (4u << 4);
+        RCC_PLLCFGR = (RCC_PLLCFGR & ~(0xFu | (7u << 16))) | (3u << 2) | (1u << 16);
+        RCC_PLL1DIVR = (50u - 1u) | ((2u - 1u) << 9) | ((4u - 1u) << 16) | ((2u - 1u) << 24);
+    }
     RCC_CR |= RCC_CR_PLL1ON;
     if (!wait_for(&RCC_CR, RCC_CR_PLL1RDY, RCC_CR_PLL1RDY)) {
         c.error = "PLL1 never locked";

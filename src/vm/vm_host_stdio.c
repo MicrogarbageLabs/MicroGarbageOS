@@ -9,6 +9,7 @@
  * system header. */
 #define _POSIX_C_SOURCE 200809L
 
+#include "config.h"   /* GARBAGE_HOSTED */
 #include "vm/vm_host_stdio.h"
 #include "vm/vm_host_transport.h"
 #include "vm/vm_core.h"
@@ -24,8 +25,11 @@
 
 /* POSIX termios is the raw-mode API on Linux/macOS/Cygwin. On
  * mingw (native Windows) the header doesn't exist and raw mode
- * goes through vm_host_stdio_win32_enable_raw_mode instead. */
-#ifndef _WIN32
+ * goes through vm_host_stdio_win32_enable_raw_mode instead. On
+ * bare metal (GARBAGE_HOSTED 0) there's no terminal at all: the
+ * console is a transport, which does its own raw mode, and the
+ * stubs below are never reached either (isatty is false). */
+#if !defined(_WIN32) && GARBAGE_HOSTED
 #include <termios.h>
 #else
 /* Stub the termios bits enough that the rest of the file can
@@ -357,9 +361,9 @@ int vm_host_stdio_read_bytes_nonblock(void *buf, unsigned cap) {
  * Win32 path doesn't need this — Windows console reads are
  * gated by WaitForSingleObject in vm_host_stdio_win32_read_*
  * rather than by non-blocking file flags. So we make this a
- * no-op on Windows. */
+ * no-op on Windows, and on bare metal, which has no fcntl. */
 static int set_nonblock(int fd) {
-#ifdef _WIN32
+#if defined(_WIN32) || !GARBAGE_HOSTED
     (void)fd;
     return 0;
 #else

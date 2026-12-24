@@ -15,27 +15,53 @@ serial port (CN1), the board's own USB port (CN13), and RTT:
 
 ```
 Microgarbage OS on the Nucleo-H745ZI-Q
-Cortex-M7 at 400 MHz (buses 200 and 100 MHz), chip 0x450 rev 0x2003
+Cortex-M7 at 400 MHz (buses 200 and 100 MHz) from the ST-LINK's 8 MHz, chip 0x450 rev 0x2003
 Type help for the commands.
 > info
 STM32H745, chip 0x450 rev 0x2003, unique ID 003300413332510331303836
-Cortex-M7 at 400 MHz, buses 200 and 100 MHz
+Cortex-M7 at 400 MHz, buses 200 and 100 MHz, from the ST-LINK's 8 MHz
 up 16.376 s
 > led red on
 ```
 
 The commands: `help`, `info`, `led green|yellow|red on|off|toggle`,
-`usb` (the link's state) and `reset`. It's a board shell, not
-Microgarbage OS's own: that runs in a VM, and the VMs aren't on the
-board yet.
+`usb` (the link's state), `fire`, `vm NAME`, `mem` and `reset`. It's a
+board shell, not Microgarbage OS's own, which runs in a VM.
 
-- **No CubeMX or ST HAL:** about 1000 lines in all, comments aside:
+**The VMs** are starting to run on the board: the firmware links the
+library (`microgarbage-cm7`) and builds guests into flash, which run in
+place (`cm7/vmhost.c`, `cm7/guests.c`). `vm hello` runs
+examples/05_shell's hello.elf, whose console is the USB serial port
+(`cm7/vm_console.c`); while a guest runs, what's typed on CN13 goes to
+it. `mem` shows where the memory went. Up to 3 VMs, each with 16 KB for
+its data, heap and stack. Next: the shell itself as the guest on CN13,
+then `/host` with the apps.
+
+**`fire`** is examples/05_shell's fire demo, drawn straight onto the
+terminal (`cm7/fire.c`): it fills the window (up to 240x80), and dragging
+with a mouse button held burns slowly and cuts fast. The status line
+shows how long each frame took to work out, timed with the cycle
+counter, so it doubles as a CPU stress test; `f` takes the 50 fps cap
+off, `q` or Esc quits. It runs on the USB port only: 115200 baud is far
+too slow for it. Measured through CN13 (release build, `-Os`):
+
+| Terminal | Work per frame | Capped | Uncapped |
+|---|---|---|---|
+| 120x40 | 0.9 ms | 50 fps, 4% CPU | 188 fps, 1 MB/s, 17% CPU |
+| 240x80 | 3.0 ms | 50 fps, 15% CPU | 65 fps, 1 MB/s, 19% CPU |
+
+Uncapped, USB's full speed (about 1 MB/s of output) is the limit, not
+the M7.
+
+- **No CubeMX or ST HAL:** about 1700 lines in all, comments aside:
   startup code, a linker script, a USB driver, and the registers it uses
   (`common/h745.h`).
 - **Clock:** the M7 at 400 MHz, AXI and AHB (and the M4) at 200, APB at
-  100, from PLL1 fed by the 64 MHz internal oscillator (`cm7/clock.c`).
-  The Nucleo's 8 MHz HSE comes from the onboard ST-LINK, so it isn't
-  there when that isn't running. The instruction cache is on.
+  100, from PLL1 (`cm7/clock.c`). Its input is the 8 MHz clock the
+  onboard ST-LINK feeds the chip's HSE pin, from the ST-LINK's crystal,
+  whenever CN1 has power (from a PC or a USB charger); without it, the
+  64 MHz internal oscillator, which is about 0.2% off. The instruction
+  cache is on.
 - **Why 400 MHz, not 480:** this board is wired for direct SMPS supply
   (the SMPS powers the core, the LDO is off), and the top voltage scale
   that allows is VOS1, whose top speed is 400 MHz. 480 MHz needs VOS0,
@@ -46,15 +72,20 @@ board yet.
   `clock.c` writes direct SMPS only, and stays on the 64 MHz oscillator
   (and says why) if the supply was already set otherwise since power-on,
   or if any step's ready bit never comes.
-- **Memory:** code in flash bank 1, data and the stack in DTCM, the heap in
-  AXI SRAM (`cm7/h745_cm7.ld`).
+- **Memory:** code in flash bank 1, data and the stack in DTCM. In AXI
+  SRAM, the library's bss and the VMs' slabs (168 KB), together 263 KB,
+  then the heap (`cm7/h745_cm7.ld`).
 - **The platform layer:** SysTick counts milliseconds, at the core's clock, for
   `host_platform_monotonic_ms`, and `host_platform_sleep_ms` sleeps with
   WFI (`cm7/board.c`).
 - **USB:** a CDC ACM serial device (`cm7/usb_cdc.c`), full speed, on
   the USB2 OTG_FS core and its internal PHY, which CN13 is wired to.
-  Its 48 MHz is the HSI48, which the CRS trims to the host's
-  start-of-frame packets, so it needs no crystal. The USB ID is
+  Its 48 MHz comes from PLL3 off the ST-LINK's 8 MHz, or without
+  that, from the HSI48, which the CRS trims to the host's start-of-frame
+  packets. One trap: the core's clock for an external (ULPI) PHY is left
+  on during sleep after reset, and while it is, the core can't hear the
+  bus whenever the M7 is in WFI. The host then fails with "device not
+  accepting address", error -71. `usb_cdc_init` turns it off. The USB ID is
   pid.codes's test ID, 1209:0001, which is only for testing on your own
   desk; a board that's given to others needs an ID of its own.
 - **Faults** blink the red LED (LD3) fast.
@@ -69,6 +100,17 @@ cd boards/nucleo-h745
 hxide build                  # dist/cm7/debug/blink-cm7.elf
 hxide build release          # dist/cm7/release/blink-cm7.elf
 ```
+
+Both link Microgarbage OS's library for the M7, and build in the guests
+from examples/05_shell, so build those first:
+
+```sh
+hxide build release -t cm7                                   # in the top folder
+(cd examples/05_shell/host_files_src && hxide build release)
+```
+
+The compiler doesn't notice when a guest ELF changes: touch
+`cm7/guests.c` after rebuilding them.
 
 hxide's release has the clang and the Cortex-M newlib it needs.
 
@@ -109,8 +151,18 @@ Enter for a prompt: the banner goes out at startup, before you open it.
 the firmware (`cm7/usb_cdc.c`): another `/dev/ttyACMn`, any speed. Its
 banner comes when the terminal opens the port.
 
-On Linux your user needs access to the port: the desktop usually grants
-it to whoever is logged in, and otherwise being in `dialout` does.
+On Linux your user needs access to the ports. The ST-LINK's usually
+comes with a udev rule that grants it to whoever is logged in; for
+CN13's, add one, or be in `dialout`:
+
+```sh
+echo 'SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0001", TAG+="uaccess"' \
+  | sudo tee /etc/udev/rules.d/70-microgarbage-nucleo.rules
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
+CN13 can't power the board: power it first, through CN1 from a PC or a
+USB charger, then plug in CN13.
 
 **RTT** has the command line too, through any ST-LINK. The program
 writes into a buffer in RAM, and OpenOCD reads it while the program runs,
@@ -130,5 +182,5 @@ nc localhost 9090            # in another terminal
 ```
 nucleo-h745.hxproj   the hxide project: a target per core (cm7 so far)
 common/              for both cores: the registers (h745.h), RTT
-cm7/                 the M7's program: startup, clocks, board, USB serial, shell, newlib's syscalls, main, linker script
+cm7/                 the M7's program: startup, clocks, board, USB serial, shell, fire, the VMs and their console, newlib's syscalls, main, linker script
 ```

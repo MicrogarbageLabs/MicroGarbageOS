@@ -22,6 +22,9 @@ void *_sbrk(intptr_t incr);
 void  _exit(int code);
 int   _kill(int pid, int sig);
 int   _getpid(void);
+int   _open(const char *path, int flags, ...);
+int   _link(const char *old, const char *new_);
+int   _unlink(const char *path);
 
 int _write(int fd, const char *buf, int len) {
     if (fd != 1 && fd != 2) { errno = EBADF; return -1; }
@@ -51,3 +54,11 @@ void *_sbrk(intptr_t incr) {
 void _exit(int code) { (void)code; for (;;) __asm__ volatile("wfi"); }
 int _kill(int pid, int sig) { (void)pid; (void)sig; errno = EINVAL; return -1; }
 int _getpid(void) { return 1; }
+
+/* No files of newlib's own: the guests' files are the library's volumes
+ * (trashfs, hxFAT), which don't go through newlib. These are only here
+ * because the library's code for a host's directories (off on bare metal)
+ * links fopen, rename and remove. */
+int _open(const char *path, int flags, ...) { (void)path; (void)flags; errno = ENOENT; return -1; }
+int _link(const char *old, const char *new_) { (void)old; (void)new_; errno = ENOSYS; return -1; }
+int _unlink(const char *path) { (void)path; errno = ENOENT; return -1; }

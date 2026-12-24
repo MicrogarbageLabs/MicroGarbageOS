@@ -28,6 +28,9 @@ bool usb_cdc_open(void);
  * what's written while no terminal has the port open, is dropped. */
 void usb_cdc_write(const char *data, size_t len);
 
+/* How many bytes usb_cdc_write can take right now without dropping any. */
+size_t usb_cdc_tx_room(void);
+
 /* A byte from the host, or -1 if none has come. */
 int usb_cdc_getc(void);
 

@@ -11,6 +11,7 @@
 #ifndef BOARD_CLOCK_H
 #define BOARD_CLOCK_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 typedef struct {
@@ -18,6 +19,8 @@ typedef struct {
     uint32_t    ahb_hz;     /* AXI and AHB buses, and the M4 */
     uint32_t    apb_hz;     /* APB1 to APB4: USART3's kernel clock */
     const char *error;      /* why it stayed on the HSI, or NULL */
+    bool        hse;        /* PLLs from the ST-LINK's 8 MHz, not the HSI */
+    bool        usb48;      /* PLL3 Q gives USB a 48 MHz from the HSE */
 } ClockInfo;
 
 /* Direct SMPS, VOS1, the flash's wait states, PLL1 from the HSI, then the

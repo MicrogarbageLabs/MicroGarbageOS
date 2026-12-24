@@ -426,14 +426,18 @@ const char *usb_cdc_init(void) {
     PWR_CR3 |= PWR_CR3_USB33DEN;
     if (!wait_ms(&PWR_CR3, PWR_CR3_USB33RDY, PWR_CR3_USB33RDY, 10))
         return "no 3.3 V for the USB transceiver (USB33RDY)";
-    RCC_CR |= RCC_CR_HSI48ON;
-    if (!wait_ms(&RCC_CR, RCC_CR_HSI48RDY, RCC_CR_HSI48RDY, 10))
-        return "the HSI48 never became ready";
-    RCC_D2CCIP2R = (RCC_D2CCIP2R & ~(3u << 20)) | (3u << 20);
-    RCC_APB1HENR |= RCC_APB1HENR_CRSEN;
-    (void)RCC_APB1HENR;
-    CRS_CFGR = (CRS_CFGR & ~(3u << 28)) | (3u << 28);
-    CRS_CR |= CRS_CR_AUTOTRIMEN | CRS_CR_CEN;
+    if (board_clock()->usb48) {
+        RCC_D2CCIP2R = (RCC_D2CCIP2R & ~(3u << 20)) | (2u << 20);   /* PLL3 Q, from the HSE */
+    } else {
+        RCC_CR |= RCC_CR_HSI48ON;
+        if (!wait_ms(&RCC_CR, RCC_CR_HSI48RDY, RCC_CR_HSI48RDY, 10))
+            return "the HSI48 never became ready";
+        RCC_D2CCIP2R = (RCC_D2CCIP2R & ~(3u << 20)) | (3u << 20);
+        RCC_APB1HENR |= RCC_APB1HENR_CRSEN;
+        (void)RCC_APB1HENR;
+        CRS_CFGR = (CRS_CFGR & ~(3u << 28)) | (3u << 28);
+        CRS_CR |= CRS_CR_AUTOTRIMEN | CRS_CR_CEN;
+    }
 
     /* 2. The pins: PA11 DM and PA12 DP, AF10. VBUS (PA9) isn't sensed:
      * the core is told a session is valid instead. */
@@ -447,6 +451,12 @@ const char *usb_cdc_init(void) {
      * device mode. */
     RCC_AHB1ENR |= RCC_AHB1ENR_USB2OTGFSEN;
     (void)RCC_AHB1ENR;
+    /* The ULPI clock is for an external PHY. Left on in sleep (its reset
+     * value), the core stops hearing the bus whenever the M7 sits in WFI,
+     * which the main loop does every millisecond: the host's packets go
+     * unanswered and it gives up with -71 errors. */
+    RCC_AHB1LPENR &= ~RCC_AHB1LPENR_USB2ULPI;
+    RCC_C1_AHB1LPENR &= ~RCC_AHB1LPENR_USB2ULPI;
     OTG_GAHBCFG &= ~1u;
     OTG_GUSBCFG |= 1u << 6;                /* PHYSEL: the internal full-speed PHY */
     if (!wait_ms(&OTG_GRSTCTL, OTG_GRSTCTL_AHBIDL, OTG_GRSTCTL_AHBIDL, 10))
@@ -507,6 +517,10 @@ void usb_cdc_write(const char *data, size_t len) {
     uint32_t primask = irq_save();
     tx_kick();
     irq_restore(primask);
+}
+
+size_t usb_cdc_tx_room(void) {
+    return (g_tx_tail - g_tx_head - 1u) % sizeof g_tx;
 }
 
 int usb_cdc_getc(void) {

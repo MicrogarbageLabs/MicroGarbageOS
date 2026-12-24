@@ -270,7 +270,9 @@ bool vm_host_install_fs_atexit(VmSystem *sys);
  *             -EROFS.
  *
  * Returns true on success; false on invalid name, full table,
- * duplicate name, or root not a directory. */
+ * duplicate name, or root not a directory, and always on bare metal
+ * (GARBAGE_HOSTED 0, config.h), which has no directories to pass
+ * through. */
 bool vm_host_fs_mount_host(const char *name,
                            const char *root,
                            bool writable);

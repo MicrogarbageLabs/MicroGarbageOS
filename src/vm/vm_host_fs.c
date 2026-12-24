@@ -9,6 +9,7 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
+#include "config.h"   /* GARBAGE_HOSTED */
 #include "vm/vm_host_fs.h"
 #include "vm/vm_core.h"
 #include "vm/vm_ecall.h"
@@ -22,7 +23,6 @@
 #include "storage/trashfs.h"
 #include "vm_host_fs_internal.h"
 
-#include <dirent.h>   /* POSIX DIR for host-mount directory listing */
 
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +31,19 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <time.h>
+
+#if GARBAGE_HOSTED
+#include <dirent.h>   /* POSIX DIR for host-mount directory listing */
+#else
+/* Bare metal has no directories of its own, and vm_host_fs_mount_host
+ * refuses there, so no host mount exists and the code that lists one
+ * never runs. These stand in for the POSIX calls so it compiles. */
+typedef struct BareDir DIR;
+struct dirent { char d_name[1]; };
+static inline DIR *opendir(const char *path) { (void)path; errno = ENOENT; return NULL; }
+static inline struct dirent *readdir(DIR *d) { (void)d; return NULL; }
+static inline int closedir(DIR *d) { (void)d; return 0; }
+#endif
 
 /* ============================================================
  *  FS serialization (preemptive backend)
@@ -1164,6 +1177,10 @@ static size_t copy_and_strip_trailing_slashes(const char *src,
 
 bool vm_host_fs_mount_host(const char *name, const char *root,
                            bool writable) {
+#if !GARBAGE_HOSTED
+    (void)name; (void)root; (void)writable;
+    return false;                           /* no host directories on bare metal */
+#endif
     if (!valid_mount_name(name) || !root) return false;
     if (find_mount(name)) return false;     /* duplicate */
 

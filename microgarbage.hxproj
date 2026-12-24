@@ -108,9 +108,11 @@ exclude = src/*/tests/** !src/storage/tests/test_hxfat*.c
 # The library for each core of the Nucleo-H745ZI-Q, built with hxide's own
 # clang and its Cortex-M runtimes. No tests: they run on the host. The board
 # brings its own platform layer; until then platform_stub.c's weak functions
-# stand in. Left out: what needs an OS (POSIX clocks, pthreads, semaphores,
-# directories, termios) and the host's ecalls built on them. The board
-# replaces them: the preemptive scheduler with SysTick and PendSV
+# stand in. Left out: what needs an OS (POSIX clocks, pthreads, semaphores).
+# GARBAGE_HOSTED=0 (include/config.h) turns off the host's terminal and its
+# /host passthrough of a disk's directories; the board gives the console as
+# a transport and the files as trashfs or hxFAT volumes. Later the board
+# replaces the rest: the preemptive scheduler with SysTick and PendSV
 # (docs/scheduler-mcu-port.md), and files and the console over the channel
 # between the cores (docs/intercore-channel.md).
 
@@ -118,8 +120,8 @@ exclude = src/*/tests/** !src/storage/tests/test_hxfat*.c
 name    = microgarbage-cm7
 cflags  = --target=arm-none-eabi -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -ffunction-sections -fdata-sections
 exclude = src/*/tests/**
-exclude = src/host/platform_posix.c src/vm/channel_thread.c src/vm/presched.c src/vm/vm_host_fs.c src/vm/vm_host_stdio.c
-exclude = src/vm/vm_host_fs_spawn.c src/vm/vm_host_tui.c src/vm/vm_host_tui_input.c   # the host's files and terminal, on the two above
+exclude = src/host/platform_posix.c src/vm/channel_thread.c src/vm/presched.c
+defines = GARBAGE_HOSTED=0   # no terminal or directories: the console is a transport, the files trashfs and hxFAT
 exclude = src/storage/blockdev_file.c   # disk images: a host's files
 exclude = !src/host/platform_stub.c
 
@@ -127,8 +129,8 @@ exclude = !src/host/platform_stub.c
 name    = microgarbage-cm4
 cflags  = --target=arm-none-eabi -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard -ffunction-sections -fdata-sections
 exclude = src/*/tests/**
-exclude = src/host/platform_posix.c src/vm/channel_thread.c src/vm/presched.c src/vm/vm_host_fs.c src/vm/vm_host_stdio.c
-exclude = src/vm/vm_host_fs_spawn.c src/vm/vm_host_tui.c src/vm/vm_host_tui_input.c   # the host's files and terminal, on the two above
+exclude = src/host/platform_posix.c src/vm/channel_thread.c src/vm/presched.c
+defines = GARBAGE_HOSTED=0   # no terminal or directories: the console is a transport, the files trashfs and hxFAT
 exclude = src/storage/blockdev_file.c   # disk images: a host's files
 exclude = !src/host/platform_stub.c
 

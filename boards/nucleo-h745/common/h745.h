@@ -21,9 +21,13 @@
 #define RCC_D3CFGR      REG32(RCC_BASE + 0x020u)   /* D3PPRE [6:4] */
 #define RCC_PLLCKSELR   REG32(RCC_BASE + 0x028u)   /* PLLSRC [1:0], DIVM1 [9:4] */
 #define RCC_PLLCFGR     REG32(RCC_BASE + 0x02Cu)
+#define RCC_PLL3DIVR    REG32(RCC_BASE + 0x040u)   /* like PLL1DIVR */
 #define RCC_PLL1DIVR    REG32(RCC_BASE + 0x030u)   /* DIVN1-1 [8:0], DIVP1-1 [15:9], DIVQ1-1 [22:16], DIVR1-1 [30:24] */
 #define RCC_D2CCIP2R    REG32(RCC_BASE + 0x054u)   /* USBSEL [21:20]: 11 the HSI48 */
 #define RCC_AHB1ENR     REG32(RCC_BASE + 0x0D8u)
+#define RCC_AHB1LPENR   REG32(RCC_BASE + 0x100u)   /* clocks kept on while the CPU sleeps */
+#define RCC_C1_AHB1LPENR REG32(RCC_BASE + 0x170u)  /* the same, for the M7 (CPU1) */
+#define RCC_AHB1LPENR_USB2ULPI (1u << 28)          /* USB2's external-PHY clock, on after reset */
 #define RCC_AHB4ENR     REG32(RCC_BASE + 0x0E0u)   /* bit n: GPIO port n (A = 0) */
 #define RCC_APB1LENR    REG32(RCC_BASE + 0x0E8u)
 #define RCC_APB1HENR    REG32(RCC_BASE + 0x0ECu)
@@ -32,7 +36,12 @@
 #define RCC_APB1HENR_CRSEN (1u << 1)
 #define RCC_CR_HSI48ON  (1u << 12)
 #define RCC_CR_HSI48RDY (1u << 13)
+#define RCC_CR_HSEON    (1u << 16)
+#define RCC_CR_HSERDY   (1u << 17)
+#define RCC_CR_HSEBYP   (1u << 18)              /* a clock in on PH0, not a crystal */
 #define RCC_CR_PLL1ON   (1u << 24)
+#define RCC_CR_PLL3ON   (1u << 28)
+#define RCC_CR_PLL3RDY  (1u << 29)
 #define RCC_CR_PLL1RDY  (1u << 25)
 
 /* ---- CRS: trims the HSI48 to the USB host's start-of-frame ---------- */
@@ -156,6 +165,12 @@ enum { GPIO_MODE_INPUT, GPIO_MODE_OUTPUT, GPIO_MODE_AF, GPIO_MODE_ANALOG };
 #define SCB_CCR         REG32(0xE000ED14u)          /* IC [17]: the M7's instruction cache */
 #define SCB_ICIALLU     REG32(0xE000EF50u)          /* write: invalidate the instruction cache */
 #define SCB_AIRCR       REG32(0xE000ED0Cu)          /* 0x05FA0004: reset the chip */
+#define DEMCR           REG32(0xE000EDFCu)
+#define DEMCR_TRCENA    (1u << 24)                  /* turns on the DWT */
+#define DWT_CTRL        REG32(0xE0001000u)
+#define DWT_CTRL_CYCCNTENA (1u << 0)
+#define DWT_CYCCNT      REG32(0xE0001004u)          /* counts CPU cycles */
+#define DWT_LAR         REG32(0xE0001FB0u)          /* the M7's DWT is locked until 0xC5ACCE55 is written here */
 #define NVIC_ISER(n)    REG32(0xE000E100u + 4u * (uint32_t)(n)) /* enable IRQ 32n + bit */
 #define USART3_IRQ      39u
 #define OTG_FS_IRQ      101u

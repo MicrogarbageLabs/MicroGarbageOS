@@ -37,6 +37,19 @@
 #endif
 
 /* ------------------------------------------------------------
+ *  Hosted or bare metal
+ *
+ *  GARBAGE_HOSTED 1 (the default): the host runs under an OS, Linux
+ *  or Windows, with terminals and directories. 0: bare metal (the
+ *  STM32H745's cores, whose targets set it), where the console is a
+ *  transport and the files are the host's own volumes (trashfs,
+ *  hxFAT): no termios, no /host passthrough of a disk's directories.
+ * ------------------------------------------------------------ */
+#ifndef GARBAGE_HOSTED
+#define GARBAGE_HOSTED  1
+#endif
+
+/* ------------------------------------------------------------
  *  Container default pool sizes
  *
  *  Aggregated here so one umbrella config carries the build-wide

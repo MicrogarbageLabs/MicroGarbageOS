@@ -2,7 +2,8 @@
  *
  * Code and constants in flash bank 1 (where the M7 boots: bank 2 is the
  * M4's). Data, bss and the stack in DTCM, the M7's own zero-wait RAM;
- * the heap in AXI SRAM. ITCM (64 KB at 0) is for the VM's hot code later.
+ * in AXI SRAM, the library's bss and the VMs' memory (.axibss), then
+ * the heap. ITCM (64 KB at 0) is for the VM's hot code later.
  * DMA can't reach DTCM: buffers for USB, Ethernet or SAI go in SRAM.
  * Public domain (CC0). No warranty. */
 
@@ -18,7 +19,6 @@ MEMORY
 
 _estack     = ORIGIN(DTCM) + LENGTH(DTCM);
 _stack_size = 16K;
-_heap_start = ORIGIN(AXISRAM);
 _heap_end   = ORIGIN(AXISRAM) + LENGTH(AXISRAM);
 
 SECTIONS
@@ -55,6 +55,20 @@ SECTIONS
         _edata = .;
     } > DTCM AT > FLASH
     _sidata = LOADADDR(.data);
+
+    /* Zeroed at reset like .bss, but in AXI SRAM: the library's bss (the
+     * TUI's canvases, the tile arena) and what the board puts in
+     * .axibss (the VMs' slabs). Then the heap, to the end. Before .bss:
+     * the first rule an input section matches is the one it takes. */
+    .axibss (NOLOAD) : {
+        . = ALIGN(8);
+        _saxibss = .;
+        *libmicrogarbage-cm7.a:*(.bss .bss.* COMMON)
+        *(.axibss .axibss.*)
+        . = ALIGN(8);
+        _eaxibss = .;
+    } > AXISRAM
+    _heap_start = _eaxibss;
 
     .bss (NOLOAD) : {
         . = ALIGN(4);

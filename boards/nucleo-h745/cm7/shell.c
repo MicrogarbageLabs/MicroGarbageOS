@@ -6,8 +6,10 @@
  * ============================================================ */
 #include "shell.h"
 #include "board.h"
+#include "fire.h"
 #include "h745.h"
 #include "usb_cdc.h"
+#include "vmhost.h"
 #include "vm/host_platform.h"
 
 #include <stdio.h>
@@ -19,6 +21,7 @@ static char     g_line[LINE_MAX];
 static unsigned g_len;
 static int      g_escape;                  /* inside an escape sequence: 1 after ESC, 2 after ESC [ */
 static char     g_last;
+static ShellConsole g_from;               /* where the last byte came from */
 
 typedef struct {
     const char *name, *args, *help;
@@ -34,9 +37,9 @@ static void cmd_info(int argc, char **argv) {
     printf("STM32H745, chip 0x%03x rev 0x%04x, unique ID %08x%08x%08x\n",
            (unsigned)(idc & 0xFFFu), (unsigned)(idc >> 16),
            (unsigned)UID_WORD(0), (unsigned)UID_WORD(1), (unsigned)UID_WORD(2));
-    printf("Cortex-M7 at %u MHz, buses %u and %u MHz%s%s\n",
+    printf("Cortex-M7 at %u MHz, buses %u and %u MHz, from the %s%s%s\n",
            (unsigned)(clk->sys_hz / 1000000u), (unsigned)(clk->ahb_hz / 1000000u),
-           (unsigned)(clk->apb_hz / 1000000u), clk->error ? ": " : "", clk->error ? clk->error : "");
+           (unsigned)(clk->apb_hz / 1000000u), clk->hse ? "ST-LINK's 8 MHz" : "HSI", clk->error ? ": " : "", clk->error ? clk->error : "");
     printf("up %u.%03u s\n", (unsigned)(ms / 1000u), (unsigned)(ms % 1000u));
 }
 
@@ -60,8 +63,11 @@ static void cmd_usb(int argc, char **argv) {
     UsbCdcStatus s = usb_cdc_status();
     printf("configured %s, DTR %s, terminal set %u baud (USB ignores it), %u bus resets\n",
            s.configured ? "yes" : "no", s.dtr ? "on" : "off", (unsigned)s.baud, (unsigned)s.resets);
-    printf("HSI48 trim: %s\n", (s.crs_isr & 1u) ? "locked to the host's frames"
-                               : (s.crs_isr & 6u) ? "warning or error" : "waiting");
+    if (board_clock()->usb48)
+        printf("48 MHz: PLL3, from the ST-LINK's crystal\n");
+    else
+        printf("48 MHz: the HSI48, trim %s\n", (s.crs_isr & 1u) ? "locked to the host's frames"
+                                               : (s.crs_isr & 6u) ? "warning or error" : "waiting");
 }
 
 static void cmd_reset(int argc, char **argv) {
@@ -72,11 +78,39 @@ static void cmd_reset(int argc, char **argv) {
     for (;;) {}
 }
 
+static void cmd_fire(int argc, char **argv) {
+    (void)argc; (void)argv;
+    if (g_from != SHELL_USB) {
+        printf("fire draws on the USB serial port (CN13): type it there\n");
+        return;
+    }
+    const char *err = fire_run();
+    if (err) printf("fire: %s\n", err);
+}
+
+static void cmd_vm(int argc, char **argv) {
+    if (argc != 2) {
+        printf("usage: vm %s\n", vmhost_guests());
+        return;
+    }
+    const char *err = vmhost_start(argv[1]);
+    if (err) printf("vm: %s\n", err);
+    else printf("%s is running, on the USB serial port (CN13)\n", argv[1]);
+}
+
+static void cmd_mem(int argc, char **argv) {
+    (void)argc; (void)argv;
+    vmhost_print_memory();
+}
+
 static const Command k_commands[] = {
     { "help",  "",                        "this list",                       cmd_help },
     { "info",  "",                        "the chip, its clocks and uptime", cmd_info },
     { "led",   "green|yellow|red on|off|toggle", "an LED (green is the heartbeat)", cmd_led },
     { "usb",   "",                        "the USB serial link",             cmd_usb },
+    { "fire",  "",                        "a fire to drag the mouse through (USB only)", cmd_fire },
+    { "vm",    "NAME",                    "run a built-in guest in a VM",    cmd_vm },
+    { "mem",   "",                        "the memory, and the VMs' share",  cmd_mem },
     { "reset", "",                        "restart the chip",                cmd_reset },
 };
 
@@ -106,7 +140,8 @@ void shell_prompt(void) {
     board_console_write("> ", 2);
 }
 
-void shell_input(char c) {
+void shell_input(ShellConsole from, char c) {
+    g_from = from;
     if (g_escape == 1) {
         g_escape = (c == '[' || c == 'O') ? 2 : 0;
         return;
