@@ -3,12 +3,13 @@
  *
  *  Reset: turn on the FPU (the code is built for it), copy .data from
  *  flash to DTCM, clear .bss, run constructors, then main. The table
- *  has the core's exceptions only: no peripheral interrupt is enabled
- *  yet, and each one that is gets its entry here.
+ *  runs as far as the last interrupt that's used; the entries between
+ *  are 0, for interrupts that are never enabled.
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #include "h745.h"
 #include "board.h"
+#include "usb_cdc.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -44,7 +45,7 @@ static void fault_handler(void) {
 typedef void (*Vector)(void);
 
 __attribute__((section(".isr_vector"), used))
-static const Vector g_vectors[16] = {
+static const Vector g_vectors[16 + OTG_FS_IRQ + 1] = {
     (Vector)(uintptr_t)&_estack,           /* initial stack pointer */
     Reset_Handler,
     fault_handler,                         /* NMI */
@@ -58,4 +59,6 @@ static const Vector g_vectors[16] = {
     0,
     fault_handler,                         /* PendSV */
     SysTick_Handler,
+    [16 + USART3_IRQ] = USART3_IRQHandler,
+    [16 + OTG_FS_IRQ] = OTG_FS_IRQHandler,
 };

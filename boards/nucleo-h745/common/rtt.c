@@ -1,6 +1,6 @@
 /* ============================================================
- *  rtt.c — see rtt.h. One up-buffer (to the debugger), and an
- *  empty down-buffer, which the layout expects.
+ *  rtt.c — see rtt.h. One up-buffer (to the debugger) and one
+ *  down-buffer (from it).
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #include "rtt.h"
@@ -26,7 +26,7 @@ typedef struct {
 } RttControl;
 
 static char       g_up[1024];
-static char       g_down[16];
+static char       g_down[64];
 static RttControl g_rtt;
 
 void rtt_init(void) {
@@ -53,4 +53,14 @@ void rtt_write(const char *data, size_t len) {
     }
     __asm__ volatile("" ::: "memory");     /* the bytes before the offset */
     r->wr = wr;
+}
+
+int rtt_getc(void) {
+    RttRing *r = &g_rtt.down[0];
+    uint32_t rd = r->rd;
+    if (rd == r->wr) return -1;
+    int c = (unsigned char)r->buf[rd];
+    __asm__ volatile("" ::: "memory");     /* the byte before the offset */
+    r->rd = (rd + 1u) % r->size;
+    return c;
 }

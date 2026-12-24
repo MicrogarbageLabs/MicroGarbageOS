@@ -9,6 +9,8 @@
  *    rtt start
  *    rtt server start 9090 0        (then connect to port 9090)
  *  With no debugger attached, writes past a full buffer are dropped.
+ *  What the debugger sends (typed into that port) comes back through
+ *  rtt_getc.
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #ifndef BOARD_RTT_H
@@ -18,5 +20,6 @@
 
 void rtt_init(void);
 void rtt_write(const char *data, size_t len);
+int rtt_getc(void);                        /* a byte from the debugger, or -1 */
 
 #endif /* BOARD_RTT_H */
