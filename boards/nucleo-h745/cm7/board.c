@@ -5,6 +5,7 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #include "board.h"
+#include "clock.h"
 #include "h745.h"
 #include "rtt.h"
 #include "vm/host_platform.h"
@@ -14,6 +15,7 @@
 void SysTick_Handler(void);
 
 static volatile uint32_t g_ms;
+static ClockInfo         g_clock;
 
 static const struct { int port, pin; } k_leds[] = {
     [LED_GREEN]  = { PORT_B, 0 },
@@ -57,8 +59,8 @@ static void uart_init(void) {
     (void)RCC_APB1LENR;                    /* let the enable land */
     gpio_af(PORT_D, 8, 7);                 /* AF7: USART3 TX */
     gpio_af(PORT_D, 9, 7);                 /*      USART3 RX */
-    /* Its kernel clock is APB1's, the HSI's 64 MHz at reset. */
-    USART3_BRR = (H745_HSI_HZ + 115200u / 2) / 115200u;
+    /* Its kernel clock is APB1's. */
+    USART3_BRR = (g_clock.apb_hz + 115200u / 2) / 115200u;
     USART3_CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_UE;
 }
 
@@ -76,14 +78,19 @@ void board_console_write(const char *data, size_t len) {
 }
 
 void board_init(void) {
+    g_clock = clock_init();
     RCC_AHB4ENR |= (1u << PORT_B) | (1u << PORT_D) | (1u << PORT_E);
     (void)RCC_AHB4ENR;
     leds_init();
     rtt_init();
     uart_init();
-    SYST_RVR = H745_HSI_HZ / 1000u - 1u;   /* 1 ms */
+    SYST_RVR = g_clock.sys_hz / 1000u - 1u; /* 1 ms */
     SYST_CVR = 0;
     SYST_CSR = 7;                          /* the core's clock, interrupt, on */
+}
+
+const ClockInfo *board_clock(void) {
+    return &g_clock;
 }
 
 void board_fault_blink(void) {

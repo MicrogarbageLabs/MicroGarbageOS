@@ -10,11 +10,14 @@
 #ifndef BOARD_H
 #define BOARD_H
 
+#include "clock.h"
+
 #include <stddef.h>
 
 enum { LED_GREEN, LED_YELLOW, LED_RED };
 
-void board_init(void);                     /* clocks for GPIO, LEDs, SysTick, console */
+void board_init(void);                     /* clocks (clock.h), LEDs, SysTick, console */
+const ClockInfo *board_clock(void);        /* what board_init set the clocks to */
 void board_led(int led, int on);
 void board_led_toggle(int led);
 void board_console_write(const char *data, size_t len);

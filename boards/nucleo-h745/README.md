@@ -14,20 +14,30 @@ prints a line every half second, on the console and over RTT:
 
 ```
 Microgarbage OS on the Nucleo-H745ZI-Q
-Cortex-M7 at 64 MHz, chip 0x450 rev 0x2003
-blink 1 at 7 ms
-blink 2 at 508 ms
+Cortex-M7 at 400 MHz (buses 200 and 100 MHz), chip 0x450 rev 0x2003
+blink 1 at 9 ms
+blink 2 at 511 ms
 ```
 
-- **No CubeMX or ST HAL:** about 320 lines in all, comments aside: startup
+- **No CubeMX or ST HAL:** about 430 lines in all, comments aside: startup
   code, a linker script, and the registers it uses (`common/h745.h`).
-- **Clock:** the 64 MHz internal oscillator the chip starts on. Going
-  faster needs the power supply set up first. This board's is the SMPS,
-  and a wrong supply setting can leave the chip unable to start until it's
-  recovered, so it comes with care, then the PLL.
+- **Clock:** the M7 at 400 MHz, AXI and AHB (and the M4) at 200, APB at
+  100, from PLL1 fed by the 64 MHz internal oscillator (`cm7/clock.c`).
+  The Nucleo's 8 MHz HSE comes from the onboard ST-LINK, so it isn't
+  there when that isn't running. The instruction cache is on.
+- **Why 400 MHz, not 480:** this board is wired for direct SMPS supply
+  (the SMPS powers the core, the LDO is off), and the top voltage scale
+  that allows is VOS1, whose top speed is 400 MHz. 480 MHz needs VOS0,
+  which needs the LDO: first the board's solder bridges changed as ST's
+  UM2408 describes, then `clock.c` set to match. The supply setting must
+  match the wiring. LDO mode on direct SMPS wiring leaves the chip unable
+  to start; "SMPS feeds the LDO" puts 1.8 V on the core and can damage it.
+  `clock.c` writes direct SMPS only, and stays on the 64 MHz oscillator
+  (and says why) if the supply was already set otherwise since power-on,
+  or if any step's ready bit never comes.
 - **Memory:** code in flash bank 1, data and the stack in DTCM, the heap in
   AXI SRAM (`cm7/h745_cm7.ld`).
-- **The platform layer:** SysTick counts milliseconds for
+- **The platform layer:** SysTick counts milliseconds, at the core's clock, for
   `host_platform_monotonic_ms`, and `host_platform_sleep_ms` sleeps with
   WFI (`cm7/board.c`).
 - **Faults** blink the red LED (LD3) fast.
@@ -83,5 +93,5 @@ nc localhost 9090            # in another terminal
 ```
 nucleo-h745.hxproj   the hxide project: a target per core (cm7 so far)
 common/              for both cores: the registers (h745.h), RTT
-cm7/                 the M7's program: startup, board, newlib's syscalls, main, linker script
+cm7/                 the M7's program: startup, clocks, board, newlib's syscalls, main, linker script
 ```
