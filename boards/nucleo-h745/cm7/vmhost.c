@@ -4,8 +4,11 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #include "vmhost.h"
+#include "board.h"
 #include "h745.h"
+#include "guests.h"
 #include "vm_console.h"
+#include "storage/trashfs.h"
 #include "vm/host_platform.h"
 #include "vm/vm_host_fs.h"
 #include "vm/vm_host_platform.h"
@@ -20,7 +23,7 @@
 
 /* The VMs' memory, in AXI SRAM (.axibss, h745_cm7.ld): DTCM is too small. */
 enum {
-    MAX_VMS       = 3,                     /* the shell, an app, and a spare */
+    MAX_VMS       = 3,                     /* the shell, a program it runs, and a spare */
     SPAWN_DATA_KB = 16,                    /* each VM's data, heap and stack */
     SHARED_BYTES  = 16 * 1024,             /* what the slabs take for these two: */
     LOCAL_BYTES   = 152 * 1024,            /* vm_system_init fails with less */
@@ -31,18 +34,56 @@ static uint8_t  g_local[LOCAL_BYTES] AXI;
 static VmSystem g_sys AXI;
 static bool     g_ready, g_busy;
 
-/* ---- The guests built into the firmware (guests.c) ------------------- */
+/* ---- The disks: trashfs RAM disks in D2's SRAM (.d2bss, h745_cm7.ld) */
 
-extern const uint8_t guest_hello[], guest_hello_end[];
+enum { TD0_BYTES = 96 * 1024, HOST_BYTES = 192 * 1024 };   /* 288 K: all of it */
+#define D2 __attribute__((section(".d2bss"), aligned(8)))
+static uint8_t       g_td0[TD0_BYTES] D2;
+static uint8_t       g_host[HOST_BYTES] D2;
+static TrashfsVolume g_td0_vol, g_host_vol;
 
-static const struct {
-    const char    *name;
-    const uint8_t *start, *end;
-} k_guests[] = {
-    { "hello", guest_hello, guest_hello_end },
-};
+static bool put_file(TrashfsVolume *vol, const char *path, const void *data, uint32_t len) {
+    TrashfsFile f;
+    if (trashfs_open(vol, path, TRASHFS_O_CREAT | TRASHFS_O_TRUNC, &f) != TRASHFS_OK) return false;
+    const uint8_t *p = data;
+    uint32_t off = 0, w = 0;
+    while (off < len && trashfs_write(&f, p + off, len - off, &w, 0) == TRASHFS_OK && w > 0) off += w;
+    trashfs_close(&f);
+    return off == len;
+}
 
-const char *vmhost_guests(void) { return "hello"; }
+static const char k_readme[] =
+    "Microgarbage OS on the Nucleo-H745ZI-Q.\n"
+    "\n"
+    "  /td0/    a RAM disk to write on (96 K): gone at reset\n"
+    "  /host/   the programs built into the firmware, copied to a\n"
+    "           second RAM disk (192 K) at boot\n"
+    "\n"
+    "Run one by name: cd /host, then snake.elf (or /host/snake.elf).\n"
+    "exit goes back to the board's command line; vm shell comes back.\n";
+
+static const char *disks_init(void) {
+    RCC_AHB2ENR |= RCC_AHB2ENR_SRAM123;    /* off after reset */
+    (void)RCC_AHB2ENR;
+    if (trashfs_format(g_td0, TD0_BYTES, 0, 0) != TRASHFS_OK ||
+        trashfs_mount(&g_td0_vol, g_td0, TD0_BYTES) != TRASHFS_OK) return "/td0 didn't format";
+    trashfs_mkdir(&g_td0_vol, "/home", 0);
+    trashfs_mkdir(&g_td0_vol, "/tmp", 0);
+    put_file(&g_td0_vol, "/readme.txt", k_readme, sizeof k_readme - 1);
+
+    if (trashfs_format(g_host, HOST_BYTES, 0, 0) != TRASHFS_OK ||
+        trashfs_mount(&g_host_vol, g_host, HOST_BYTES) != TRASHFS_OK) return "/host didn't format";
+    for (unsigned i = 0; i < guest_app_count; i++) {
+        char path[32];
+        snprintf(path, sizeof path, "/%s", guest_apps[i].name);
+        if (!put_file(&g_host_vol, path, guest_apps[i].start,
+                      (uint32_t)(guest_apps[i].end - guest_apps[i].start)))
+            return "/host is too small for the programs";
+    }
+    if (!vm_host_fs_mount_trashfs("td0", &g_td0_vol) ||
+        !vm_host_fs_mount_trashfs("host", &g_host_vol)) return "the disks didn't mount";
+    return NULL;
+}
 
 /* ---- Bring-up ------------------------------------------------------- */
 
@@ -75,37 +116,72 @@ const char *vmhost_init(void) {
     if (!vm_host_install_platform(&g_sys, &pcfg)) return "the platform service didn't install";
     if (!vm_host_install_tui(&g_sys)) return "the TUI service didn't install";
 
+    const char *err = disks_init();
+    if (err) return err;
     g_ready = true;
+    return NULL;
+}
+
+static const char *load(const Guest *g) {
+    /* XIP: the code and constants run from flash, where the image is. */
+    VmLoadVmResult r = vm_system_load_vm(&g_sys, g->start, (size_t)(g->end - g->start),
+                                         SPAWN_DATA_KB * 1024u, VM_BACKING_XIP, VM_BACKING_XIP);
+    if (r.code == VM_SYS_ERR_FULL) return "no free VM slot";
+    if (r.code == VM_SYS_ERR_NO_ARENA_SPACE) return "out of VM memory";
+    if (r.code != VM_SYS_OK) return "the ELF didn't load";
+    g_busy = true;
     return NULL;
 }
 
 const char *vmhost_start(const char *name) {
     if (!g_ready) return "the VM system isn't running";
-    for (size_t i = 0; i < sizeof k_guests / sizeof k_guests[0]; i++) {
-        if (strcmp(name, k_guests[i].name) != 0) continue;
-        /* XIP: the code and constants run from flash, where the image is. */
-        VmLoadVmResult r = vm_system_load_vm(&g_sys, k_guests[i].start,
-                                             (size_t)(k_guests[i].end - k_guests[i].start),
-                                             SPAWN_DATA_KB * 1024u, VM_BACKING_XIP, VM_BACKING_XIP);
-        if (r.code == VM_SYS_ERR_FULL) return "no free VM slot";
-        if (r.code == VM_SYS_ERR_NO_ARENA_SPACE) return "out of VM memory";
-        if (r.code != VM_SYS_OK) return "the ELF didn't load";
-        g_busy = true;
-        return NULL;
+    if (!strcmp(name, guest_os_shell.name)) return load(&guest_os_shell);
+    size_t n = strlen(name);
+    for (unsigned i = 0; i < guest_app_count; i++) {
+        const char *app = guest_apps[i].name;      /* "hello.elf": "hello" will do */
+        if (!strcmp(name, app) || (!strncmp(name, app, n) && !strcmp(app + n, ".elf")))
+            return load(&guest_apps[i]);
     }
     return "no such guest";
+}
+
+const char *vmhost_guests(void) {
+    static char list[160];
+    if (!list[0]) {
+        size_t len = (size_t)snprintf(list, sizeof list, "%s", guest_os_shell.name);
+        for (unsigned i = 0; i < guest_app_count && len < sizeof list; i++)
+            len += (size_t)snprintf(list + len, sizeof list - len, "|%.*s",
+                                    (int)(strlen(guest_apps[i].name) - 4), guest_apps[i].name);
+    }
+    return list;
+}
+
+/* The interpreter's speed: guest instructions, and the M7's cycles
+ * spent stepping them (vm_system_step, the ECALLs included). */
+static uint64_t g_insns, g_cycles;
+
+static uint64_t retired(void) {
+    uint64_t n = 0;
+    for (unsigned i = 0; i < VM_SCHED_MAX_VMS; i++)
+        if (g_sys.vms[i]) n += g_sys.vms[i]->instructions_retired;
+    return n;
 }
 
 bool vmhost_poll(void) {
     if (!g_busy) return false;
     bool ran = false;
     uint32_t start = host_platform_monotonic_ms(NULL);
+    uint32_t c0 = DWT_CYCCNT;
+    uint64_t n0 = retired();
     do {
         VmSchedStepResult r = vm_system_step(&g_sys);
         if (r == VM_SCHED_ALL_HALTED) { g_busy = false; break; }
         if (r != VM_SCHED_RAN) break;      /* idle: every VM is waiting */
         ran = true;
     } while (host_platform_monotonic_ms(NULL) - start < 1u);
+    uint64_t n1 = retired();               /* less, if a VM halted and left */
+    if (n1 > n0) g_insns += n1 - n0;
+    g_cycles += DWT_CYCCNT - c0;
     return ran;
 }
 
@@ -135,6 +211,16 @@ void vmhost_print_memory(void) {
     printf("VM system:\n");
     region("local slab (per VM)", (unsigned)vm_system_local_bytes_used(&g_sys), (unsigned)slab_bytes_used(g_sys.local_slab) + (unsigned)slab_bytes_free(g_sys.local_slab));
     region("shared slab", (unsigned)vm_system_shared_bytes_used(&g_sys), (unsigned)slab_bytes_used(g_sys.shared_slab) + (unsigned)slab_bytes_free(g_sys.shared_slab));
+    printf("  /td0  %4u K free of %4u K;  /host %4u K free of %4u K\n",
+           (unsigned)(trashfs_free_blocks(&g_td0_vol) * TRASHFS_BLOCK_SIZE / 1024u), TD0_BYTES / 1024u,
+           (unsigned)(trashfs_free_blocks(&g_host_vol) * TRASHFS_BLOCK_SIZE / 1024u), HOST_BYTES / 1024u);
+    unsigned mhz = (unsigned)(board_clock()->sys_hz / 1000000u);
+    if (g_cycles) {                        /* since the last mem */
+        unsigned mips10 = (unsigned)(g_insns * mhz * 10u / g_cycles);
+        printf("  the VMs ran %u thousand instructions in %u ms of stepping: %u.%u million a second\n",
+               (unsigned)(g_insns / 1000u), (unsigned)(g_cycles / (mhz * 1000u)), mips10 / 10u, mips10 % 10u);
+    }
+    g_insns = g_cycles = 0;
     printf("  local slab peak %u K; %u of %u VMs loaded\n",
            (unsigned)(slab_bytes_peak(g_sys.local_slab) + 1023u) / 1024u,
            (unsigned)(vm_system_ready_count(&g_sys) + vm_system_blocked_count(&g_sys)), (unsigned)MAX_VMS);

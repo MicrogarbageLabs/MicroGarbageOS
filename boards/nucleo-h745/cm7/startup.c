@@ -2,7 +2,7 @@
  *  startup.c — the M7's vector table and reset handler.
  *
  *  Reset: turn on the FPU (the code is built for it), copy .data from
- *  flash to DTCM, clear .bss and .axibss (h745_cm7.ld), run constructors, then main. The table
+ *  flash to DTCM, clear .bss, .axibss and .dtcmbss (h745_cm7.ld), run constructors, then main. The table
  *  runs as far as the last interrupt that's used; the entries between
  *  are 0, for interrupts that are never enabled.
  *  Public domain (CC0). No warranty.
@@ -14,7 +14,7 @@
 #include <stdint.h>
 #include <string.h>
 
-extern uint32_t _estack, _sidata, _sdata, _edata, _sbss, _ebss, _saxibss, _eaxibss;
+extern uint32_t _estack, _sidata, _sdata, _edata, _sbss, _ebss, _saxibss, _eaxibss, _sdtcmbss, _edtcmbss;
 extern int main(void);
 extern void __libc_init_array(void);
 
@@ -32,6 +32,7 @@ void Reset_Handler(void) {
     memcpy(&_sdata, &_sidata, (size_t)((char *)&_edata - (char *)&_sdata));
     memset(&_sbss, 0, (size_t)((char *)&_ebss - (char *)&_sbss));
     memset(&_saxibss, 0, (size_t)((char *)&_eaxibss - (char *)&_saxibss));
+    memset(&_sdtcmbss, 0, (size_t)((char *)&_edtcmbss - (char *)&_sdtcmbss));
     __libc_init_array();
     main();
     for (;;) __asm__ volatile("wfi");

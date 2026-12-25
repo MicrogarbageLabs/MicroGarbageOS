@@ -3,7 +3,9 @@
  * Code and constants in flash bank 1 (where the M7 boots: bank 2 is the
  * M4's). Data, bss and the stack in DTCM, the M7's own zero-wait RAM;
  * in AXI SRAM, the library's bss and the VMs' memory (.axibss), then
- * the heap. ITCM (64 KB at 0) is for the VM's hot code later.
+ * the heap. In D2's SRAM, the VMs' RAM disks (.d2bss: not zeroed, and
+ * its clocks are off until vmhost.c turns them on). ITCM (64 KB at 0) is
+ * unused: the interpreter ran no faster from it, with the caches on.
  * DMA can't reach DTCM: buffers for USB, Ethernet or SAI go in SRAM.
  * Public domain (CC0). No warranty. */
 
@@ -15,6 +17,7 @@ MEMORY
     FLASH   (rx)  : ORIGIN = 0x08000000, LENGTH = 1024K
     DTCM    (rw)  : ORIGIN = 0x20000000, LENGTH = 128K
     AXISRAM (rw)  : ORIGIN = 0x24000000, LENGTH = 512K
+    D2SRAM  (rw)  : ORIGIN = 0x30000000, LENGTH = 288K   /* SRAM1, 2 and 3, end to end */
 }
 
 _estack     = ORIGIN(DTCM) + LENGTH(DTCM);
@@ -56,6 +59,18 @@ SECTIONS
     } > DTCM AT > FLASH
     _sidata = LOADADDR(.data);
 
+    /* The library's bss that the VMs touch at every instruction: the
+     * interpreter's decode cache (vm_core.c), in DTCM, which isn't
+     * cached, so it doesn't push the guests' memory out of the 16 KB
+     * data cache. Zeroed at reset. Before .axibss, for the same reason. */
+    .dtcmbss (NOLOAD) : {
+        . = ALIGN(4);
+        _sdtcmbss = .;
+        *libmicrogarbage-cm7.a:vm_core.c.o(.bss.g_dcache)
+        . = ALIGN(4);
+        _edtcmbss = .;
+    } > DTCM
+
     /* Zeroed at reset like .bss, but in AXI SRAM: the library's bss (the
      * TUI's canvases, the tile arena) and what the board puts in
      * .axibss (the VMs' slabs). Then the heap, to the end. Before .bss:
@@ -69,6 +84,11 @@ SECTIONS
         _eaxibss = .;
     } > AXISRAM
     _heap_start = _eaxibss;
+
+    .d2bss (NOLOAD) : {
+        . = ALIGN(8);
+        *(.d2bss .d2bss.*)
+    } > D2SRAM
 
     .bss (NOLOAD) : {
         . = ALIGN(4);

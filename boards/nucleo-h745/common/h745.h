@@ -28,6 +28,8 @@
 #define RCC_AHB1LPENR   REG32(RCC_BASE + 0x100u)   /* clocks kept on while the CPU sleeps */
 #define RCC_C1_AHB1LPENR REG32(RCC_BASE + 0x170u)  /* the same, for the M7 (CPU1) */
 #define RCC_AHB1LPENR_USB2ULPI (1u << 28)          /* USB2's external-PHY clock, on after reset */
+#define RCC_AHB2ENR     REG32(RCC_BASE + 0x0DCu)
+#define RCC_AHB2ENR_SRAM123 (7u << 29)             /* D2's SRAM1, SRAM2 and SRAM3 */
 #define RCC_AHB4ENR     REG32(RCC_BASE + 0x0E0u)   /* bit n: GPIO port n (A = 0) */
 #define RCC_APB1LENR    REG32(RCC_BASE + 0x0E8u)
 #define RCC_APB1HENR    REG32(RCC_BASE + 0x0ECu)
@@ -162,8 +164,13 @@ enum { GPIO_MODE_INPUT, GPIO_MODE_OUTPUT, GPIO_MODE_AF, GPIO_MODE_ANALOG };
 #define SYST_RVR        REG32(0xE000E014u)
 #define SYST_CVR        REG32(0xE000E018u)
 #define SCB_CPACR       REG32(0xE000ED88u)          /* coprocessor access: the FPU */
-#define SCB_CCR         REG32(0xE000ED14u)          /* IC [17]: the M7's instruction cache */
+#define SCB_CCR         REG32(0xE000ED14u)          /* DC [16], IC [17]: the M7's data and instruction caches */
+#define SCB_CCR_DC      (1u << 16)
+#define SCB_CCR_IC      (1u << 17)
 #define SCB_ICIALLU     REG32(0xE000EF50u)          /* write: invalidate the instruction cache */
+#define SCB_CCSIDR      REG32(0xE000ED80u)          /* the cache CSSELR picks: sets [27:13] - 1, ways [12:3] - 1 */
+#define SCB_CSSELR      REG32(0xE000ED84u)          /* 0: the level 1 data cache */
+#define SCB_DCISW       REG32(0xE000EF60u)          /* write: invalidate a data cache line by set [n:5] and way [31:30] */
 #define SCB_AIRCR       REG32(0xE000ED0Cu)          /* 0x05FA0004: reset the chip */
 #define DEMCR           REG32(0xE000EDFCu)
 #define DEMCR_TRCENA    (1u << 24)                  /* turns on the DWT */

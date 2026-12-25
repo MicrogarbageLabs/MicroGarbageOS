@@ -18,6 +18,7 @@
 #include "vm/vm_system.h"
 #include "vm/vm_host_stdio.h"
 #include "vm/vm_host_platform.h"
+#include "vm/vm_host_transport.h"
 #include "vm/vm_ecall.h"
 #include "vm/vm_core.h"
 
@@ -322,6 +323,44 @@ HXTEST(format_and_write_basic) {
     char *out = capture_end(&cap, 1, &len);
     HXREQUIRE_EQ_INT(10, r);
     HXREQUIRE_EQ_STR("score=100\n", out);
+    free(out);
+    fixture_teardown();
+}
+
+/* A transport that collects what's written to it. */
+static char     g_tx_buf[64];
+static unsigned g_tx_len;
+static int tx_write(VmHostTransport *t, const void *buf, unsigned n) {
+    (void)t;
+    if (n > sizeof g_tx_buf - 1 - g_tx_len) n = (unsigned)(sizeof g_tx_buf - 1 - g_tx_len);
+    memcpy(g_tx_buf + g_tx_len, buf, n);
+    g_tx_len += n;
+    g_tx_buf[g_tx_len] = 0;
+    return (int)n;
+}
+
+/* printf goes to the VM's transport, as SYS_WRITE does, not to the
+ * host's stdout: a --tcp or --pty session's client sees it. */
+HXTEST(format_and_write_uses_vm_transport) {
+    HXREQUIRE(fixture_init(false));
+    VmHostTransport tx = { .write = tx_write };
+    g_tx_len = 0;
+    g_tx_buf[0] = 0;
+    vm_host_set_transport_for_vm(g_cpu.vm_id, &tx);
+    FdCapture cap;
+    HXREQUIRE(capture_begin(&cap, 1));
+
+    uint32_t fmt = put_string("hp=%d/%d\n", 256);
+    uint32_t args_arr[] = { 7, 9 };
+    uint32_t args = put_u32_array(args_arr, 2, 512);
+    int32_t r = invoke_syscall(SYS_FORMAT_AND_WRITE, 2, fmt, args, 2, 0);
+
+    size_t len = 0;
+    char *out = capture_end(&cap, 1, &len);
+    vm_host_set_transport_for_vm(g_cpu.vm_id, NULL);
+    HXREQUIRE_EQ_INT(7, r);
+    HXREQUIRE_EQ_STR("hp=7/9\n", g_tx_buf);
+    HXREQUIRE_EQ_INT(0, (int)len);
     free(out);
     fixture_teardown();
 }

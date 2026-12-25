@@ -27,7 +27,7 @@ typedef struct {
  * switch: the M7 at 400 MHz, AXI and AHB at 200, APB at 100. If a step
  * fails (a ready bit that never comes, or a supply already set otherwise
  * since power-on), it stops there and the clocks stay on the 64 MHz HSI.
- * Also turns on the M7's instruction cache. */
+ * Also turns on the M7's caches, instruction and data. */
 ClockInfo clock_init(void);
 
 #endif /* BOARD_CLOCK_H */

@@ -9,6 +9,7 @@
 #include "vm/vm_ecall.h"
 #include "vm/vm_core.h"
 #include "vm/vm_host_stdio.h"
+#include "vm/vm_host_transport.h"
 #include "memory/slab_stack.h"
 
 #include <stdint.h>
@@ -337,25 +338,26 @@ static int format_va(FmtSink *sink,
  * ============================================================ */
 
 typedef struct {
-    int fd;
+    int              fd;
+    VmHostTransport *transport;   /* the VM's console, or NULL */
 } FdSinkCtx;
 
+/* fd 1 and 2 go where SYS_WRITE sends them (vm_host_stdio.c): the
+ * transport bound to the VM, or the process default, when there is
+ * one; otherwise the host's own stdout and stderr, through write(). */
 static bool fd_emit(void *ctx, const char *bytes, size_t n) {
     FdSinkCtx *c = (FdSinkCtx *)ctx;
-    /* Use write(2). fd 1/2 go to host stdout/stderr; file fds go
-     * through the platform's own write... actually no — fds >= 3
-     * belong to vm_host_fs. The cleanest is to use the platform-level
-     * write() which the host has installed for stdout/stderr (fd 1/2).
-     * For files, the guest should be using SYS_WRITE directly anyway.
-     * In practice printf targets 1 or 2; we honor that.
-     *
-     * For now we go direct: fd 1 → host stdout, fd 2 → host stderr,
-     * other fds → -EINVAL via the caller. */
     size_t total = 0;
     while (total < n) {
-        ssize_t w = write(c->fd, bytes + total, n - total);
-        if (w < 0) return false;
-        if (w == 0) return false;
+        size_t chunk = n - total;
+        long w;
+        if (c->transport) {
+            if (chunk > 0x7FFFFFFFu) chunk = 0x7FFFFFFFu;
+            w = c->transport->write(c->transport, bytes + total, (unsigned)chunk);
+        } else {
+            w = (long)write(c->fd, bytes + total, chunk);
+        }
+        if (w <= 0) return false;
         total += (size_t)w;
     }
     return true;
@@ -457,7 +459,8 @@ static void handle_format_and_write(VmCpu *cpu, void *system) {
         return;
     }
 
-    FdSinkCtx ctx = { .fd = (int)fd };
+    VmHostTransport *t = vm_host_get_transport_for_vm(cpu->vm_id);
+    FdSinkCtx ctx = { .fd = (int)fd, .transport = (t && t->write) ? t : NULL };
     FmtSink sink = {
         .emit = fd_emit, .out_ctx = &ctx,
         .emitted = 0, .failed = false,

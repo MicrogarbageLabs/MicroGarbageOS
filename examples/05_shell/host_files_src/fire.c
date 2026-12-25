@@ -26,7 +26,7 @@
 
 #define SYS_EXIT          93
 #define SYS_TICKS_NOW   1043
-#define SYS_SLEEP_TICKS 1045
+#define SYS_SLEEP_UNTIL 1046
 #define SYS_RAND        1112
 
 static inline uint32_t sys0(uint32_t n) {
@@ -71,7 +71,15 @@ static uint8_t heat[ROWS][COLS];
 #define BURN_IDLE_RADIUS  1
 #define BURN_IDLE_FLOOR   200
 
-static inline uint32_t rnd(void) { return sys0(SYS_RAND); }
+/* xorshift32, seeded once from the host's SYS_RAND: a system call per
+ * cell per frame costs more than the cell's own arithmetic, in a VM. */
+static uint32_t g_rng = 1;
+static inline uint32_t rnd(void) {
+    g_rng ^= g_rng << 13;
+    g_rng ^= g_rng >> 17;
+    g_rng ^= g_rng << 5;
+    return g_rng;
+}
 
 /* Map a heat value to a (glyph, fg) pair on the fire ramp. Cooler
  * cells use lighter shade glyphs in darker reds; hotter cells use
@@ -187,6 +195,8 @@ int main(void) {
         return 1;
     }
 
+    g_rng = sys0(SYS_RAND) | 1u;        /* xorshift's state can't be 0 */
+
     /* Start with a cold field; the bottom seed lights it up. */
     for (int r = 0; r < ROWS; r++)
         for (int c = 0; c < COLS; c++)
@@ -196,6 +206,7 @@ int main(void) {
     int  prev_r = 0, prev_c = 0; /* last drag position */
     int  button_held = 0;        /* button currently down? */
     int  last_r = 0, last_c = 0; /* last position the button was at */
+    uint32_t next_frame = sys0(SYS_TICKS_NOW);
 
     for (;;) {
         /* --- input: drain all pending events this frame --------- */
@@ -253,7 +264,13 @@ int main(void) {
         render();
         tui_present_diff();
 
-        /* ~50 fps; also paces the cut/burn speed threshold. */
-        sys1(SYS_SLEEP_TICKS, 20);
+        /* 50 fps, the frame's own work included: sleep until the next
+         * frame is due, not for 20 ms after it. Behind (a slow host),
+         * start counting again from now. Also paces the cut/burn speed
+         * threshold. */
+        next_frame += 20;
+        uint32_t now = sys0(SYS_TICKS_NOW);
+        if ((int32_t)(now - next_frame) >= 0) next_frame = now;
+        else sys1(SYS_SLEEP_UNTIL, next_frame);
     }
 }

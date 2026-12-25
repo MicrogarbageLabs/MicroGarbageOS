@@ -50,6 +50,15 @@
 #endif
 
 /* ------------------------------------------------------------
+ *  The interpreter's decode cache
+ *
+ *  VM_DECODE_CACHE_BITS: the log2 of its entries, 12 bytes each
+ *  (src/vm/vm_core.c). 10 by default under the cooperative
+ *  scheduler: 1024 entries, 12 KB, shared by every VM. 0 turns it
+ *  off, as it always is under the preemptive one.
+ * ------------------------------------------------------------ */
+
+/* ------------------------------------------------------------
  *  Container default pool sizes
  *
  *  Aggregated here so one umbrella config carries the build-wide

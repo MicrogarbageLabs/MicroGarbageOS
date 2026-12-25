@@ -9,14 +9,41 @@ audio) on the M4.
 
 ## What runs so far
 
-`cm7/` is the M7's program. The green LED (LD1) blinks as a heartbeat,
-and there's a command line on three consoles: the onboard ST-LINK's
-serial port (CN1), the board's own USB port (CN13), and RTT:
+`cm7/` is the M7's program. The green LED (LD1) blinks as a heartbeat.
+Microgarbage OS's shell runs in a VM on the board's own USB port (CN13):
+open the port in a terminal (PuTTY, or `picocom /dev/ttyACM0`) and it
+starts:
 
 ```
 Microgarbage OS on the Nucleo-H745ZI-Q
 Cortex-M7 at 400 MHz (buses 200 and 100 MHz) from the ST-LINK's 8 MHz, chip 0x450 rev 0x2003
-Type help for the commands.
+The OS shell runs on the USB serial port (CN13): help there for its commands.
+The board's own commands: help, once the OS shell exits (or on the ST-LINK's serial port and RTT).
+VM shell -- type 'help' for commands
+[/td0]
+$ ls /host
+  car.elf         26276
+  count.elf       4772
+  fire.elf        13964
+  ...
+[/td0]
+$ /host/snake.elf
+```
+
+It's examples/05_shell's shell.elf, running in place from flash, with
+two disks: **/td0**, a 96 KB RAM disk to write on, and **/host**, the
+programs built into the firmware (car, count, fire, fsdemo, hello,
+libcdemo, memdemo, snake, tiledemo, tuidemo), copied at boot to a
+second RAM disk of 192 KB. Both are trashfs, in D2's SRAM, and both
+start over at reset. A program the shell runs gets its own VM, copied
+to RAM. audiotest and musicplayer are left out: no sound yet.
+
+`exit` leaves the OS shell for the board's command line on CN13, and
+`vm shell` brings it back; reopening the port starts it too, if it
+isn't still running. The board's command line is always on the onboard
+ST-LINK's serial port (CN1) and RTT:
+
+```
 > info
 STM32H745, chip 0x450 rev 0x2003, unique ID 003300413332510331303836
 Cortex-M7 at 400 MHz, buses 200 and 100 MHz, from the ST-LINK's 8 MHz
@@ -25,43 +52,46 @@ up 16.376 s
 ```
 
 The commands: `help`, `info`, `led green|yellow|red on|off|toggle`,
-`usb` (the link's state), `fire`, `vm NAME`, `mem` and `reset`. It's a
-board shell, not Microgarbage OS's own, which runs in a VM.
+`usb` (the link's state), `vm NAME`, `mem` and `reset`.
 
-**The VMs** are starting to run on the board: the firmware links the
-library (`microgarbage-cm7`) and builds guests into flash, which run in
-place (`cm7/vmhost.c`, `cm7/guests.c`). `vm hello` runs
-examples/05_shell's hello.elf, whose console is the USB serial port
-(`cm7/vm_console.c`); while a guest runs, what's typed on CN13 goes to
-it. `mem` shows where the memory went. Up to 3 VMs, each with 16 KB for
-its data, heap and stack. Next: the shell itself as the guest on CN13,
-then `/host` with the apps.
+**The VMs:** the firmware links the library (`microgarbage-cm7`) and
+builds the guests into flash (`cm7/vmhost.c`, `cm7/guests.c`). `vm NAME`
+starts one on CN13: `shell`, or a program straight from flash (`vm
+snake`). Their console is the USB serial port (`cm7/vm_console.c`);
+while a guest runs, what's typed on CN13 goes to it. `mem` shows where
+the memory went, the disks included, and how fast the VMs ran since
+the last `mem`. Up to 3 VMs, each with 16 KB for its data, heap and
+stack.
 
-**`fire`** is examples/05_shell's fire demo, drawn straight onto the
-terminal (`cm7/fire.c`): it fills the window (up to 240x80), and dragging
-with a mouse button held burns slowly and cuts fast. The status line
-shows how long each frame took to work out, timed with the cycle
-counter, so it doubles as a CPU stress test; `f` takes the 50 fps cap
-off, `q` or Esc quits. It runs on the USB port only: 115200 baud is far
-too slow for it. Measured through CN13 (release build, `-Os`):
+**The VMs' speed:** the interpreter runs about 7 million guest
+instructions a second here, some 55 M7 cycles each, the ECALLs and
+their services included (41 in the interpreter itself). fire.elf at
+120x40 draws 41 frames a second, a million guest instructions each.
+What got it there from 1.9 million (measured with fire.elf):
 
-| Terminal | Work per frame | Capped | Uncapped |
-|---|---|---|---|
-| 120x40 | 0.9 ms | 50 fps, 4% CPU | 188 fps, 1 MB/s, 17% CPU |
-| 240x80 | 3.0 ms | 50 fps, 15% CPU | 65 fps, 1 MB/s, 19% CPU |
+| Change | Guest instructions a second |
+|---|---|
+| The instruction cache only | 1.9 million |
+| The data cache on | 4.0 million |
+| The decode cache (`src/vm/vm_core.c`) | 5.6 million |
+| The PC and the count in locals, threaded dispatch | 6.7 million |
+| fire.elf: one ECALL per frame for its random numbers, not per cell | 7.4 million |
 
-Uncapped, USB's full speed (about 1 MB/s of output) is the limit, not
-the M7.
+Putting the interpreter in ITCM, or its decode cache in DTCM, made no
+difference: with the caches on, flash and AXI SRAM keep up. The decode
+cache is in DTCM anyway (`.dtcmbss`), out of the data cache's way.
 
-- **No CubeMX or ST HAL:** about 1700 lines in all, comments aside:
+- **No CubeMX or ST HAL:** about 1900 lines in all, comments aside:
   startup code, a linker script, a USB driver, and the registers it uses
   (`common/h745.h`).
 - **Clock:** the M7 at 400 MHz, AXI and AHB (and the M4) at 200, APB at
   100, from PLL1 (`cm7/clock.c`). Its input is the 8 MHz clock the
   onboard ST-LINK feeds the chip's HSE pin, from the ST-LINK's crystal,
   whenever CN1 has power (from a PC or a USB charger); without it, the
-  64 MHz internal oscillator, which is about 0.2% off. The instruction
-  cache is on.
+  64 MHz internal oscillator, which is about 0.2% off. Both caches are
+  on, instruction and data: nothing needs cache maintenance yet (no
+  DMA; USB's packets go through FIFOs), but a DMA buffer in cached SRAM
+  will.
 - **Why 400 MHz, not 480:** this board is wired for direct SMPS supply
   (the SMPS powers the core, the LDO is off), and the top voltage scale
   that allows is VOS1, whose top speed is 400 MHz. 480 MHz needs VOS0,
@@ -72,9 +102,11 @@ the M7.
   `clock.c` writes direct SMPS only, and stays on the 64 MHz oscillator
   (and says why) if the supply was already set otherwise since power-on,
   or if any step's ready bit never comes.
-- **Memory:** code in flash bank 1, data and the stack in DTCM. In AXI
+- **Memory:** code in flash bank 1, data and the stack in DTCM, and the
+  interpreter's 12 KB decode cache. In AXI
   SRAM, the library's bss and the VMs' slabs (168 KB), together 263 KB,
-  then the heap (`cm7/h745_cm7.ld`).
+  then the heap. D2's SRAM (288 KB) holds the two RAM disks
+  (`cm7/h745_cm7.ld`); its clocks are off after reset.
 - **The platform layer:** SysTick counts milliseconds, at the core's clock, for
   `host_platform_monotonic_ms`, and `host_platform_sleep_ms` sleeps with
   WFI (`cm7/board.c`).
@@ -106,7 +138,8 @@ from examples/05_shell, so build those first:
 
 ```sh
 hxide build release -t cm7                                   # in the top folder
-(cd examples/05_shell/host_files_src && hxide build release)
+(cd examples/05_shell && hxide build release -t shell)
+(cd examples/05_shell/host_files_src && hxide build release --all-targets)
 ```
 
 The compiler doesn't notice when a guest ELF changes: touch
@@ -182,5 +215,5 @@ nc localhost 9090            # in another terminal
 ```
 nucleo-h745.hxproj   the hxide project: a target per core (cm7 so far)
 common/              for both cores: the registers (h745.h), RTT
-cm7/                 the M7's program: startup, clocks, board, USB serial, shell, fire, the VMs and their console, newlib's syscalls, main, linker script
+cm7/                 the M7's program: startup, clocks, board, USB serial, shell, the VMs and their console, newlib's syscalls, main, linker script
 ```

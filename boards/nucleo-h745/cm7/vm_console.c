@@ -41,17 +41,22 @@ static int console_read(VmHostTransport *t, void *buf, unsigned cap) {
 }
 
 /* Reports every byte written, even the ones dropped: a guest has no use
- * for a short count from a terminal nobody's watching. */
+ * for a short count from a terminal nobody's watching. A \n that comes
+ * after a \r already (the shell writes \r\n) stays as it is. */
+static char g_last;
+
 static int console_write(VmHostTransport *t, const void *buf, unsigned n) {
     (void)t;
     const char *p = buf, *run = p, *end = p + n;
     bool ok = true;
     for (; p < end && ok; p++) {
-        if (*p != '\n') continue;
+        char prev = p > (const char *)buf ? p[-1] : g_last;
+        if (*p != '\n' || prev == '\r') continue;
         ok = send(run, (size_t)(p - run)) && send("\r\n", 2);
         run = p + 1;
     }
     if (ok && run < end) send(run, (size_t)(end - run));
+    if (n) g_last = ((const char *)buf)[n - 1];
     return (int)n;
 }
 

@@ -5,7 +5,13 @@
  * Public domain (CC0). No warranty. */
 
 #define HXTESTS_IMPLEMENTATION
+/* The exFAT build (HXFAT_EXFAT, the *-exfat targets) runs these too,
+ * so its suite needs its own name: hxci wants every test id unique. */
+#if HXFAT_EXFAT
+#define HXTESTS_SUITE "hxfat_exfat"
+#else
 #define HXTESTS_SUITE "hxfat"
+#endif
 #include "hxtests.h"
 #include "storage/hxfat.h"
 

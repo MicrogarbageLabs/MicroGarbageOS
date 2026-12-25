@@ -17,17 +17,32 @@ static bool wait_for(volatile uint32_t *reg, uint32_t mask, uint32_t want) {
     return false;
 }
 
-static void icache_on(void) {
+/* The M7's caches, 16 KB each, are off after reset. With both on, flash
+ * and AXI SRAM run near the speed of the TCMs: the VMs' code and memory
+ * are in those. The data cache's lines hold whatever was there at reset,
+ * so each is invalidated first, set by set and way by way. Nothing
+ * here needs cache maintenance yet: TCM isn't cached, and USB moves its
+ * packets through FIFOs with the CPU (no DMA). A DMA buffer in cached
+ * SRAM, or SRAM the M4 shares, will need it, or an MPU region that
+ * isn't cached. */
+static void caches_on(void) {
     __asm__ volatile("dsb\n isb" ::: "memory");
     SCB_ICIALLU = 0;
+    SCB_CSSELR = 0;
+    __asm__ volatile("dsb" ::: "memory");
+    uint32_t ccsidr = SCB_CCSIDR;
+    uint32_t sets = ((ccsidr >> 13) & 0x7FFFu) + 1u, ways = ((ccsidr >> 3) & 0x3FFu) + 1u;
+    for (uint32_t set = 0; set < sets; set++)
+        for (uint32_t way = 0; way < ways; way++)
+            SCB_DCISW = (set << 5) | (way << 30);
     __asm__ volatile("dsb\n isb" ::: "memory");
-    SCB_CCR |= 1u << 17;
+    SCB_CCR |= SCB_CCR_IC | SCB_CCR_DC;
     __asm__ volatile("dsb\n isb" ::: "memory");
 }
 
 ClockInfo clock_init(void) {
     ClockInfo c = { H745_HSI_HZ, H745_HSI_HZ, H745_HSI_HZ, 0, false, false };
-    icache_on();
+    caches_on();
 
     /* 1. The supply: direct SMPS, as the board is wired. CR3 takes one
      * write after power-on; if something else was written first, the write

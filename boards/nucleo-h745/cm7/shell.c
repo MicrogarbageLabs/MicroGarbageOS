@@ -6,7 +6,6 @@
  * ============================================================ */
 #include "shell.h"
 #include "board.h"
-#include "fire.h"
 #include "h745.h"
 #include "usb_cdc.h"
 #include "vmhost.h"
@@ -21,7 +20,6 @@ static char     g_line[LINE_MAX];
 static unsigned g_len;
 static int      g_escape;                  /* inside an escape sequence: 1 after ESC, 2 after ESC [ */
 static char     g_last;
-static ShellConsole g_from;               /* where the last byte came from */
 
 typedef struct {
     const char *name, *args, *help;
@@ -78,16 +76,6 @@ static void cmd_reset(int argc, char **argv) {
     for (;;) {}
 }
 
-static void cmd_fire(int argc, char **argv) {
-    (void)argc; (void)argv;
-    if (g_from != SHELL_USB) {
-        printf("fire draws on the USB serial port (CN13): type it there\n");
-        return;
-    }
-    const char *err = fire_run();
-    if (err) printf("fire: %s\n", err);
-}
-
 static void cmd_vm(int argc, char **argv) {
     if (argc != 2) {
         printf("usage: vm %s\n", vmhost_guests());
@@ -108,7 +96,6 @@ static const Command k_commands[] = {
     { "info",  "",                        "the chip, its clocks and uptime", cmd_info },
     { "led",   "green|yellow|red on|off|toggle", "an LED (green is the heartbeat)", cmd_led },
     { "usb",   "",                        "the USB serial link",             cmd_usb },
-    { "fire",  "",                        "a fire to drag the mouse through (USB only)", cmd_fire },
     { "vm",    "NAME",                    "run a built-in guest in a VM",    cmd_vm },
     { "mem",   "",                        "the memory, and the VMs' share",  cmd_mem },
     { "reset", "",                        "restart the chip",                cmd_reset },
@@ -141,7 +128,7 @@ void shell_prompt(void) {
 }
 
 void shell_input(ShellConsole from, char c) {
-    g_from = from;
+    (void)from;
     if (g_escape == 1) {
         g_escape = (c == '[' || c == 'O') ? 2 : 0;
         return;

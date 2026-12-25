@@ -29,6 +29,7 @@
 #  pragma GCC optimize ("O2")
 #endif
 
+#include "config.h"
 #include "vm/vm_core.h"
 #include <string.h>
 
@@ -82,7 +83,15 @@ void vm_reset(VmCpu *cpu) {
  * When l2_shared.length is 0 (the default; embedder didn't install
  * an L2 backing), an access to the upper half just fails the bounds
  * check and traps — matching the pre-split behavior bit-for-bit. */
-static inline VmRegion *xlat_pick(VmCpu *cpu, uint32_t addr, uint32_t *out_off) {
+/* Every load and store runs these: inline, even where the compiler
+ * would rather call them (the interpreter's loop is big). */
+#if defined(__GNUC__)
+#  define XLAT_INLINE static inline __attribute__((always_inline))
+#else
+#  define XLAT_INLINE static inline
+#endif
+
+XLAT_INLINE VmRegion *xlat_pick(VmCpu *cpu, uint32_t addr, uint32_t *out_off) {
     uint32_t region = addr >> 30;
     if (region == VM_REGION_SHARED) {
         if (addr & 0x20000000u) {
@@ -96,7 +105,7 @@ static inline VmRegion *xlat_pick(VmCpu *cpu, uint32_t addr, uint32_t *out_off) 
     return &cpu->regions[region];
 }
 
-static inline const uint8_t *xlat_read(VmCpu *cpu,
+XLAT_INLINE const uint8_t *xlat_read(VmCpu *cpu,
                                        uint32_t addr,
                                        uint32_t size,
                                        VmTrapCause fault_cause) {
@@ -113,7 +122,7 @@ static inline const uint8_t *xlat_read(VmCpu *cpu,
     return r->base + offset;
 }
 
-static inline uint8_t *xlat_write(VmCpu *cpu,
+XLAT_INLINE uint8_t *xlat_write(VmCpu *cpu,
                                   uint32_t addr,
                                   uint32_t size) {
     uint32_t offset;
@@ -1312,6 +1321,424 @@ illegal:
 }
 
 /* ============================================================
+ *  The decode cache
+ *
+ *  Decoding is most of an instruction's cost: a compressed one is
+ *  expanded first, then the opcode, funct3 and funct7 each pick a
+ *  branch, and the immediate is reassembled from its scattered bits.
+ *  So the common instructions are decoded once, into a flat operation
+ *  and the fields it needs, and kept in a small direct-mapped table
+ *  indexed by the PC. Each entry's tag is the instruction's own bits:
+ *  the decode depends on nothing else, so an entry is right for any VM
+ *  and any PC whose instruction has those bits, and code that changes
+ *  (a VM loaded where another was) just misses. Nothing to invalidate.
+ *
+ *  What the table doesn't speed up (CSRs, FENCE, ECALL, EBREAK, and
+ *  anything illegal) decodes to DOP_SLOW, which runs execute_one as
+ *  before: one implementation of those, and of every trap's details.
+ *
+ *  One table for every VM, so the cooperative scheduler only: under
+ *  the preemptive one, VMs step on threads of their own, and an entry
+ *  half-written when one was preempted would run the wrong
+ *  instruction. VM_DECODE_CACHE_BITS 0 turns it off.
+ * ============================================================ */
+
+#ifndef VM_DECODE_CACHE_BITS
+#  if GARBAGE_SCHED_MODE == GARBAGE_SCHED_COOPERATIVE
+#    define VM_DECODE_CACHE_BITS 10      /* 1024 entries, 12 KB */
+#  else
+#    define VM_DECODE_CACHE_BITS 0
+#  endif
+#endif
+
+#if VM_DECODE_CACHE_BITS > 0
+
+enum {
+    DOP_SLOW = 0,                        /* 0: an empty entry's tag (0x0000) is illegal */
+    DOP_ADDI, DOP_SLTI, DOP_SLTIU, DOP_XORI, DOP_ORI, DOP_ANDI,
+    DOP_SLLI, DOP_SRLI, DOP_SRAI,
+    DOP_ADD, DOP_SUB, DOP_SLL, DOP_SLT, DOP_SLTU, DOP_XOR,
+    DOP_SRL, DOP_SRA, DOP_OR, DOP_AND,
+    DOP_MUL, DOP_MULH, DOP_MULHSU, DOP_MULHU,
+    DOP_DIV, DOP_DIVU, DOP_REM, DOP_REMU,
+    DOP_LUI, DOP_AUIPC,
+    DOP_LB, DOP_LH, DOP_LW, DOP_LBU, DOP_LHU,
+    DOP_SB, DOP_SH, DOP_SW,
+    DOP_BEQ, DOP_BNE, DOP_BLT, DOP_BGE, DOP_BLTU, DOP_BGEU,
+    DOP_JAL, DOP_JALR,
+};
+
+typedef struct {
+    uint32_t raw;                        /* the tag: the instruction's bits (16 of them if compressed) */
+    int32_t  imm;                        /* the immediate, or the shift amount */
+    uint8_t  op, rd, rs1, rs2;
+} Decoded;
+
+#define DCACHE_SIZE (1u << VM_DECODE_CACHE_BITS)
+static Decoded g_dcache[DCACHE_SIZE];
+
+/* Fills *d from raw: the same reading of the bits as execute_one, which
+ * any form it doesn't list (or rejects) is left to. */
+static void decode(Decoded *d, uint32_t raw, uint32_t size) {
+    static const uint8_t k_op_imm[8] = { DOP_ADDI, 0, DOP_SLTI, DOP_SLTIU, DOP_XORI, 0, DOP_ORI, DOP_ANDI };
+    static const uint8_t k_op_i[8]   = { 0, DOP_SLL, DOP_SLT, DOP_SLTU, DOP_XOR, DOP_SRL, DOP_OR, DOP_AND };
+    static const uint8_t k_op_m[8]   = { DOP_MUL, DOP_MULH, DOP_MULHSU, DOP_MULHU,
+                                         DOP_DIV, DOP_DIVU, DOP_REM, DOP_REMU };
+    static const uint8_t k_load[8]   = { DOP_LB, DOP_LH, DOP_LW, 0, DOP_LBU, DOP_LHU, 0, 0 };
+    static const uint8_t k_store[8]  = { DOP_SB, DOP_SH, DOP_SW, 0, 0, 0, 0, 0 };
+    static const uint8_t k_branch[8] = { DOP_BEQ, DOP_BNE, 0, 0, DOP_BLT, DOP_BGE, DOP_BLTU, DOP_BGEU };
+
+    uint32_t insn = raw;
+    d->raw = raw;
+    d->op  = DOP_SLOW;
+    if (size == 2) {
+        insn = expand_compressed((uint16_t)raw);
+        if (insn == 0) return;
+    }
+    uint32_t f3 = funct3_of(insn), f7 = funct7_of(insn);
+    uint8_t  op = DOP_SLOW;
+    int32_t  imm = 0;
+    switch (opcode_of(insn)) {
+    case 0x13:
+        imm = imm_i(insn);
+        if (f3 == 0x1) {
+            if (f7 == 0x00) { op = DOP_SLLI; imm = (int32_t)shamt_of(insn); }
+        } else if (f3 == 0x5) {
+            if (f7 == 0x00)      { op = DOP_SRLI; imm = (int32_t)shamt_of(insn); }
+            else if (f7 == 0x20) { op = DOP_SRAI; imm = (int32_t)shamt_of(insn); }
+        } else {
+            op = k_op_imm[f3];
+        }
+        break;
+    case 0x33:
+        if (f7 == 0x01)                     op = k_op_m[f3];
+        else if (f7 == 0x20 && f3 == 0x0)   op = DOP_SUB;
+        else if (f7 == 0x20 && f3 == 0x5)   op = DOP_SRA;
+        else if (f7 == 0x00)                op = f3 == 0x0 ? DOP_ADD : k_op_i[f3];
+        break;
+    case 0x37: op = DOP_LUI;   imm = imm_u(insn); break;
+    case 0x17: op = DOP_AUIPC; imm = imm_u(insn); break;
+    case 0x03: op = k_load[f3];   imm = imm_i(insn); break;
+    case 0x23: op = k_store[f3];  imm = imm_s(insn); break;
+    case 0x63: op = k_branch[f3]; imm = imm_b(insn); break;
+    case 0x6F: op = DOP_JAL;      imm = imm_j(insn); break;
+    case 0x67: if (f3 == 0x0) { op = DOP_JALR; imm = imm_i(insn); } break;
+    default: break;
+    }
+    d->op  = op;
+    d->imm = imm;
+    d->rd  = (uint8_t)rd_of(insn);
+    d->rs1 = (uint8_t)rs1_of(insn);
+    d->rs2 = (uint8_t)rs2_of(insn);
+}
+
+static inline bool access_fault(VmCpu *cpu, uint32_t addr, VmTrapCause cause) {
+    cpu->trap_cause = cause;
+    cpu->trap_pc    = cpu->pc;
+    cpu->trap_addr  = addr;
+    return false;
+}
+
+/* vm_step's loop with the decode cache: execute_one's semantics, traps
+ * included, for the decoded instructions, and execute_one itself for
+ * the rest. Runs up to budget instructions; *out_steps says how many
+ * retired. True if the budget ran out, false at a trap (ECALL
+ * included), with cpu->trap_cause set.
+ *
+ * The PC, the code region and the retired count live in locals, and
+ * reach *cpu only where something reads them there: before an access
+ * that can fault (the trap records cpu->pc), around execute_one, and
+ * at the end. Kept in *cpu, every write to a guest register (a
+ * uint32_t, as the PC is) would make the compiler reload them. */
+/* GCC and clang take a label's address (&&label): each handler then
+ * ends in a dispatch of its own, an indirect jump the CPU's branch
+ * predictor learns per handler (what usually follows an ADDI, say),
+ * where one switch's single jump mispredicts at most instructions.
+ * Other compilers get the switch. */
+#if defined(__GNUC__) && !defined(VM_NO_THREADED_DISPATCH)
+#  define VM_THREADED 1
+#  pragma GCC diagnostic push
+#  pragma GCC diagnostic ignored "-Wpedantic"     /* &&label and goto *: GNU C */
+#else
+#  define VM_THREADED 0
+#endif
+
+static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
+    uint32_t *const x = cpu->regs;
+    const uint8_t *const code = cpu->regions[VM_REGION_CODE].base;
+    const uint32_t code_len   = cpu->regions[VM_REGION_CODE].length;
+    const bool     fetch_ok   = code && code_len >= 4;
+    const uint32_t fetch_max  = fetch_ok ? code_len - 4 : 0;
+    const uint64_t retired0   = cpu->instructions_retired;
+    uint32_t pc = cpu->pc, steps = 0;
+    uint32_t insn, size, rd, imm, a, b;
+    const Decoded *d;
+    bool expired = true;
+
+#define SYNC()  (cpu->pc = pc)
+#define TRAP()  do { expired = false; goto out; } while (0)
+#define FAULT() do { cpu->trap_count++; TRAP(); } while (0)
+
+    /* Fetches and decodes the instruction at pc into insn, size, d, rd,
+     * imm, a and b; on a fetch fault, leaves. */
+#define FETCH_DECODE()                                                      \
+    do {                                                                    \
+        if (fetch_ok && !(pc & 0xC0000001u) && pc <= fetch_max) {           \
+            uint16_t lo_;                                                   \
+            memcpy(&lo_, code + pc, 2);                                     \
+            if ((lo_ & 0x3u) == 0x3u) {                                     \
+                uint16_t hi_;                                               \
+                memcpy(&hi_, code + pc + 2, 2);                             \
+                insn = ((uint32_t)hi_ << 16) | lo_;                         \
+                size = 4;                                                   \
+            } else {                                                        \
+                insn = lo_;                                                 \
+                size = 2;                                                   \
+            }                                                               \
+        } else {                                                            \
+            SYNC();                                                         \
+            if (!fetch_instruction(cpu, &insn, &size)) FAULT();             \
+        }                                                                   \
+        Decoded *e_ = &g_dcache[(pc >> 1) & (DCACHE_SIZE - 1u)];            \
+        if (e_->raw != insn) decode(e_, insn, size);                        \
+        d = e_;                                                             \
+        rd = d->rd; imm = (uint32_t)d->imm;                                 \
+        a = x[d->rs1]; b = x[d->rs2];                                       \
+    } while (0)
+
+#if VM_THREADED
+    static const void *const k_label[] = {
+        [DOP_SLOW] = &&L_SLOW,
+        [DOP_ADDI] = &&L_ADDI, [DOP_SLTI] = &&L_SLTI, [DOP_SLTIU] = &&L_SLTIU,
+        [DOP_XORI] = &&L_XORI, [DOP_ORI] = &&L_ORI, [DOP_ANDI] = &&L_ANDI,
+        [DOP_SLLI] = &&L_SLLI, [DOP_SRLI] = &&L_SRLI, [DOP_SRAI] = &&L_SRAI,
+        [DOP_ADD] = &&L_ADD, [DOP_SUB] = &&L_SUB, [DOP_SLL] = &&L_SLL,
+        [DOP_SLT] = &&L_SLT, [DOP_SLTU] = &&L_SLTU, [DOP_XOR] = &&L_XOR,
+        [DOP_SRL] = &&L_SRL, [DOP_SRA] = &&L_SRA, [DOP_OR] = &&L_OR, [DOP_AND] = &&L_AND,
+        [DOP_MUL] = &&L_MUL, [DOP_MULH] = &&L_MULH, [DOP_MULHSU] = &&L_MULHSU,
+        [DOP_MULHU] = &&L_MULHU, [DOP_DIV] = &&L_DIV, [DOP_DIVU] = &&L_DIVU,
+        [DOP_REM] = &&L_REM, [DOP_REMU] = &&L_REMU,
+        [DOP_LUI] = &&L_LUI, [DOP_AUIPC] = &&L_AUIPC,
+        [DOP_LB] = &&L_LB, [DOP_LH] = &&L_LH, [DOP_LW] = &&L_LW,
+        [DOP_LBU] = &&L_LBU, [DOP_LHU] = &&L_LHU,
+        [DOP_SB] = &&L_SB, [DOP_SH] = &&L_SH, [DOP_SW] = &&L_SW,
+        [DOP_BEQ] = &&L_BEQ, [DOP_BNE] = &&L_BNE, [DOP_BLT] = &&L_BLT,
+        [DOP_BGE] = &&L_BGE, [DOP_BLTU] = &&L_BLTU, [DOP_BGEU] = &&L_BGEU,
+        [DOP_JAL] = &&L_JAL, [DOP_JALR] = &&L_JALR,
+    };
+    /* One handler done, pc already moved: count it, and on to the next. */
+#  define NEXT_AT()                                                         \
+    do {                                                                    \
+        x[0] = 0;                              /* x0 is hardwired to zero */\
+        if (++steps >= budget) goto out;                                    \
+        FETCH_DECODE();                                                     \
+        goto *k_label[d->op];                                               \
+    } while (0)
+#  define CASE(op) L_##op:
+    if (!budget) goto out;
+    FETCH_DECODE();
+    goto *k_label[d->op];
+#else
+#  define NEXT_AT() goto retired
+#  define CASE(op) case DOP_##op:
+    while (steps < budget) {
+        FETCH_DECODE();
+        switch (d->op) {
+        default:
+#endif
+#define NEXT() do { pc += size; NEXT_AT(); } while (0)
+
+    CASE(ADDI)  x[rd] = a + imm;                        NEXT();
+    CASE(SLTI)  x[rd] = (int32_t)a < (int32_t)imm;      NEXT();
+    CASE(SLTIU) x[rd] = a < imm;                        NEXT();
+    CASE(XORI)  x[rd] = a ^ imm;                        NEXT();
+    CASE(ORI)   x[rd] = a | imm;                        NEXT();
+    CASE(ANDI)  x[rd] = a & imm;                        NEXT();
+    CASE(SLLI)  x[rd] = a << imm;                       NEXT();
+    CASE(SRLI)  x[rd] = a >> imm;                       NEXT();
+    CASE(SRAI)  x[rd] = sra32(a, imm);                  NEXT();
+    CASE(ADD)   x[rd] = a + b;                          NEXT();
+    CASE(SUB)   x[rd] = a - b;                          NEXT();
+    CASE(SLL)   x[rd] = a << (b & 0x1Fu);               NEXT();
+    CASE(SLT)   x[rd] = (int32_t)a < (int32_t)b;        NEXT();
+    CASE(SLTU)  x[rd] = a < b;                          NEXT();
+    CASE(XOR)   x[rd] = a ^ b;                          NEXT();
+    CASE(SRL)   x[rd] = a >> (b & 0x1Fu);               NEXT();
+    CASE(SRA)   x[rd] = sra32(a, b & 0x1Fu);            NEXT();
+    CASE(OR)    x[rd] = a | b;                          NEXT();
+    CASE(AND)   x[rd] = a & b;                          NEXT();
+    CASE(MUL)   x[rd] = a * b;                          NEXT();
+    CASE(MULH)  x[rd] = (uint32_t)((uint64_t)((int64_t)(int32_t)a * (int64_t)(int32_t)b) >> 32); NEXT();
+    CASE(MULHSU)x[rd] = (uint32_t)((uint64_t)((int64_t)(int32_t)a * (int64_t)(uint32_t)b) >> 32); NEXT();
+    CASE(MULHU) x[rd] = (uint32_t)(((uint64_t)a * (uint64_t)b) >> 32); NEXT();
+    CASE(DIV)
+        x[rd] = b == 0 ? 0xFFFFFFFFu
+              : (a == 0x80000000u && b == 0xFFFFFFFFu) ? 0x80000000u
+              : (uint32_t)((int32_t)a / (int32_t)b);
+        NEXT();
+    CASE(DIVU)  x[rd] = b == 0 ? 0xFFFFFFFFu : a / b;   NEXT();
+    CASE(REM)
+        x[rd] = b == 0 ? a
+              : (a == 0x80000000u && b == 0xFFFFFFFFu) ? 0u
+              : (uint32_t)((int32_t)a % (int32_t)b);
+        NEXT();
+    CASE(REMU)  x[rd] = b == 0 ? a : a % b;             NEXT();
+    CASE(LUI)   x[rd] = imm;                            NEXT();
+    CASE(AUIPC) x[rd] = pc + imm;                       NEXT();
+
+    CASE(LB) {
+        SYNC();
+        const uint8_t *p = xlat_read(cpu, a + imm, 1, TRAP_LOAD_FAULT);
+        if (!p) FAULT();
+        x[rd] = (uint32_t)(int32_t)(int8_t)*p;
+        NEXT();
+    }
+    CASE(LBU) {
+        SYNC();
+        const uint8_t *p = xlat_read(cpu, a + imm, 1, TRAP_LOAD_FAULT);
+        if (!p) FAULT();
+        x[rd] = *p;
+        NEXT();
+    }
+    CASE(LH) {
+        uint32_t addr = a + imm;
+        SYNC();
+        if (addr & 0x1u) { access_fault(cpu, addr, TRAP_LOAD_MISALIGNED); FAULT(); }
+        const uint8_t *p = xlat_read(cpu, addr, 2, TRAP_LOAD_FAULT);
+        if (!p) FAULT();
+        int16_t v;
+        memcpy(&v, p, 2);
+        x[rd] = (uint32_t)(int32_t)v;
+        NEXT();
+    }
+    CASE(LHU) {
+        uint32_t addr = a + imm;
+        SYNC();
+        if (addr & 0x1u) { access_fault(cpu, addr, TRAP_LOAD_MISALIGNED); FAULT(); }
+        const uint8_t *p = xlat_read(cpu, addr, 2, TRAP_LOAD_FAULT);
+        if (!p) FAULT();
+        uint16_t v;
+        memcpy(&v, p, 2);
+        x[rd] = v;
+        NEXT();
+    }
+    CASE(LW) {
+        uint32_t addr = a + imm;
+        SYNC();
+        if (addr & 0x3u) { access_fault(cpu, addr, TRAP_LOAD_MISALIGNED); FAULT(); }
+        const uint8_t *p = xlat_read(cpu, addr, 4, TRAP_LOAD_FAULT);
+        if (!p) FAULT();
+        uint32_t v;
+        memcpy(&v, p, 4);
+        x[rd] = v;
+        NEXT();
+    }
+    CASE(SB) {
+        SYNC();
+        uint8_t *p = xlat_write(cpu, a + imm, 1);
+        if (!p) FAULT();
+        *p = (uint8_t)b;
+        NEXT();
+    }
+    CASE(SH) {
+        uint32_t addr = a + imm;
+        SYNC();
+        if (addr & 0x1u) { access_fault(cpu, addr, TRAP_STORE_MISALIGNED); FAULT(); }
+        uint8_t *p = xlat_write(cpu, addr, 2);
+        if (!p) FAULT();
+        uint16_t v = (uint16_t)b;
+        memcpy(p, &v, 2);
+        NEXT();
+    }
+    CASE(SW) {
+        uint32_t addr = a + imm;
+        SYNC();
+        if (addr & 0x3u) { access_fault(cpu, addr, TRAP_STORE_MISALIGNED); FAULT(); }
+        uint8_t *p = xlat_write(cpu, addr, 4);
+        if (!p) FAULT();
+        memcpy(p, &b, 4);
+        NEXT();
+    }
+
+    CASE(BEQ)  pc += (a == b)                   ? imm : size; NEXT_AT();
+    CASE(BNE)  pc += (a != b)                   ? imm : size; NEXT_AT();
+    CASE(BLT)  pc += ((int32_t)a <  (int32_t)b) ? imm : size; NEXT_AT();
+    CASE(BGE)  pc += ((int32_t)a >= (int32_t)b) ? imm : size; NEXT_AT();
+    CASE(BLTU) pc += (a <  b)                   ? imm : size; NEXT_AT();
+    CASE(BGEU) pc += (a >= b)                   ? imm : size; NEXT_AT();
+    CASE(JAL)
+        x[rd] = pc + size;
+        pc += imm;
+        NEXT_AT();
+    CASE(JALR)
+        x[rd] = pc + size;
+        pc = (a + imm) & ~1u;                  /* a: rs1, read before rd was written */
+        NEXT_AT();
+
+    CASE(SLOW) {
+        SYNC();
+        cpu->instructions_retired = retired0 + steps;    /* the CSRs read it */
+        bool ok = execute_one(cpu, insn, size);
+        pc = cpu->pc;
+        if (!ok) {
+            if (cpu->trap_cause != TRAP_ECALL) cpu->trap_count++;
+            TRAP();
+        }
+        NEXT_AT();
+    }
+
+#if !VM_THREADED
+        }
+    retired:
+        x[0] = 0;                              /* x0 is hardwired to zero */
+        steps++;
+    }
+#endif
+
+out:
+    if (expired) SYNC();
+    cpu->instructions_retired = retired0 + steps;
+    *out_steps = steps;
+    return expired;
+#undef SYNC
+#undef TRAP
+#undef FAULT
+#undef FETCH_DECODE
+#undef NEXT_AT
+#undef NEXT
+#undef CASE
+}
+
+#if VM_THREADED
+#  pragma GCC diagnostic pop
+#endif
+
+#else /* VM_DECODE_CACHE_BITS == 0: execute_one for every instruction */
+
+/* The fetch's usual case: the PC in the code region, with room for a
+ * whole instruction. Anything else (a fault, the region's last two
+ * bytes, code elsewhere) takes fetch_instruction. */
+static inline bool fetch_fast(VmCpu *cpu, uint32_t *out_insn, uint32_t *out_size) {
+    const VmRegion *code = &cpu->regions[VM_REGION_CODE];
+    uint32_t pc = cpu->pc;
+    if (!(pc & 0xC0000001u) && code->length >= 4 && pc <= code->length - 4) {
+        uint16_t lo;
+        memcpy(&lo, code->base + pc, 2);
+        if ((lo & 0x3u) == 0x3u) {
+            uint16_t hi;
+            memcpy(&hi, code->base + pc + 2, 2);
+            *out_insn = ((uint32_t)hi << 16) | lo;
+            *out_size = 4;
+        } else {
+            *out_insn = lo;
+            *out_size = 2;
+        }
+        return true;
+    }
+    return fetch_instruction(cpu, out_insn, out_size);
+}
+
+/* ============================================================
  *  step_once — one iteration of the dispatch loop, factored out
  *
  *  Returns:
@@ -1331,7 +1758,7 @@ static inline bool step_once(VmCpu *cpu) {
     uint32_t insn = 0;
     uint32_t insn_size = 0;
 
-    if (!fetch_instruction(cpu, &insn, &insn_size)) {
+    if (!fetch_fast(cpu, &insn, &insn_size)) {
         cpu->trap_count++;
         return false;
     }
@@ -1351,6 +1778,8 @@ static inline bool step_once(VmCpu *cpu) {
     cpu->instructions_retired++;
     return true;
 }
+
+#endif /* VM_DECODE_CACHE_BITS */
 
 /* ============================================================
  *  vm_step — main dispatch loop
@@ -1377,24 +1806,26 @@ VmStepResult vm_step(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
     cpu->trap_addr  = 0;
     cpu->trap_insn  = 0;
 
+#if VM_DECODE_CACHE_BITS > 0
+    bool expired = run_cached(cpu, budget, &steps);
+#else
+    bool expired = true;
     while (steps < budget) {
-        if (!step_once(cpu)) {
-            if (out_steps) *out_steps = steps;
-
-            switch (cpu->trap_cause) {
-                case TRAP_ECALL:
-                    cpu->ecall_count++;
-                    return VM_STEP_ECALL;
-                case TRAP_HALT:
-                    cpu->halted = true;
-                    return VM_STEP_HALTED;
-                default:
-                    return VM_STEP_TRAPPED;
-            }
-        }
+        if (!step_once(cpu)) { expired = false; break; }
         steps++;
     }
-
+#endif
     if (out_steps) *out_steps = steps;
-    return VM_STEP_QUANTUM_EXPIRED;
+    if (expired) return VM_STEP_QUANTUM_EXPIRED;
+
+    switch (cpu->trap_cause) {
+        case TRAP_ECALL:
+            cpu->ecall_count++;
+            return VM_STEP_ECALL;
+        case TRAP_HALT:
+            cpu->halted = true;
+            return VM_STEP_HALTED;
+        default:
+            return VM_STEP_TRAPPED;
+    }
 }
