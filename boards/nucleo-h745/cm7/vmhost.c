@@ -26,7 +26,7 @@ enum {
     MAX_VMS       = 3,                     /* the shell, a program it runs, and a spare */
     SPAWN_DATA_KB = 16,                    /* each VM's data, heap and stack */
     SHARED_BYTES  = 16 * 1024,             /* what the slabs take for these two: */
-    LOCAL_BYTES   = 152 * 1024,            /* vm_system_init fails with less */
+    LOCAL_BYTES   = 160 * 1024,            /* vm_system_local_required(3, 16), rounded up */
 };
 #define AXI __attribute__((section(".axibss"), aligned(8)))
 static uint8_t  g_shared[SHARED_BYTES] AXI;
@@ -36,7 +36,7 @@ static bool     g_ready, g_busy;
 
 /* ---- The disks: trashfs RAM disks in D2's SRAM (.d2bss, h745_cm7.ld) */
 
-enum { TD0_BYTES = 96 * 1024, HOST_BYTES = 192 * 1024 };   /* 288 K: all of it */
+enum { TD0_BYTES = 64 * 1024, HOST_BYTES = 224 * 1024 };   /* 288 K: all of it */
 #define D2 __attribute__((section(".d2bss"), aligned(8)))
 static uint8_t       g_td0[TD0_BYTES] D2;
 static uint8_t       g_host[HOST_BYTES] D2;
@@ -55,11 +55,13 @@ static bool put_file(TrashfsVolume *vol, const char *path, const void *data, uin
 static const char k_readme[] =
     "Microgarbage OS on the Nucleo-H745ZI-Q.\n"
     "\n"
-    "  /td0/    a RAM disk to write on (96 K): gone at reset\n"
+    "  /td0/    a RAM disk to write on (64 K): gone at reset\n"
     "  /host/   the programs built into the firmware, copied to a\n"
-    "           second RAM disk (192 K) at boot\n"
+    "           second RAM disk (224 K) at boot\n"
     "\n"
     "Run one by name: cd /host, then snake.elf (or /host/snake.elf).\n"
+    "Benchmarks: coremark.elf, linpack.elf (linpacks.elf: single\n"
+    "precision), whetstone.elf; fputest.elf checks the FPU's bits.\n"
     "exit goes back to the board's command line; vm shell comes back.\n";
 
 static const char *disks_init(void) {
@@ -98,7 +100,12 @@ const char *vmhost_init(void) {
         .tick_source         = host_platform_monotonic_ms,
         .ticks_per_second    = 1000,
     };
-    if (!vm_system_init(&g_sys, &cfg)) return "vm_system_init failed: too little slab memory?";
+    if (!vm_system_init(&g_sys, &cfg)) {
+        static char why[96];
+        snprintf(why, sizeof why, "vm_system_init failed: the local slab needs %u bytes, has %u",
+                 (unsigned)vm_system_local_required(MAX_VMS, SPAWN_DATA_KB), (unsigned)LOCAL_BYTES);
+        return why;
+    }
 
     VmHostStdioConfig sio = { 0 };
     if (!vm_host_install_stdio_ex(&g_sys, &sio)) return "the console service didn't install";

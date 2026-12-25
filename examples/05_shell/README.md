@@ -106,6 +106,16 @@ Three sample spawnable ELFs are built into `./host_files/`:
   loop. On exit it cleans up the screen and restores cooked
   mode automatically.
 
+And benchmarks, built hard-float (RV32IMFDC) from `host_files_src/bench/`,
+to measure what the VM does on a host:
+
+- `coremark.elf` — EEMBC's CoreMark: CoreMark/s, integer (10 s or more)
+- `linpack.elf`, `linpacks.elf` — LINPACK at n = 32, double and single
+  precision: MFLOPS, by the formula and as the VM counted them
+- `whetstone.elf` — Whetstone: MWIPS, with the guest's math library
+- `fputest.elf` — every F and D instruction in every rounding mode, hashed:
+  the same hash on every host means the same bits and flags
+
 Example session:
 
 ```

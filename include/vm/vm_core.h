@@ -426,6 +426,15 @@ typedef struct VmCpu {
     uint32_t regs[VM_GP_REGS];   /* x0..x31. x0 should always read 0. */
     uint32_t pc;                 /* program counter                    */
 
+    /* The F and D extensions' registers, f0..f31, 64 bits each. A
+     * single-precision value sits in the low 32 bits with the high 32
+     * all ones ("NaN-boxed"); read as a single, a register that isn't
+     * boxed so is the canonical NaN. fcsr is the floating-point control
+     * and status register: fflags (NV DZ OF UF NX) in bits 4..0, frm,
+     * the dynamic rounding mode, in bits 7..5. src/vm/vm_fpu.c. */
+    uint64_t fregs[32];
+    uint32_t fcsr;
+
     /* === Memory regions — set by the loader === */
 
     VmRegion regions[VM_REGION_COUNT];
@@ -569,6 +578,12 @@ typedef struct VmCpu {
      * VM. Wraps at 2^64. Visible to guest via the cycle/instret
      * CSR pair (low 32 in cycle, high 32 in cycleh). */
     uint64_t instructions_retired;
+
+    /* Floating-point operations retired, for MFLOPS: an add, subtract,
+     * multiply, divide or square root counts 1, a fused multiply-add 2.
+     * Moves, compares, conversions, loads and stores count 0. The guest
+     * reads it as the hpmcounter3 CSR pair (0xC03, 0xC83). */
+    uint64_t flops_retired;
 
     /* Total traps taken (any cause). Useful for diagnostics. */
     uint32_t trap_count;

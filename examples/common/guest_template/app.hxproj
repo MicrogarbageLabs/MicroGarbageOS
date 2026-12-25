@@ -13,6 +13,12 @@
 # one: tick it in the project window, or add a line such as
 #   exclude = !src/containers/ring_buffer.c
 # (mind what each needs: fifo_queue.c uses ring_buffer.c, for one).
+#
+# Floating point: the VM has the F and D extensions. For float and double
+# done by them (not by software), and math.h's sin, exp, sqrt and the rest,
+# build hard-float, with these two lines in place of the -march/-mabi ones:
+#   cflags  = --target=riscv32-unknown-elf -march=rv32imfdc -mabi=ilp32d -ffreestanding -ffunction-sections -fdata-sections
+#   exclude = !src/mg_math.c
 
 name    = app.elf
 std.c   = gnu11
@@ -22,4 +28,4 @@ cflags  = --target=riscv32-unknown-elf -march=rv32imc -mabi=ilp32 -ffreestanding
 cflags  = -Wall -Wextra
 ldflags = --target=riscv32-unknown-elf -nostdlib -fuse-ld=lld -Wl,--gc-sections -Wl,-T,guest.ld
 main    = main.c
-exclude = src/containers/ src/math/
+exclude = src/containers/ src/math/ src/mg_math.c

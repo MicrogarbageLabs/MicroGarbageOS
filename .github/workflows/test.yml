@@ -5,7 +5,7 @@
 #
 #   Linux:   ci/build.sh examples builds the library and every example (the
 #            VM's tests load the 01, 02 and 04 guests); hxide test san runs the
-#            four Linux targets' tests under the address and undefined-
+#            five Linux targets' tests under the address and undefined-
 #            behaviour sanitizers (hxFAT's compatibility tests use
 #            dosfstools, mtools and exfatprogs, installed first). The
 #            Windows targets' tests are cross-built here with MinGW-w64.
@@ -62,7 +62,7 @@ jobs:
         working-directory: MicrogarbageOS
         run: |
           rc=0
-          for t in linux linux-presched linux-audio-small linux-exfat; do
+          for t in linux linux-presched linux-audio-small linux-exfat linux-fpu-soft; do
             hxide test san -t $t --junit build/junit-$t.xml || rc=1
           done
           exit $rc

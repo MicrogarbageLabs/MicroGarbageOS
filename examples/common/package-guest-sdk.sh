@@ -31,6 +31,7 @@ cp "$REPO_ROOT/examples/common/guest.ld" "$OUT/guest.ld"
 cp "$SDK/vm_runtime.h" "$SDK/audio.h" "$SDK/tui.h" "$SDK/fs.h" "$OUT/include/"
 cp "$SDK"/include/*.h "$OUT/include/"
 cp "$SDK/vm_runtime.c" "$SDK/tui.c" "$OUT/src/"
+cp "$SDK/mg_math.c" "$OUT/src/"     # math.h's functions: for hard-float apps (app.hxproj says how)
 
 # Guest-safe tools: containers + math (headers + sources).
 cp "$REPO_ROOT"/include/containers/*.h "$OUT/include/containers/"

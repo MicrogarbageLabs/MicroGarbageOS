@@ -59,6 +59,11 @@ name    = microgarbage-exfat
 defines = HXFAT_EXFAT=1 HXFAT_MAX_SECTOR_SIZE=4096
 exclude = src/*/tests/** !src/storage/tests/test_hxfat*.c
 
+[target linux-fpu-soft]              # F and D through execute_one and the software engine alone
+name    = microgarbage-fpu-soft
+defines = VM_FPU_SOFT_ONLY=1 VM_DECODE_CACHE_BITS=0
+exclude = src/*/tests/** !src/vm/tests/test_vm_core_f.c
+
 # ---- Windows (cross-compiled with MinGW-w64; tests run under wine) ------
 
 [target windows]

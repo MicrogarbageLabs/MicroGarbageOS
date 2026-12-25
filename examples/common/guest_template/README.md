@@ -1,6 +1,7 @@
 # microgarbage guest SDK — app template
 
-A self-contained skeleton for a microgarbage VM guest (RV32IMC). **Copy
+A self-contained skeleton for a microgarbage VM guest (RV32IMC, or
+RV32IMFDC for hardware floating point: `app.hxproj` says how). **Copy
 this whole directory anywhere**, edit `main.c`, and build it with
 [hxide](https://github.com/MicrogarbageLabs/hxide). That's all you need:
 hxide's release has its compiler with it (clang and lld, which build
@@ -30,9 +31,10 @@ microgarbage shell's `/host` directory) and `run app.elf`.
   - `tui.h` — extended-char TUI + PuTTY mouse
   - `fs.h` — files + directories (open/read/write/lseek, readdir, mkdir, remove)
   - `<stdio.h> <stdlib.h> <string.h> <time.h>` — routed to the host
+  - `<math.h>` — sin, exp, log, sqrt and the rest, for hard-float apps (`src/mg_math.c`)
   - `containers/`, `math/` — optional data structures + fixed-point
 - `src/` — the runtime linked into every build (`vm_runtime.c`, `tui.c`)
-  plus the opt-in `containers/` + `math/` sources.
+  plus the opt-in `containers/` + `math/` sources, and `mg_math.c`.
 - `guest.ld` — linker script (3 regions + stack; `ENTRY(_start)`).
 
 ## Optional tools (containers / math)

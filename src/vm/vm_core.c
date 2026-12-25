@@ -30,6 +30,7 @@
 #endif
 
 #include "config.h"
+#include "vm_fpu.h"
 #include "vm/vm_core.h"
 #include <string.h>
 
@@ -378,7 +379,12 @@ static inline uint32_t sra32(uint32_t v, uint32_t shift) {
  *  unknown CSRs). Neither traps.
  * ============================================================ */
 
+#define CSR_FFLAGS    0x001u
+#define CSR_FRM       0x002u
+#define CSR_FCSR      0x003u
 #define CSR_CYCLE     0xC00u
+#define CSR_HPMCOUNTER3   0xC03u    /* floating-point operations retired */
+#define CSR_HPMCOUNTER3H  0xC83u
 #define CSR_INSTRET   0xC02u
 #define CSR_CYCLEH    0xC80u
 #define CSR_INSTRETH  0xC82u
@@ -386,12 +392,22 @@ static inline uint32_t sra32(uint32_t v, uint32_t shift) {
 
 static inline uint32_t csr_read(VmCpu *cpu, uint32_t csr) {
     switch (csr) {
+    case CSR_FFLAGS:
+    case CSR_FRM:
+    case CSR_FCSR:
+        cpu->fcsr |= vm_fpu_host_take();   /* the host FPU's flags since the last look */
+        return csr == CSR_FCSR ? cpu->fcsr & 0xFFu
+             : csr == CSR_FRM  ? VM_FRM(cpu) : cpu->fcsr & 0x1Fu;
     case CSR_CYCLE:
     case CSR_INSTRET:
         return (uint32_t)(cpu->instructions_retired & 0xFFFFFFFFu);
     case CSR_CYCLEH:
     case CSR_INSTRETH:
         return (uint32_t)(cpu->instructions_retired >> 32);
+    case CSR_HPMCOUNTER3:
+        return (uint32_t)(cpu->flops_retired & 0xFFFFFFFFu);
+    case CSR_HPMCOUNTER3H:
+        return (uint32_t)(cpu->flops_retired >> 32);
     case CSR_MHARTID:
         return (uint32_t)cpu->vm_id;
     default:
@@ -400,9 +416,15 @@ static inline uint32_t csr_read(VmCpu *cpu, uint32_t csr) {
 }
 
 static inline void csr_write(VmCpu *cpu, uint32_t csr, uint32_t value) {
-    (void)cpu; (void)csr; (void)value;
-    /* All supported CSRs are read-only or counters that the
-     * core itself maintains; writes are silently ignored. */
+    /* The floating-point CSRs are the writable ones (csr_read, which
+     * every CSR instruction calls first, has already taken the host's
+     * flags into fcsr); the counters ignore writes. */
+    switch (csr) {
+    case CSR_FFLAGS: cpu->fcsr = (cpu->fcsr & ~0x1Fu) | (value & 0x1Fu);        break;
+    case CSR_FRM:    cpu->fcsr = (cpu->fcsr & 0x1Fu) | ((value & 0x7u) << 5);   break;
+    case CSR_FCSR:   cpu->fcsr = value & 0xFFu;                                 break;
+    default: break;
+    }
 }
 
 /* ============================================================
@@ -538,8 +560,25 @@ static uint32_t expand_compressed(uint16_t c) {
                 (((c >> 5)  & 0x1u) << 6);
             return mk_s(imm, rs2_p, rs1_p, 0x2, 0x23);
         }
+        case 0x1:     /* C.FLD: fld rd', uimm(rs1'), uimm[5:3]=c[12:10], uimm[7:6]=c[6:5] */
+        case 0x5: {   /* C.FSD: fsd rs2', uimm(rs1'), the same */
+            uint32_t r_p   = creg((c >> 2) & 0x7u);
+            uint32_t rs1_p = creg((c >> 7) & 0x7u);
+            uint32_t imm = (((c >> 10) & 0x7u) << 3) | (((c >> 5) & 0x3u) << 6);
+            return f3 == 0x1 ? mk_i(imm, rs1_p, 0x3, r_p, 0x07) : mk_s(imm, r_p, rs1_p, 0x3, 0x27);
+        }
+        case 0x3:     /* C.FLW (RV32): flw rd', uimm(rs1'), C.LW's layout */
+        case 0x7: {   /* C.FSW (RV32): fsw rs2', uimm(rs1') */
+            uint32_t r_p   = creg((c >> 2) & 0x7u);
+            uint32_t rs1_p = creg((c >> 7) & 0x7u);
+            uint32_t imm =
+                (((c >> 10) & 0x7u) << 3) |
+                (((c >> 6)  & 0x1u) << 2) |
+                (((c >> 5)  & 0x1u) << 6);
+            return f3 == 0x3 ? mk_i(imm, rs1_p, 0x2, r_p, 0x07) : mk_s(imm, r_p, rs1_p, 0x2, 0x27);
+        }
         default:
-            return 0;   /* C.FLD, C.LQ, C.FSD, C.SQ etc. — not supported */
+            return 0;   /* reserved */
         }
     }
 
@@ -785,6 +824,37 @@ static uint32_t expand_compressed(uint16_t c) {
                 (((c >> 9) & 0xFu) << 2) |
                 (((c >> 7) & 0x3u) << 6);
             return mk_s(imm, rs2, /*x2*/2, 0x2, 0x23);
+        }
+        case 0x1: {
+            /* C.FLDSP: fld rd, uimm(x2), uimm[5]=c[12], uimm[4:3]=c[6:5],
+             * uimm[8:6]=c[4:2]. f0 is a fine rd. */
+            uint32_t rd = (c >> 7) & 0x1Fu;
+            uint32_t imm =
+                (((c >> 12) & 0x1u) << 5) |
+                (((c >> 5)  & 0x3u) << 3) |
+                (((c >> 2)  & 0x7u) << 6);
+            return mk_i(imm, /*x2*/2, 0x3, rd, 0x07);
+        }
+        case 0x3: {
+            /* C.FLWSP (RV32): flw rd, uimm(x2), C.LWSP's layout */
+            uint32_t rd = (c >> 7) & 0x1Fu;
+            uint32_t imm =
+                (((c >> 12) & 0x1u) << 5) |
+                (((c >> 4)  & 0x7u) << 2) |
+                (((c >> 2)  & 0x3u) << 6);
+            return mk_i(imm, /*x2*/2, 0x2, rd, 0x07);
+        }
+        case 0x5: {
+            /* C.FSDSP: fsd rs2, uimm(x2), uimm[5:3]=c[12:10], uimm[8:6]=c[9:7] */
+            uint32_t rs2 = (c >> 2) & 0x1Fu;
+            uint32_t imm = (((c >> 10) & 0x7u) << 3) | (((c >> 7) & 0x7u) << 6);
+            return mk_s(imm, rs2, /*x2*/2, 0x3, 0x27);
+        }
+        case 0x7: {
+            /* C.FSWSP (RV32): fsw rs2, uimm(x2), C.SWSP's layout */
+            uint32_t rs2 = (c >> 2) & 0x1Fu;
+            uint32_t imm = (((c >> 9) & 0xFu) << 2) | (((c >> 7) & 0x3u) << 6);
+            return mk_s(imm, rs2, /*x2*/2, 0x2, 0x27);
         }
         default:
             return 0;
@@ -1214,6 +1284,61 @@ static bool execute_one(VmCpu *cpu, uint32_t insn, uint32_t insn_size) {
     }
 
     /* ============================================================
+     *  LOAD-FP (0x07) — FLW, FLD; STORE-FP (0x27) — FSW, FSD
+     *
+     *  A single is NaN-boxed into its 64-bit register; FSW stores the
+     *  register's low half whatever it holds. Both widths need only
+     *  4-byte alignment (RISC-V lets an implementation allow more).
+     * ============================================================ */
+    case 0x07:
+    case 0x27: {
+        if (f3 != 0x2 && f3 != 0x3) goto illegal;
+        uint32_t size = f3 == 0x2 ? 4u : 8u;
+        if (op == 0x07) {
+            uint32_t addr = cpu->regs[rs1] + (uint32_t)imm_i(insn);
+            if (addr & 0x3u) {
+                cpu->trap_cause = TRAP_LOAD_MISALIGNED;
+                cpu->trap_pc    = cpu->pc;
+                cpu->trap_addr  = addr;
+                return false;
+            }
+            const uint8_t *p = xlat_read(cpu, addr, size, TRAP_LOAD_FAULT);
+            if (!p) return false;
+            if (size == 4) {
+                uint32_t v;
+                memcpy(&v, p, 4);
+                cpu->fregs[rd] = fpu_box(v);
+            } else {
+                memcpy(&cpu->fregs[rd], p, 8);
+            }
+        } else {
+            uint32_t addr = cpu->regs[rs1] + (uint32_t)imm_s(insn);
+            if (addr & 0x3u) {
+                cpu->trap_cause = TRAP_STORE_MISALIGNED;
+                cpu->trap_pc    = cpu->pc;
+                cpu->trap_addr  = addr;
+                return false;
+            }
+            uint8_t *p = xlat_write(cpu, addr, size);
+            if (!p) return false;
+            memcpy(p, &cpu->fregs[rs2], size);   /* little-endian: the low half first */
+        }
+        cpu->pc += insn_size;
+        return true;
+    }
+
+    /* ============================================================
+     *  OP-FP (0x53), FMADD (0x43), FMSUB (0x47), FNMSUB (0x4B),
+     *  FNMADD (0x4F) — vm_fpu.c
+     * ============================================================ */
+    case 0x43:
+    case 0x47:
+    case 0x4B:
+    case 0x4F:
+    case 0x53:
+        return vm_fpu_execute(cpu, insn, insn_size);
+
+    /* ============================================================
      *  MISC-MEM (0x0F) — FENCE, FENCE.I
      *
      *  Single-hart VM with no real memory model: both are nops.
@@ -1353,6 +1478,13 @@ illegal:
 
 #if VM_DECODE_CACHE_BITS > 0
 
+/* The F and D extensions' common instructions in the table too (loads,
+ * stores, arithmetic, fused multiply-adds, sign injection); 0 leaves
+ * them all to execute_one. */
+#ifndef VM_FPU_FAST_PATH
+#  define VM_FPU_FAST_PATH 1
+#endif
+
 enum {
     DOP_SLOW = 0,                        /* 0: an empty entry's tag (0x0000) is illegal */
     DOP_ADDI, DOP_SLTI, DOP_SLTIU, DOP_XORI, DOP_ORI, DOP_ANDI,
@@ -1366,6 +1498,16 @@ enum {
     DOP_SB, DOP_SH, DOP_SW,
     DOP_BEQ, DOP_BNE, DOP_BLT, DOP_BGE, DOP_BLTU, DOP_BGEU,
     DOP_JAL, DOP_JALR,
+    DOP_FLW, DOP_FLD, DOP_FSW, DOP_FSD,
+    DOP_FADD_S, DOP_FSUB_S, DOP_FMUL_S, DOP_FDIV_S,      /* FOP_ADD.. order; imm: the rm field */
+    DOP_FADD_D, DOP_FSUB_D, DOP_FMUL_D, DOP_FDIV_D,
+    DOP_FMADD_S, DOP_FMSUB_S, DOP_FNMSUB_S, DOP_FNMADD_S, /* imm: rm, and rs3 << 8 */
+    DOP_FMADD_D, DOP_FMSUB_D, DOP_FNMSUB_D, DOP_FNMADD_D,
+    DOP_FSGNJ_S, DOP_FSGNJ_D,                            /* imm: funct3, 0..2 */
+    DOP_FCMP_S, DOP_FCMP_D,                              /* imm: funct3: 0 fle, 1 flt, 2 feq */
+    DOP_FCVT_W_S, DOP_FCVT_W_D,                          /* to an integer; imm: rm, and 1 << 8 if unsigned */
+    DOP_FCVT_S_W, DOP_FCVT_D_W,                          /* from one; the same */
+    DOP_FMV_X_W, DOP_FMV_W_X,
 };
 
 typedef struct {
@@ -1423,6 +1565,42 @@ static void decode(Decoded *d, uint32_t raw, uint32_t size) {
     case 0x63: op = k_branch[f3]; imm = imm_b(insn); break;
     case 0x6F: op = DOP_JAL;      imm = imm_j(insn); break;
     case 0x67: if (f3 == 0x0) { op = DOP_JALR; imm = imm_i(insn); } break;
+#if VM_FPU_FAST_PATH
+    case 0x07:
+        if (f3 == 0x2 || f3 == 0x3) { op = f3 == 0x2 ? DOP_FLW : DOP_FLD; imm = imm_i(insn); }
+        break;
+    case 0x27:
+        if (f3 == 0x2 || f3 == 0x3) { op = f3 == 0x2 ? DOP_FSW : DOP_FSD; imm = imm_s(insn); }
+        break;
+    case 0x53:
+        if ((f7 & 3u) > 1) break;
+        if ((f7 >> 2) <= 0x03) {
+            op = (uint8_t)(((f7 & 1u) ? DOP_FADD_D : DOP_FADD_S) + (f7 >> 2));
+            imm = (int32_t)f3;
+        } else if ((f7 >> 2) == 0x04 && f3 <= 2) {
+            op = (f7 & 1u) ? DOP_FSGNJ_D : DOP_FSGNJ_S;
+            imm = (int32_t)f3;
+        } else if ((f7 >> 2) == 0x14 && f3 <= 2) {
+            op = (f7 & 1u) ? DOP_FCMP_D : DOP_FCMP_S;
+            imm = (int32_t)f3;
+        } else if ((f7 >> 2) == 0x18 && rs2_of(insn) <= 1) {
+            op = (f7 & 1u) ? DOP_FCVT_W_D : DOP_FCVT_W_S;
+            imm = (int32_t)(f3 | (rs2_of(insn) << 8));
+        } else if ((f7 >> 2) == 0x1A && rs2_of(insn) <= 1) {
+            op = (f7 & 1u) ? DOP_FCVT_D_W : DOP_FCVT_S_W;
+            imm = (int32_t)(f3 | (rs2_of(insn) << 8));
+        } else if (f7 == 0x70 && f3 == 0 && rs2_of(insn) == 0) {
+            op = DOP_FMV_X_W;
+        } else if (f7 == 0x78 && f3 == 0 && rs2_of(insn) == 0) {
+            op = DOP_FMV_W_X;
+        }
+        break;
+    case 0x43: case 0x47: case 0x4B: case 0x4F:
+        if ((f7 & 3u) > 1) break;
+        op = (uint8_t)(DOP_FMADD_S + ((opcode_of(insn) - 0x43u) >> 2) + 4u * (f7 & 1u));
+        imm = (int32_t)(f3 | ((insn >> 27) << 8));
+        break;
+#endif
     default: break;
     }
     d->op  = op;
@@ -1438,6 +1616,171 @@ static inline bool access_fault(VmCpu *cpu, uint32_t addr, VmTrapCause cause) {
     cpu->trap_addr  = addr;
     return false;
 }
+
+#if VM_FPU_FAST_PATH
+/* The F and D instructions the table decodes, out of line: inlined in
+ * run_cached, their handlers slowed the integer ones down by a tenth on
+ * the Cortex-M7 (a bigger loop, and its registers spread thinner).
+ * The slow path's handler calls it, in execute_one's place and with
+ * execute_one's contract: true if retired (cpu->pc moved), false at a
+ * trap. An rm that resolves to no valid rounding mode goes to
+ * execute_one, which makes it an illegal instruction. */
+static int fp_dop_(VmCpu *cpu, const Decoded *d, uint32_t a);
+
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static bool fp_dop(VmCpu *cpu, const Decoded *d, uint32_t insn, uint32_t size) {
+    int r = fp_dop_(cpu, d, cpu->regs[d->rs1]);
+    if (r > 0) { cpu->pc += size; return true; }
+    if (r == 0) return false;
+    return execute_one(cpu, insn, size);
+}
+
+static int fp_dop_(VmCpu *cpu, const Decoded *d, uint32_t a) {
+    uint64_t *const fr = cpu->fregs;
+    const uint32_t imm = (uint32_t)d->imm, rd = d->rd;
+    const uint32_t S = 0x80000000u;
+    const uint64_t D = 0x8000000000000000ull;
+    uint32_t rm = imm & 7u;
+    if ((d->op >= DOP_FADD_S && d->op <= DOP_FNMADD_D) || (d->op >= DOP_FCVT_W_S && d->op <= DOP_FCVT_D_W)) {
+        if (rm == RM_DYN) rm = VM_FRM(cpu);
+        if (rm > RM_RMM) return -1;
+    }
+#define S1 fpu_unbox(fr[d->rs1])
+#define S2 fpu_unbox(fr[d->rs2])
+#define S3 fpu_unbox(fr[imm >> 8])
+    switch (d->op) {
+    case DOP_FLW: case DOP_FLD: {
+        uint32_t addr = a + imm, size = d->op == DOP_FLW ? 4u : 8u;
+        if (addr & 0x3u) return access_fault(cpu, addr, TRAP_LOAD_MISALIGNED);
+        const uint8_t *p = xlat_read(cpu, addr, size, TRAP_LOAD_FAULT);
+        if (!p) return 0;
+        if (size == 4) {
+            uint32_t v;
+            memcpy(&v, p, 4);
+            fr[rd] = fpu_box(v);
+        } else {
+            memcpy(&fr[rd], p, 8);
+        }
+        return 1;
+    }
+    case DOP_FSW: case DOP_FSD: {
+        uint32_t addr = a + imm, size = d->op == DOP_FSW ? 4u : 8u;
+        if (addr & 0x3u) return access_fault(cpu, addr, TRAP_STORE_MISALIGNED);
+        uint8_t *p = xlat_write(cpu, addr, size);
+        if (!p) return 0;
+        memcpy(p, &fr[d->rs2], size);          /* FSW: the low half (little-endian) */
+        return 1;
+    }
+    case DOP_FADD_S: case DOP_FSUB_S: case DOP_FMUL_S: case DOP_FDIV_S:
+        fr[rd] = fpu_box(fpu_op_s(cpu, d->op - DOP_FADD_S, S1, S2, rm));
+        cpu->flops_retired++;
+        return 1;
+    case DOP_FADD_D: case DOP_FSUB_D: case DOP_FMUL_D: case DOP_FDIV_D:
+        fr[rd] = fpu_op_d(cpu, d->op - DOP_FADD_D, fr[d->rs1], fr[d->rs2], rm);
+        cpu->flops_retired++;
+        return 1;
+    case DOP_FMADD_S:  fr[rd] = fpu_box(fpu_fma_s(cpu, S1, S2, S3, rm));         break;
+    case DOP_FMSUB_S:  fr[rd] = fpu_box(fpu_fma_s(cpu, S1, S2, S3 ^ S, rm));     break;
+    case DOP_FNMSUB_S: fr[rd] = fpu_box(fpu_fma_s(cpu, S1 ^ S, S2, S3, rm));     break;
+    case DOP_FNMADD_S: fr[rd] = fpu_box(fpu_fma_s(cpu, S1 ^ S, S2, S3 ^ S, rm)); break;
+    case DOP_FMADD_D:  fr[rd] = fpu_fma_d(cpu, fr[d->rs1], fr[d->rs2], fr[imm >> 8], rm);             break;
+    case DOP_FMSUB_D:  fr[rd] = fpu_fma_d(cpu, fr[d->rs1], fr[d->rs2], fr[imm >> 8] ^ D, rm);         break;
+    case DOP_FNMSUB_D: fr[rd] = fpu_fma_d(cpu, fr[d->rs1] ^ D, fr[d->rs2], fr[imm >> 8], rm);         break;
+    case DOP_FNMADD_D: fr[rd] = fpu_fma_d(cpu, fr[d->rs1] ^ D, fr[d->rs2], fr[imm >> 8] ^ D, rm);     break;
+    case DOP_FSGNJ_S: {                        /* FSGNJ, FSGNJN, FSGNJX: fmv.s, fneg.s, fabs.s */
+        uint32_t A = S1, B = S2;
+        uint32_t sb = imm == 0 ? (B & S) : imm == 1 ? (~B & S) : ((A ^ B) & S);
+        fr[rd] = fpu_box((A & ~S) | sb);
+        return 1;
+    }
+    case DOP_FSGNJ_D: {                        /* fmv.d, fneg.d, fabs.d */
+        uint64_t A = fr[d->rs1], B = fr[d->rs2];
+        uint64_t sb = imm == 0 ? (B & D) : imm == 1 ? (~B & D) : ((A ^ B) & D);
+        fr[rd] = (A & ~D) | sb;
+        return 1;
+    }
+    case DOP_FCMP_S: case DOP_FCMP_D: {
+        /* Ordered values compare as integers: sign and magnitude made
+         * into one unsigned order, -0 equal to +0. A NaN (and its
+         * flags) is vm_fpu.c's. */
+        uint64_t A, B, mag, sbit;
+        if (d->op == DOP_FCMP_S) { A = S1; B = S2; mag = 0x7FFFFFFFu; sbit = S; }
+        else                     { A = fr[d->rs1]; B = fr[d->rs2]; mag = ~D; sbit = D; }
+        uint64_t inf = d->op == DOP_FCMP_S ? 0x7F800000u : 0x7FF0000000000000ull;
+        if ((A & mag) > inf || (B & mag) > inf) return -1;
+        uint32_t r;
+        if (!((A | B) & mag)) {
+            r = imm != 1;                      /* both zeros: equal */
+        } else {
+            uint64_t ka = (A & sbit) ? ~A & (sbit | mag) : A | sbit;
+            uint64_t kb = (B & sbit) ? ~B & (sbit | mag) : B | sbit;
+            r = imm == 0 ? ka <= kb : imm == 1 ? ka < kb : ka == kb;
+        }
+        cpu->regs[rd] = r;
+        return 1;
+    }
+    /* The conversions to and from integers that are exact, and C's
+     * truncation, in integer arithmetic: no host FPU, so no flags but
+     * the ones set here. The rest is vm_fpu.c's. */
+    case DOP_FCVT_D_W: case DOP_FCVT_S_W: {
+        uint32_t v = cpu->regs[d->rs1];
+        uint32_t neg = !(imm >> 8) && (v & 0x80000000u);
+        uint32_t mag = neg ? 0u - v : v;
+        if (d->op == DOP_FCVT_S_W && mag > 0x01000000u) return -1;   /* may round */
+        if (!mag) { fr[rd] = d->op == DOP_FCVT_S_W ? fpu_box(0) : 0; return 1; }
+        int pos = 31 - __builtin_clz(mag);
+        if (d->op == DOP_FCVT_D_W) {
+            fr[rd] = ((uint64_t)neg << 63) | ((uint64_t)(1023 + pos) << 52) |
+                     (((uint64_t)mag << (52 - pos)) & 0x000FFFFFFFFFFFFFull);
+        } else {
+            uint32_t frac = pos <= 23 ? mag << (23 - pos) : mag >> (pos - 23);
+            fr[rd] = fpu_box((neg << 31) | ((uint32_t)(127 + pos) << 23) | (frac & 0x007FFFFFu));
+        }
+        return 1;
+    }
+    case DOP_FCVT_W_S: case DOP_FCVT_W_D: {
+        if (rm != RM_RTZ) return -1;
+        uint64_t frac;
+        int e, neg;
+        if (d->op == DOP_FCVT_W_S) {
+            uint32_t b = S1;
+            if ((b & 0x7FFFFFFFu) >= 0x4F000000u) return -1;   /* |x| >= 2^31, inf, NaN */
+            neg = (int)(b >> 31);
+            e = (int)((b >> 23) & 0xFFu) - 127;
+            frac = (b & 0x007FFFFFu) | (e > -127 ? 0x00800000u : 0u);
+            e -= 23;                                            /* x = frac * 2^e */
+            if (e == -150) e = -149;                            /* a subnormal's exponent */
+        } else {
+            uint64_t b = fr[d->rs1];
+            if ((b & ~D) >= 0x41E0000000000000ull) return -1;  /* |x| >= 2^31 */
+            neg = (int)(b >> 63);
+            e = (int)((b >> 52) & 0x7FFu) - 1023;
+            frac = (b & 0x000FFFFFFFFFFFFFull) | (e > -1023 ? 0x0010000000000000ull : 0u);
+            e -= 52;
+            if (e == -1075) e = -1074;
+        }
+        uint32_t mag;
+        bool inexact;
+        if (e >= 0)        { mag = (uint32_t)(frac << e); inexact = false; }
+        else if (e > -64)  { mag = (uint32_t)(frac >> -e); inexact = (frac & ((1ull << -e) - 1)) != 0; }
+        else               { mag = 0; inexact = frac != 0; }
+        if ((imm >> 8) && neg && (mag || inexact)) return -1;   /* unsigned, below 0 */
+        if (inexact) cpu->fcsr |= FF_NX;
+        cpu->regs[rd] = neg ? 0u - mag : mag;
+        return 1;
+    }
+    case DOP_FMV_X_W: cpu->regs[rd] = (uint32_t)fr[d->rs1]; return 1;   /* the raw low half */
+    default:          fr[rd] = fpu_box(cpu->regs[d->rs1]); return 1;    /* DOP_FMV_W_X */
+    }
+#undef S1
+#undef S2
+#undef S3
+    cpu->flops_retired += 2;                   /* the fused multiply-adds */
+    return 1;
+}
+#endif
 
 /* vm_step's loop with the decode cache: execute_one's semantics, traps
  * included, for the decoded instructions, and execute_one itself for
@@ -1525,6 +1868,9 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
         [DOP_BEQ] = &&L_BEQ, [DOP_BNE] = &&L_BNE, [DOP_BLT] = &&L_BLT,
         [DOP_BGE] = &&L_BGE, [DOP_BLTU] = &&L_BLTU, [DOP_BGEU] = &&L_BGEU,
         [DOP_JAL] = &&L_JAL, [DOP_JALR] = &&L_JALR,
+#if VM_FPU_FAST_PATH
+        [DOP_FLW ... DOP_FMV_W_X] = &&L_SLOW,        /* the slow path's handler sends them to fp_dop */
+#endif
     };
     /* One handler done, pc already moved: count it, and on to the next. */
 #  define NEXT_AT()                                                         \
@@ -1543,7 +1889,7 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
 #  define CASE(op) case DOP_##op:
     while (steps < budget) {
         FETCH_DECODE();
-        switch (d->op) {
+        switch (d->op >= DOP_FLW ? (int)DOP_SLOW : (int)d->op) {
         default:
 #endif
 #define NEXT() do { pc += size; NEXT_AT(); } while (0)
@@ -1675,10 +2021,17 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
         pc = (a + imm) & ~1u;                  /* a: rs1, read before rd was written */
         NEXT_AT();
 
+
     CASE(SLOW) {
         SYNC();
-        cpu->instructions_retired = retired0 + steps;    /* the CSRs read it */
+        cpu->instructions_retired = retired0 + steps;    /* the CSRs read them */
+        /* The F and D ops in the table come here too: their handlers in this
+         * loop slowed the integer ones (fp_dop says why). */
+#if VM_FPU_FAST_PATH
+        bool ok = d->op >= DOP_FLW ? fp_dop(cpu, d, insn, size) : execute_one(cpu, insn, size);
+#else
         bool ok = execute_one(cpu, insn, size);
+#endif
         pc = cpu->pc;
         if (!ok) {
             if (cpu->trap_cause != TRAP_ECALL) cpu->trap_count++;
@@ -1806,6 +2159,8 @@ VmStepResult vm_step(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
     cpu->trap_addr  = 0;
     cpu->trap_insn  = 0;
 
+    /* The host FPU's flags accrue to this VM's fcsr while it steps. */
+    vm_fpu_host_clear();
 #if VM_DECODE_CACHE_BITS > 0
     bool expired = run_cached(cpu, budget, &steps);
 #else
@@ -1815,6 +2170,7 @@ VmStepResult vm_step(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
         steps++;
     }
 #endif
+    cpu->fcsr |= vm_fpu_host_take();
     if (out_steps) *out_steps = steps;
     if (expired) return VM_STEP_QUANTUM_EXPIRED;
 

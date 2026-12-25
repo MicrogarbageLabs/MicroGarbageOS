@@ -56,6 +56,13 @@
  *  (src/vm/vm_core.c). 10 by default under the cooperative
  *  scheduler: 1024 entries, 12 KB, shared by every VM. 0 turns it
  *  off, as it always is under the preemptive one.
+ *
+ *  VM_FPU_FAST_PATH: the F and D extensions' common instructions
+ *  (loads and stores, arithmetic, fused multiply-adds, sign
+ *  injection, compares, moves, and conversions to and from 32-bit
+ *  integers) decoded into the table too. 1 by default; 0 leaves them
+ *  to the slower, general path (src/vm/vm_fpu.c), with the same
+ *  results.
  * ------------------------------------------------------------ */
 
 /* ------------------------------------------------------------

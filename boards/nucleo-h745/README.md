@@ -31,10 +31,11 @@ $ /host/snake.elf
 ```
 
 It's examples/05_shell's shell.elf, running in place from flash, with
-two disks: **/td0**, a 96 KB RAM disk to write on, and **/host**, the
+two disks: **/td0**, a 64 KB RAM disk to write on, and **/host**, the
 programs built into the firmware (car, count, fire, fsdemo, hello,
-libcdemo, memdemo, snake, tiledemo, tuidemo), copied at boot to a
-second RAM disk of 192 KB. Both are trashfs, in D2's SRAM, and both
+libcdemo, memdemo, snake, tiledemo, tuidemo, and the benchmarks:
+coremark, linpack, linpacks, whetstone, fputest), copied at boot to a
+second RAM disk of 224 KB. Both are trashfs, in D2's SRAM, and both
 start over at reset. A program the shell runs gets its own VM, copied
 to RAM. audiotest and musicplayer are left out: no sound yet.
 
@@ -61,7 +62,32 @@ snake`). Their console is the USB serial port (`cm7/vm_console.c`);
 while a guest runs, what's typed on CN13 goes to it. `mem` shows where
 the memory went, the disks included, and how fast the VMs ran since
 the last `mem`. Up to 3 VMs, each with 16 KB for its data, heap and
-stack.
+stack; a program's code, and its constants, can be 16 KB each too (the
+slab's largest block), or the shell says "not enough memory".
+
+**The benchmarks** (examples/05_shell/host_files_src/bench/), from the
+OS shell: `/host/coremark.elf` and so on. They use the VM's floating
+point (the F and D extensions), which computes round to nearest even on
+the M7's double-precision FPU (VADD.F64, VFMA.F64, VSQRT.F64) and the
+other rounding modes in software, so the results are the same bits as
+on a PC: fputest's hash and Linpack's and Whetstone's are the same here
+as on Linux and Windows.
+
+| Benchmark | This board | A desktop PC (x86-64, Linux) |
+|---|---|---|
+| CoreMark (integer) | 36.1 CoreMark/s | 584 CoreMark/s |
+| LINPACK n=32, double | 1.04 MFLOPS | 21 MFLOPS |
+| LINPACK n=32, single | 1.08 MFLOPS | 21 MFLOPS |
+| Whetstone | 9.3 MWIPS | 185 MWIPS |
+| fputest | hash cc41f685, the same | cc41f685 |
+
+The M7 itself, compiled, scores about 2,000 CoreMark at 400 MHz (ST
+quotes 2,400 at 480), so interpreted code runs some 55 times slower than
+native. Floating-point instructions run about half as fast as integer
+ones (4 million a second in Whetstone, against 7.4): they take the
+interpreter's slower path, through a call (`fp_dop` in
+`src/vm/vm_core.c`), because their own handlers in its loop slowed the
+integer ones by a tenth.
 
 **The VMs' speed:** the interpreter runs about 7 million guest
 instructions a second here, some 55 M7 cycles each, the ECALLs and
@@ -104,7 +130,7 @@ cache is in DTCM anyway (`.dtcmbss`), out of the data cache's way.
   or if any step's ready bit never comes.
 - **Memory:** code in flash bank 1, data and the stack in DTCM, and the
   interpreter's 12 KB decode cache. In AXI
-  SRAM, the library's bss and the VMs' slabs (168 KB), together 263 KB,
+  SRAM, the library's bss and the VMs' slabs (176 KB), together 271 KB,
   then the heap. D2's SRAM (288 KB) holds the two RAM disks
   (`cm7/h745_cm7.ld`); its clocks are off after reset.
 - **The platform layer:** SysTick counts milliseconds, at the core's clock, for

@@ -17,6 +17,10 @@ cflags  = -Wall -Wextra
 ldflags = --target=riscv32-unknown-elf -nostdlib -fuse-ld=lld -Wl,--gc-sections -Wl,-T,../../common/guest.ld
 source  = ../../common/guest/vm_runtime.c ../../common/guest/tui.c ../../common/guest/mg_audio.c
 
+[release]
+cflags  = -O2 -DNDEBUG               # hxide's default, which a [release] section replaces
+ldflags = -Wl,--strip-all            # no symbols: smaller, for a board's RAM disk (debug keeps them)
+
 [target audiotest]
 name    = audiotest.elf
 main    = audiotest.c
@@ -82,3 +86,42 @@ targets = audiotest car count fire fsdemo hello libcdemo memdemo musicplayer sna
 strip   = no
 archive = none
 folder  = host_files
+
+# ---- Benchmarks (bench/) -------------------------------------------------
+# Built hard-float (rv32imfdc, the ilp32d ABI), so they use the VM's F and
+# D extensions; the programs above stay soft-float (rv32imc), and the two
+# don't link together. bench/bench.h has what they share.
+
+[target coremark]                  # EEMBC's CoreMark: CoreMark/s (bench/coremark/README.md)
+name    = coremark.elf
+main    = bench/coremark/core_main.c
+exclude = *.c !bench/coremark/*.c
+incdir  = bench/coremark
+cflags  = -march=rv32imfdc -mabi=ilp32d -w   # -w: CoreMark's code as it is
+source  = ../../common/guest/mg_math.c
+
+[target linpack]                   # LINPACK, double precision: MFLOPS
+name    = linpack.elf
+main    = bench/linpack.c
+exclude = *.c !bench/linpack.c
+cflags  = -march=rv32imfdc -mabi=ilp32d
+
+[target linpacks]                  # LINPACK, single precision
+name    = linpacks.elf
+main    = bench/linpack.c
+exclude = *.c !bench/linpack.c
+cflags  = -march=rv32imfdc -mabi=ilp32d
+defines = LINPACK_SINGLE
+
+[target whetstone]                 # Whetstone: MWIPS, and the guest's math library
+name    = whetstone.elf
+main    = bench/whetstone.c
+exclude = *.c !bench/whetstone.c
+cflags  = -march=rv32imfdc -mabi=ilp32d
+source  = ../../common/guest/mg_math.c
+
+[target fputest]                   # the F and D extensions' results, hashed, to compare hosts
+name    = fputest.elf
+main    = bench/fputest.c
+exclude = *.c !bench/fputest.c
+cflags  = -march=rv32imfdc -mabi=ilp32d

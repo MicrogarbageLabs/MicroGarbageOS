@@ -58,7 +58,7 @@ the source.
 
 ## Build layout (orientation)
 
-- `src/vm/` — the RV32IMC VM core, scheduler, syscall handlers.
+- `src/vm/` — the RV32IMFDC VM core, scheduler, syscall handlers.
   Platform-agnostic; no OS calls.
 - `src/host/` — the platform layer (`platform_posix.c`,
   `platform_win.c`, `platform_stub.c`) implementing

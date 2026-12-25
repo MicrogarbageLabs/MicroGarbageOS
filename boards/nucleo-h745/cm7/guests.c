@@ -34,6 +34,11 @@ GUEST(guest_memdemo,  APPS "memdemo/release/memdemo.elf");
 GUEST(guest_snake,    APPS "snake/release/snake.elf");
 GUEST(guest_tiledemo, APPS "tiledemo/release/tiledemo.elf");
 GUEST(guest_tuidemo,  APPS "tuidemo/release/tuidemo.elf");
+GUEST(guest_coremark, APPS "coremark/release/coremark.elf");     /* the benchmarks (bench/): hard-float */
+GUEST(guest_fputest,  APPS "fputest/release/fputest.elf");
+GUEST(guest_linpack,  APPS "linpack/release/linpack.elf");
+GUEST(guest_linpacks, APPS "linpacks/release/linpacks.elf");
+GUEST(guest_whetstone, APPS "whetstone/release/whetstone.elf");
 
 #define ENTRY(name, sym) { name, sym, sym##_end }
 
@@ -51,5 +56,10 @@ const Guest guest_apps[] = {
     ENTRY("snake.elf",    guest_snake),
     ENTRY("tiledemo.elf", guest_tiledemo),
     ENTRY("tuidemo.elf",  guest_tuidemo),
+    ENTRY("coremark.elf", guest_coremark),
+    ENTRY("fputest.elf",  guest_fputest),
+    ENTRY("linpack.elf",  guest_linpack),
+    ENTRY("linpacks.elf", guest_linpacks),
+    ENTRY("whetstone.elf", guest_whetstone),
 };
 const unsigned guest_app_count = sizeof guest_apps / sizeof guest_apps[0];

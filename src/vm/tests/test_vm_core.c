@@ -321,14 +321,14 @@ HXTEST(step_fetch_distinguishes_16_vs_32) {
      * is compressed. We use trap_insn — the dispatcher stores the
      * raw instruction bits into trap_insn when it traps as illegal.
      *
-     * Plant a reserved compressed encoding (quadrant 0 with funct3=7,
-     * which is C.SD on RV64C but reserved on RV32C). The dispatcher
+     * Plant a reserved compressed encoding (quadrant 0 with funct3=4,
+     * reserved in every RV32C; funct3=7 would be C.FSW). The dispatcher
      * should fetch only 2 bytes and trap with trap_insn holding the
      * 16-bit value zero-extended. */
     VmCpu cpu;
     vm_init(&cpu, 0);
-    /* funct3=7, quadrant=0 → 0xE000. Reserved on RV32C. */
-    static uint8_t code[] = { 0x00, 0xE0 };
+    /* funct3=4, quadrant=0 → 0x8000. Reserved. */
+    static uint8_t code[] = { 0x00, 0x80 };
     cpu.regions[VM_REGION_CODE].base = code;
     cpu.regions[VM_REGION_CODE].length = sizeof(code);
     cpu.pc = 0;
@@ -337,7 +337,7 @@ HXTEST(step_fetch_distinguishes_16_vs_32) {
     vm_step(&cpu, 10, &used);
     HXREQUIRE_EQ_INT(TRAP_ILLEGAL_INSTR, cpu.trap_cause);
     /* trap_insn should carry just the 16-bit value, zero-extended */
-    HXREQUIRE_EQ_INT(0x0000E000, (int)cpu.trap_insn);
+    HXREQUIRE_EQ_INT(0x00008000, (int)cpu.trap_insn);
 }
 
 /* ============================================================

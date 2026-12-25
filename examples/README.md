@@ -7,7 +7,7 @@ folder. Every project builds:
 
 - **the host** for Linux (`host`) and for Windows (`host-windows`,
   cross-compiled with MinGW-w64), linked with `libmicrogarbage.a`;
-- **the guests**, RISC-V programs (RV32IMC) cross-compiled by clang
+- **the guests**, RISC-V programs (RV32IMC, and RV32IMFDC for the benchmarks) cross-compiled by clang
   and linked by lld with `common/guest.ld`, one target each.
 
 Everything lands in `dist/<target>/<config>/`. Run a host from its

@@ -12,20 +12,25 @@ parts with no MMU, and keeps everything machine-specific behind a thin
 hardware-abstraction layer.
 
 Applications are **off-the-shelf RISC-V binaries**: ordinary RV32IMC
-ELFs built with a stock `riscv32-unknown-elf-gcc` or clang, loaded and
+(or RV32IMFDC, with hardware floating point) ELFs built with a stock `riscv32-unknown-elf-gcc` or clang, loaded and
 sandboxed at run time by the kernel's virtual machine. The application
 ABI is fixed, so the same app binary runs on every board the HAL has
 been brought up on, and on Linux and Windows, where the OS runs as an
 ordinary program for development.
 
-Public domain (CC0), no warranty — and CC0 all the way down: no
-third-party or vendored code anywhere, not even the filesystems
-(`trashfs` and the FAT/exFAT driver `hxFAT` are native public-domain
-implementations).
+Public domain (CC0), no warranty — and CC0 all the way down in the OS
+itself: no third-party or vendored code in the kernel, the VM or the
+libraries, not even the filesystems (`trashfs` and the FAT/exFAT
+driver `hxFAT` are native public-domain implementations). Two things
+in the examples aren't: EEMBC's CoreMark benchmark
+(`examples/05_shell/host_files_src/bench/coremark/`, Apache 2.0 and
+EEMBC's terms for its name), and the guest math library's exp, log,
+sin, cos and atan (`examples/common/guest/mg_math.c`), which follow
+fdlibm and keep Sun's permissive notice.
 
 ## The kernel
 
-- **Tasks are sandboxed apps.** Each application is an RV32IMC VM with
+- **Tasks are sandboxed apps.** Each application is an RV32IMFDC VM with
   its own code, read-only data and private data regions, plus a shared
   region the kernel manages. Up to 64 run at once. A bad pointer traps
   in the app, not in the kernel, and unloading an app frees whatever it
@@ -141,6 +146,7 @@ Or open the project in the hxide window and pick a target there.
 | `linux-presched` | the kernel with the preemptive scheduler, and its tests |
 | `linux-audio-small` | a tiny audio pool and arbiter, so their tests reach the limits |
 | `linux-exfat` | hxFAT with exFAT and 4 KB sectors compiled in, and its tests |
+| `linux-fpu-soft` | the F and D instruction tests with no host FPU and no decode cache: the software IEEE 754 engine alone |
 | `windows`, `windows-presched`, `windows-audio-small`, `windows-exfat` | the same for Windows |
 | `cm7`, `cm4` | the library for the STM32H745's two cores, with hxide's clang and Cortex-M newlib (no tests: they run on the host) |
 
@@ -224,9 +230,11 @@ MicrogarbageOS/
 ## Writing apps
 
 An app is a freestanding RV32IMC C program linked with
-`examples/common/guest.ld`. `examples/common/guest/` is the SDK:
-`vm_runtime.h` (syscalls), `fs.h`, `tui.h`, `audio.h`, and a small libc
-(`stdio.h`, `stdlib.h`, `string.h`, `time.h`).
+`examples/common/guest.ld`, or RV32IMFDC (`-march=rv32imfdc
+-mabi=ilp32d`) to use the VM's floating point. `examples/common/guest/`
+is the SDK: `vm_runtime.h` (syscalls), `fs.h`, `tui.h`, `audio.h`, a
+small libc (`stdio.h`, `stdlib.h`, `string.h`, `time.h`), and for
+hard-float apps a math library (`math.h`, `mg_math.c`).
 `examples/common/guest_template/` is a starting point (the dev kit's
 `guest-sdk/`), and `examples/05_shell/host_files_src/` has a dozen small
 apps (snake, a music player, a file-system demo). They're hxide
@@ -841,7 +849,7 @@ your boot sequence.
 
 #### vm_core, vm_loader, vm_ecall, vm_mailbox, vm_sched, vm_system, vm_host_stdio
 
-A small RV32IMC virtual machine for running multiple guest programs
+A small RV32IMFDC virtual machine for running multiple guest programs
 cooperatively on a single host. The "core" is a portable
 switch-on-opcode interpreter; the supporting modules add an ELF32
 loader, ECALL syscall routing, per-VM mailbox messaging, a
@@ -858,8 +866,15 @@ Properties:
   pulls in the rest).
 - **No mandatory allocator:** caller provides shared and local
   memory pools; everything is sub-allocated from those.
-- **RV32IMC instruction set:** I (integer), M (multiply/divide),
-  C (compressed). No floats, no atomics, no privilege levels.
+- **RV32IMFDC instruction set:** I (integer), M (multiply/divide),
+  F and D (single and double floating point, IEEE 754), C
+  (compressed). No atomics, no privilege levels. The floating point
+  gives the same bits and flags on every host: round to nearest even
+  on the host's own FPU (SSE, a Cortex-M7's FPU), the other four
+  rounding modes and FPU-less hosts in a software IEEE 754 engine
+  (`src/vm/vm_fpu.c`). Guests built soft-float (RV32IMC) run as before.
+  The `hpmcounter3` CSR counts floating-point operations, for exact
+  MFLOPS.
 - **Four address regions** (top 2 bits of the 32-bit virtual
   address select): CODE, RODATA, DATA (per-VM private), SHARED
   (cross-VM, host-managed).
