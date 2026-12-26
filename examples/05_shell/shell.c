@@ -1248,7 +1248,7 @@ static void cmd_help(void) {
     putln("  pwd                  print working directory");
     putln("  mkdir <path>         make directory");
     putln("  rmdir <path>         remove empty directory");
-    putln("  rm <path>            remove file");
+    putln("  rm [-r] <path>       remove file, or dir with -r");
     putln("  touch <path>         create empty file");
     putln("  cat <path>           print file contents");
     putln("  write <path> <text>  write text to file (truncating)");
@@ -1515,14 +1515,33 @@ static void cmd_rmdir(int argc, char **argv) {
     if (r < 0) perror_("rmdir", r);
 }
 
+static int remove_tree_report(const char *path);   /* with cp -r, below */
+static int is_dir_path(const char *path);
+
+/* rm [-r] path
+ *
+ * Removes a file; with -r (or -R) a directory too, with everything in
+ * it. Refuses "/" and the mounts under it ("/td0", "/host"), and the
+ * current directory or any above it, which would leave the shell
+ * standing nowhere. */
 static void cmd_rm(int argc, char **argv) {
-    if (argc < 2) { putln("rm: missing path"); return; }
+    int recursive = 0;
+    if (argc >= 2 && (scmp(argv[1], "-r") == 0 || scmp(argv[1], "-R") == 0)) {
+        recursive = 1;
+        argv++; argc--;
+    }
+    if (argc < 2) { putln("rm: usage: rm [-r] <path>"); return; }
     char path[PATH_CAP];
     if (resolve_path(argv[1], path) != 0) {
         putln("rm: path too long");
         return;
     }
     if (reject_if_builtin("rm", path, BLTN_WRITE)) return;
+    if (is_dir_path(path)) {
+        if (!recursive) { putln("rm: is a directory (use rm -r)"); return; }
+        (void)remove_tree_report(path);
+        return;
+    }
     int r = sys_unlinkat(AT_FDCWD, path, 0);
     if (r < 0) perror_("rm", r);
 }
@@ -1731,6 +1750,36 @@ static int remove_tree(unsigned depth) {
         g_tsrc[l] = '\0';
     }
     return sys_unlinkat(AT_FDCWD, g_tsrc, AT_REMOVEDIR);
+}
+
+/* dst is src or somewhere inside it. */
+static int path_within(const char *dst, const char *src);
+
+/* rm -r: remove directory path as a tree; says what failed. */
+static int remove_tree_report(const char *path) {
+    if (path[0] == '/' && path[1] == '\0') {
+        putln("rm: refusing to remove /");
+        return -E_INVAL;
+    }
+    /* "/td0", "/host": a mount, which rmdir can't take anyway; emptying
+     * one by a slip (a writable /host is a real folder) is refused. */
+    unsigned n = slen(path);
+    while (n > 1 && path[n - 1] == '/') n--;
+    int slashes = 0;
+    for (unsigned i = 0; i < n; i++) if (path[i] == '/') slashes++;
+    if (slashes == 1) {
+        puts_("rm: refusing to remove the mount ");
+        putln(path);
+        return -E_INVAL;
+    }
+    if (path_within(g_cwd, path)) {
+        putln("rm: refusing to remove the current directory or one above it");
+        return -E_INVAL;
+    }
+    scpy(g_tsrc, path, PATH_CAP);
+    int r = remove_tree(0);
+    if (r < 0) { puts_("rm: "); perror_(g_tsrc, r); }
+    return r;
 }
 
 /* dst is src or somewhere inside it. */
