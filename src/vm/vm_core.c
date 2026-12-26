@@ -1910,6 +1910,19 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
     const bool     fetch_ok   = code && code_len >= 4;
     const uint32_t fetch_max  = fetch_ok ? code_len - 4 : 0;
     const uint64_t retired0   = cpu->instructions_retired;
+    /* The regions the loads and stores reach most, as of this call (only
+     * the host changes them, between calls): base, length, and the
+     * length a store may reach (0 if read-only). SHARED's entry is
+     * empty, so its accesses (and its L2 half's) take the general path. */
+    const uint8_t *rbase[4];
+    uint32_t rlen[4], wlen[4];
+    for (unsigned i = 0; i < 3; i++) {
+        rbase[i] = cpu->regions[i].base;
+        rlen[i]  = cpu->regions[i].base ? cpu->regions[i].length : 0;
+        wlen[i]  = cpu->regions[i].writable ? rlen[i] : 0;
+    }
+    rbase[3] = NULL;
+    rlen[3]  = wlen[3] = 0;
     uint32_t pc = cpu->pc, steps = 0;   /* steps: retired before this block */
     uint32_t insn, size, rd, imm, a, b;
     const Decoded *d = NULL, *b0 = NULL; /* the operation, and its block's first */
@@ -2047,72 +2060,90 @@ dispatch:
     CASE(LUI)   x[rd] = imm;                            NEXT();
     CASE(AUIPC) x[rd] = pc + imm;                       NEXT();
 
+    /* Loads and stores: the region's base and length from the snapshot
+     * (rbase, rlen, wlen), one compare for the bounds and alignment
+     * both; anything else (a fault, SHARED, its L2 half) takes the
+     * general path, xlat_read or xlat_write, which records the trap. */
+#define FAST_OK(addr, n, lim)                                               \
+    (!((addr) & ((n) - 1u)) && ((addr) & 0x3FFFFFFFu) + (n) <= lim[(addr) >> 30])
+#define FAST_P(addr) (rbase[(addr) >> 30] + ((addr) & 0x3FFFFFFFu))
     CASE(LB) {
+        uint32_t addr = a + imm;
+        if (FAST_OK(addr, 1u, rlen)) { x[rd] = (uint32_t)(int32_t)(int8_t)*FAST_P(addr); NEXT(); }
         SYNC();
-        const uint8_t *p = xlat_read(cpu, a + imm, 1, TRAP_LOAD_FAULT);
+        const uint8_t *p = xlat_read(cpu, addr, 1, TRAP_LOAD_FAULT);
         if (!p) FAULT();
         x[rd] = (uint32_t)(int32_t)(int8_t)*p;
         NEXT();
     }
     CASE(LBU) {
+        uint32_t addr = a + imm;
+        if (FAST_OK(addr, 1u, rlen)) { x[rd] = *FAST_P(addr); NEXT(); }
         SYNC();
-        const uint8_t *p = xlat_read(cpu, a + imm, 1, TRAP_LOAD_FAULT);
+        const uint8_t *p = xlat_read(cpu, addr, 1, TRAP_LOAD_FAULT);
         if (!p) FAULT();
         x[rd] = *p;
         NEXT();
     }
     CASE(LH) {
         uint32_t addr = a + imm;
+        int16_t v;
+        if (FAST_OK(addr, 2u, rlen)) { memcpy(&v, FAST_P(addr), 2); x[rd] = (uint32_t)(int32_t)v; NEXT(); }
         SYNC();
         if (addr & 0x1u) { access_fault(cpu, addr, TRAP_LOAD_MISALIGNED); FAULT(); }
         const uint8_t *p = xlat_read(cpu, addr, 2, TRAP_LOAD_FAULT);
         if (!p) FAULT();
-        int16_t v;
         memcpy(&v, p, 2);
         x[rd] = (uint32_t)(int32_t)v;
         NEXT();
     }
     CASE(LHU) {
         uint32_t addr = a + imm;
+        uint16_t v;
+        if (FAST_OK(addr, 2u, rlen)) { memcpy(&v, FAST_P(addr), 2); x[rd] = v; NEXT(); }
         SYNC();
         if (addr & 0x1u) { access_fault(cpu, addr, TRAP_LOAD_MISALIGNED); FAULT(); }
         const uint8_t *p = xlat_read(cpu, addr, 2, TRAP_LOAD_FAULT);
         if (!p) FAULT();
-        uint16_t v;
         memcpy(&v, p, 2);
         x[rd] = v;
         NEXT();
     }
     CASE(LW) {
         uint32_t addr = a + imm;
+        uint32_t v;
+        if (FAST_OK(addr, 4u, rlen)) { memcpy(&v, FAST_P(addr), 4); x[rd] = v; NEXT(); }
         SYNC();
         if (addr & 0x3u) { access_fault(cpu, addr, TRAP_LOAD_MISALIGNED); FAULT(); }
         const uint8_t *p = xlat_read(cpu, addr, 4, TRAP_LOAD_FAULT);
         if (!p) FAULT();
-        uint32_t v;
         memcpy(&v, p, 4);
         x[rd] = v;
         NEXT();
     }
     CASE(SB) {
+        uint32_t addr = a + imm;
+        if (FAST_OK(addr, 1u, wlen)) { *(uint8_t *)FAST_P(addr) = (uint8_t)b; NEXT(); }
         SYNC();
-        uint8_t *p = xlat_write(cpu, a + imm, 1);
+        uint8_t *p = xlat_write(cpu, addr, 1);
         if (!p) FAULT();
         *p = (uint8_t)b;
         NEXT();
     }
     CASE(SH) {
         uint32_t addr = a + imm;
+        uint16_t v = (uint16_t)b;
+        if (FAST_OK(addr, 2u, wlen)) { memcpy((uint8_t *)FAST_P(addr), &v, 2); NEXT(); }
         SYNC();
         if (addr & 0x1u) { access_fault(cpu, addr, TRAP_STORE_MISALIGNED); FAULT(); }
         uint8_t *p = xlat_write(cpu, addr, 2);
         if (!p) FAULT();
-        uint16_t v = (uint16_t)b;
         memcpy(p, &v, 2);
         NEXT();
     }
     CASE(SW) {
         uint32_t addr = a + imm;
+        if (FAST_OK(addr, 4u, wlen)) { memcpy((uint8_t *)FAST_P(addr), &b, 4); NEXT(); }
         SYNC();
         if (addr & 0x3u) { access_fault(cpu, addr, TRAP_STORE_MISALIGNED); FAULT(); }
         uint8_t *p = xlat_write(cpu, addr, 4);
@@ -2120,6 +2151,8 @@ dispatch:
         memcpy(p, &b, 4);
         NEXT();
     }
+#undef FAST_OK
+#undef FAST_P
 
     CASE(BEQ)  pc += (a == b)                   ? imm : size; NEXT_AT();
     CASE(BNE)  pc += (a != b)                   ? imm : size; NEXT_AT();

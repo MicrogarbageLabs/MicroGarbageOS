@@ -75,22 +75,22 @@ as on Linux and Windows.
 
 | Benchmark | This board | A desktop PC (x86-64, Linux) |
 |---|---|---|
-| CoreMark (integer) | 49.6 CoreMark/s | 795 CoreMark/s |
-| LINPACK n=32, double | 1.21 MFLOPS | 20 MFLOPS |
+| CoreMark (integer) | 56.7 CoreMark/s | 795 CoreMark/s |
+| LINPACK n=32, double | 1.24 MFLOPS | 20 MFLOPS |
 | LINPACK n=32, single | 1.23 MFLOPS | 20 MFLOPS |
-| Whetstone | 11.1 MWIPS | 210 MWIPS |
+| Whetstone | 11.3 MWIPS | 210 MWIPS |
 | fputest | hash cc41f685, the same | cc41f685 |
 
 The M7 itself, compiled, scores about 2,000 CoreMark at 400 MHz (ST
-quotes 2,400 at 480), so interpreted code runs some 40 times slower than
-native. Floating-point instructions run about half as fast as integer
-ones (4.8 million a second in Whetstone, against 10.7): they take the
+quotes 2,400 at 480), so interpreted code runs some 35 times slower than
+native. Floating-point instructions run less than half as fast as integer
+ones (4.9 million a second in Whetstone, against 11.9): they take the
 interpreter's slower path, through a call (`fp_dop` in
 `src/vm/vm_core.c`), because their own handlers in its loop slowed the
 integer ones by a tenth.
 
-**The VMs' speed:** the interpreter runs about 10.7 million guest
-instructions a second here, some 37 M7 cycles each, the ECALLs and
+**The VMs' speed:** the interpreter runs about 11.9 million guest
+instructions a second here, some 34 M7 cycles each, the ECALLs and
 their services included. fire.elf at 120x40 draws its 50 frames a
 second (it paces itself to that), a million guest instructions each.
 What got it there from 1.9 million (measured with fire.elf):
@@ -103,6 +103,8 @@ What got it there from 1.9 million (measured with fire.elf):
 | The PC and the count in locals, threaded dispatch | 6.7 million |
 | fire.elf: one ECALL per frame for its random numbers, not per cell | 7.4 million |
 | Basic blocks: decoded runs of instructions, one lookup and one budget check a block | 10.7 million |
+| Loads and stores: the regions' bases and lengths in locals, one compare a check | 10.9 million |
+| A dispatch jump in each handler again (`-mllvm -tail-dup-size`, `microgarbage.hxproj`) | 11.9 million |
 
 The blocks took CoreMark from 36.1 to 49.6, Linpack from 1.04 to 1.21
 MFLOPS and Whetstone from 9.3 to 11.1 MWIPS. Their cache holds 1024
@@ -110,6 +112,15 @@ decoded instructions in 20 KB, less than CoreMark's busy code, whose
 blocks are decoded again as they're pushed out; at 4096 (80 KB,
 `VM_DECODE_CACHE_BITS=12`) it scores 51.8, so the small cache costs
 little here.
+
+clang had folded every handler's dispatch into one shared indirect jump
+(sampling the M7's PC showed an eighth of the time on it): the branch
+predictor learns a jump's target per jump, and one jump for all of them
+mispredicts most. Two `-mllvm` options in the library's release flags
+copy it back into each handler, which took CoreMark from 50.7 to 56.7.
+Fusing common pairs of instructions into one operation (an ADDI and a
+branch, two ADDs) was tried too, and dropped: with blocks, a dispatch
+costs too little now for it to show.
 
 Putting the interpreter in ITCM, or the old decode cache in DTCM, made
 no difference: with the caches on, flash and AXI SRAM keep up. The block

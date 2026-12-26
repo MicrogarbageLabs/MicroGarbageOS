@@ -32,7 +32,14 @@ exclude = src/audio/audio_sink_wasapi.c src/audio/audio_sink_waveout.c   # Windo
 libs    = m pthread
 
 [release]
-cflags  = -O2
+# -tail-dup-size, -tail-dup-indirect-size: clang sends every `goto *` in
+# the interpreter's loop (src/vm/vm_core.c, run_cached) through one shared
+# indirect jump, which a branch predictor can't learn; these copy it back
+# into each handler. On the Cortex-M7 its 2 dispatch jumps become 39 and
+# CoreMark in a VM goes from 50.7 to 56.7; 20 alone does that much, and
+# 100 keeps Linpack's float loop at its best (1.24 MFLOPS, not 1.16).
+# About 4 KB more code.
+cflags  = -O2 -mllvm -tail-dup-size=100 -mllvm -tail-dup-indirect-size=100
 
 [config san]                         # the address and undefined-behaviour sanitizers
 cflags  = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined

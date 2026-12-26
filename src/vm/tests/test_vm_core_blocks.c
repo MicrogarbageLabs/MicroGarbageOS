@@ -30,6 +30,13 @@ static uint32_t jal(uint32_t rd, int32_t off) {
 }
 static uint32_t csrrs(uint32_t rd, uint32_t csr) { return (csr << 20) | (2u << 12) | (rd << 7) | 0x73u; }
 #define ECALL 0x00000073u
+static uint32_t sw(uint32_t rs2, uint32_t rs1, int32_t imm) {
+    uint32_t u = (uint32_t)imm & 0xFFFu;
+    return ((u >> 5) << 25) | (rs2 << 20) | (rs1 << 15) | (2u << 12) | ((u & 0x1Fu) << 7) | 0x23u;
+}
+static uint32_t sb(uint32_t rs2, uint32_t rs1, int32_t imm) { return sw(rs2, rs1, imm) & ~(7u << 12); }
+static uint32_t lbu(uint32_t rd, uint32_t rs1, int32_t imm) { return (lw(rd, rs1, imm) & ~(7u << 12)) | (4u << 12); }
+static uint32_t lh(uint32_t rd, uint32_t rs1, int32_t imm) { return (lw(rd, rs1, imm) & ~(7u << 12)) | (1u << 12); }
 
 typedef struct {
     uint8_t code[128];
@@ -172,6 +179,96 @@ HXTEST(code_outside_the_code_region_runs) {
     HXREQUIRE_EQ_INT(5, (int)steps);
     HXREQUIRE_EQ_INT(3, (int)f.cpu.regs[1]);
     HXREQUIRE_EQ_INT(0x80000004u, f.cpu.pc);
+}
+
+/* ---- Loads and stores: the fast path's edges ---- */
+
+typedef struct {
+    Fx      fx;
+    uint8_t data[64];
+    uint8_t ro[16];
+    uint8_t shared[16];
+} MemFx;
+
+static void mem_init(MemFx *m) {
+    memset(m, 0, sizeof *m);
+    fx_init(&m->fx);
+    VmCpu *c = &m->fx.cpu;
+    c->regions[VM_REGION_DATA]   = (VmRegion){ .base = m->data,   .length = sizeof m->data,   .writable = true };
+    c->regions[VM_REGION_RODATA] = (VmRegion){ .base = m->ro,     .length = sizeof m->ro,     .writable = false };
+    c->regions[VM_REGION_SHARED] = (VmRegion){ .base = m->shared, .length = sizeof m->shared, .writable = true };
+    c->regs[5] = 0x80000000u;                     /* DATA */
+    c->regs[6] = 0x40000000u;                     /* RODATA */
+    c->regs[7] = 0xC0000000u;                     /* SHARED */
+}
+
+/* Runs the one access at pc 0, then a JAL to itself; returns vm_step's result. */
+static VmStepResult mem_run(MemFx *m, uint32_t insn, uint32_t *steps) {
+    put(&m->fx, 0, insn);
+    put(&m->fx, 4, jal(0, 0));
+    vm_code_changed();                            /* new code where the last was */
+    m->fx.cpu.pc = 0;
+    return vm_step(&m->fx.cpu, 2, steps);
+}
+
+HXTEST(mem_last_bytes_of_a_region_and_one_past) {
+    MemFx m;
+    mem_init(&m);
+    uint32_t steps = 0;
+    m.fx.cpu.regs[1] = 0xA1B2C3D4u;
+    HXREQUIRE_EQ_INT(VM_STEP_QUANTUM_EXPIRED, mem_run(&m, sw(1, 5, 60), &steps));      /* the last word */
+    HXREQUIRE_EQ_INT(0xD4, m.data[60]);
+    HXREQUIRE_EQ_INT(VM_STEP_QUANTUM_EXPIRED, mem_run(&m, lw(2, 5, 60), &steps));
+    HXREQUIRE_EQ_INT((int)0xA1B2C3D4u, (int)m.fx.cpu.regs[2]);
+    HXREQUIRE_EQ_INT(VM_STEP_QUANTUM_EXPIRED, mem_run(&m, lbu(3, 5, 63), &steps));     /* the last byte */
+    HXREQUIRE_EQ_INT(0xA1, (int)m.fx.cpu.regs[3]);
+
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, mem_run(&m, lw(2, 5, 64), &steps));              /* one past */
+    HXREQUIRE_EQ_INT(TRAP_LOAD_FAULT, m.fx.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(0x80000040u, m.fx.cpu.trap_addr);
+    HXREQUIRE_EQ_INT(0, (int)m.fx.cpu.trap_pc);
+    HXREQUIRE_EQ_INT(0, (int)steps);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, mem_run(&m, sb(1, 5, 64), &steps));
+    HXREQUIRE_EQ_INT(TRAP_STORE_FAULT, m.fx.cpu.trap_cause);
+}
+
+HXTEST(mem_misaligned_traps) {
+    MemFx m;
+    mem_init(&m);
+    uint32_t steps = 0;
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, mem_run(&m, lw(2, 5, 2), &steps));
+    HXREQUIRE_EQ_INT(TRAP_LOAD_MISALIGNED, m.fx.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, mem_run(&m, lh(2, 5, 1), &steps));
+    HXREQUIRE_EQ_INT(TRAP_LOAD_MISALIGNED, m.fx.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, mem_run(&m, sw(2, 5, 6), &steps));
+    HXREQUIRE_EQ_INT(TRAP_STORE_MISALIGNED, m.fx.cpu.trap_cause);
+}
+
+HXTEST(mem_read_only_regions_refuse_stores) {
+    MemFx m;
+    mem_init(&m);
+    uint32_t steps = 0;
+    m.ro[4] = 0x7F;
+    HXREQUIRE_EQ_INT(VM_STEP_QUANTUM_EXPIRED, mem_run(&m, lbu(2, 6, 4), &steps));
+    HXREQUIRE_EQ_INT(0x7F, (int)m.fx.cpu.regs[2]);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, mem_run(&m, sb(2, 6, 4), &steps));
+    HXREQUIRE_EQ_INT(TRAP_STORE_RO, m.fx.cpu.trap_cause);
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, mem_run(&m, sw(2, 0, 8), &steps));               /* the code */
+    HXREQUIRE_EQ_INT(TRAP_STORE_RO, m.fx.cpu.trap_cause);
+}
+
+HXTEST(mem_shared_region_through_the_general_path) {
+    MemFx m;
+    mem_init(&m);
+    uint32_t steps = 0;
+    m.fx.cpu.regs[1] = 0x01020304u;
+    HXREQUIRE_EQ_INT(VM_STEP_QUANTUM_EXPIRED, mem_run(&m, sw(1, 7, 12), &steps));
+    HXREQUIRE_EQ_INT(0x04, m.shared[12]);
+    HXREQUIRE_EQ_INT(VM_STEP_QUANTUM_EXPIRED, mem_run(&m, lw(2, 7, 12), &steps));
+    HXREQUIRE_EQ_INT(0x01020304, (int)m.fx.cpu.regs[2]);
+    m.fx.cpu.regs[7] = 0xE0000000u;              /* the L2 half: none here */
+    HXREQUIRE_EQ_INT(VM_STEP_TRAPPED, mem_run(&m, lw(2, 7, 0), &steps));
+    HXREQUIRE_EQ_INT(TRAP_LOAD_FAULT, m.fx.cpu.trap_cause);
 }
 
 HXTESTS_MAIN()
