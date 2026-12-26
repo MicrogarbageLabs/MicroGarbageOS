@@ -76,10 +76,10 @@ as on Linux and Windows.
 
 | Benchmark | This board, in a VM | This board, native | A desktop PC, in a VM (x86-64, Linux) |
 |---|---|---|---|
-| CoreMark (integer) | 299 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (6x) | 795 CoreMark/s |
-| LINPACK n=32, double | 10.7 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (4x) | 20 MFLOPS |
-| LINPACK n=32, single | 11.3 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (7x) | 20 MFLOPS |
-| Whetstone | 35.7 MWIPS (11.3 interpreted) | 353 MWIPS (10x) | 210 MWIPS |
+| CoreMark (integer) | 316 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (6x) | 795 CoreMark/s |
+| LINPACK n=32, double | 10.9 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (4x) | 20 MFLOPS |
+| LINPACK n=32, single | 11.5 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (7x) | 20 MFLOPS |
+| Whetstone | 35.5 MWIPS (11.3 interpreted) | 353 MWIPS (10x) | 210 MWIPS |
 | fputest | hash cc41f685, the same | (RISC-V only) | cc41f685 |
 
 **Native:** the board's command line runs the same benchmarks compiled
@@ -147,8 +147,8 @@ costs too little now for it to show.
 function in the ITCM (`cm7/vmhost.c` gives it the 63 KB), the guest's
 registers in memory and each load and store checked as the
 interpreter's fast path checks it. Blocks branch straight to each
-other, each taking its instruction count off a shared one as it
-starts, and an indirect jump (a return, a function pointer) finds its
+other, each taking its instruction count off one kept in r1 for the
+run (a subtract and a branch), and an indirect jump (a return, a function pointer) finds its
 target's block in a table of 256, cleared when the translations or the
 VM's code change. Each block keeps the guest registers it uses most, up
 to six, in r4-r9, loading those it reads first and storing at each exit
@@ -172,9 +172,9 @@ the interpreter's. Its code fills the ITCM's 63 KB in four chunks, in
 turn: when the next block won't fit, only the oldest chunk's
 translations go (the exits elsewhere linked into it put back, the jump
 table's entries into it forgotten), so what's hot now, soon translated
-again, stays in the newer three. In a VM: CoreMark 56.7 to 299, a sixth
-of native; Linpack 1.24 to 10.7 MFLOPS in double precision and 1.23 to
-11.3 in single; Whetstone 11.3 to 35.6 MWIPS; fputest 6.8 s to 6.8. The M7's library turns it on (`VM_JIT=1`,
+again, stays in the newer three. In a VM: CoreMark 56.7 to 316, a sixth
+of native; Linpack 1.24 to 10.9 MFLOPS in double precision and 1.23 to
+11.5 in single; Whetstone 11.3 to 35.5 MWIPS; fputest 6.8 s to 6.8. The M7's library turns it on (`VM_JIT=1`,
 with a block cache of 4096 instructions, 80 KB of DTCM), and every hash
 is the same.
 

@@ -1943,7 +1943,6 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
     VmJitCtx jc;                         /* the same, for the translated blocks, and their count */
     for (unsigned i = 0; i < 4; i++) jc.r[i] = (VmJitRegion){ rbase[i], rlen[i], wlen[i], 0 };
     jc.flops   = 0;
-    jc.targets = vm_jit_targets();
     {                                    /* the indirect jumps' table is one VM's code's at a time */
         static const uint8_t *table_code;
         if (table_code != code) { vm_jit_targets_clear(); table_code = code; }

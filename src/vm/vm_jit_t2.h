@@ -23,9 +23,6 @@ typedef struct {
     uint32_t       pad;
 } VmJitRegion;
 
-/* What the translated code reads and counts: the regions, and the
- * instructions it may still retire (each block takes its own count off
- * as it starts, and stops, untouched, if that would go below 0). */
 /* Where an indirect jump (JALR) finds its target's translation: a
  * guest PC and its block's code (past its PUSH, Thumb bit set), at
  * (pc >> 1) & 255. Cleared whenever the translations or the VM's code
@@ -36,11 +33,14 @@ typedef struct {
 } VmJitTarget;
 #define VM_JIT_TARGETS 256u
 
+/* What the translated code reads and counts: the regions, and the
+ * instructions it may still retire (the code keeps that in a register
+ * while it runs, each block taking its own count off as it starts, and
+ * stores it back as it returns; a block it wouldn't fit returns first). */
 typedef struct {
     VmJitRegion  r[4];
     int32_t      left;
     uint32_t     flops;                  /* floating-point operations done, for VmCpu's flops_retired */
-    VmJitTarget *targets;                /* vm_jit_targets() */
 } VmJitCtx;
 
 /* A translated block, and any it chains to: x, the guest's registers
