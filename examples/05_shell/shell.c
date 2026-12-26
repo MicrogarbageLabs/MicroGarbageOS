@@ -1252,8 +1252,8 @@ static void cmd_help(void) {
     putln("  touch <path>         create empty file");
     putln("  cat <path>           print file contents");
     putln("  write <path> <text>  write text to file (truncating)");
-    putln("  cp <src> <dst|dir>   copy file (into dir)");
-    putln("  mv <src> <dst|dir>   move/rename (into dir)");
+    putln("  cp [-r] <src> <dst>  copy file, or dir with -r");
+    putln("  mv <src> <dst>       move/rename file or dir");
     putln("  run <path>           explicitly load and execute an ELF");
     putln("  <path>               same as run; e.g. /host/snake.elf");
     putln("  /builtin/<name>      explicit builtin form; ls /builtin lists them");
@@ -1626,14 +1626,152 @@ static int into_dir(const char *src, char *dst) {
     return join_paths(base, leaf, dst);
 }
 
-/* cp src dst
+/* ---- tree copy / removal (cp -r, mv across mounts) ----------
+ *
+ * Paths live in two shared buffers that grow by "/name" on the way
+ * down and are cut back on the way up, so a level of recursion costs
+ * a Dirent and a few words of stack. No directory stays open across
+ * the recursion either (the host's fd table is small and shared by
+ * every VM): each entry is found by reopening the directory and
+ * skipping the ones already done, so at most one directory and two
+ * files are open at a time. */
+
+#define TREE_DEPTH_MAX 32
+
+static char g_tsrc[PATH_CAP], g_tdst[PATH_CAP];
+
+static int is_dir_path(const char *path) {
+    int fd = sys_openat(AT_FDCWD, path, O_RDONLY | O_DIRECTORY, 0);
+    if (fd < 0) return 0;
+    sys_close(fd);
+    return 1;
+}
+
+/* Append "/name" to p; returns p's old length, or -1 if it won't fit. */
+static int path_push(char *p, const char *name) {
+    unsigned l = slen(p), n = slen(name);
+    unsigned sep = (l > 0 && p[l - 1] == '/') ? 0u : 1u;
+    if (l + sep + n + 1 > PATH_CAP) return -1;
+    if (sep) p[l] = '/';
+    for (unsigned i = 0; i <= n; i++) p[l + sep + i] = name[i];
+    return (int)l;
+}
+
+static int is_dot(const char *n) {
+    return n[0] == '.' && (n[1] == '\0' || (n[1] == '.' && n[2] == '\0'));
+}
+
+/* The idx'th entry of dir (skipping "." and ".."): 0 and *de filled,
+ * 1 past the end, or -errno. */
+static int nth_entry(const char *dir, unsigned idx, Dirent *de) {
+    int fd = sys_openat(AT_FDCWD, dir, O_RDONLY | O_DIRECTORY, 0);
+    if (fd < 0) return fd;
+    int r;
+    unsigned i = 0;
+    for (;;) {
+        r = sys_readdir(fd, de);
+        if (r != 0) break;
+        if (is_dot(de->name)) continue;
+        if (i++ == idx) break;
+    }
+    sys_close(fd);
+    return r;
+}
+
+static int copy_file(const char *src, const char *dst) {
+    int sfd = sys_openat(AT_FDCWD, src, O_RDONLY, 0);
+    if (sfd < 0) return sfd;
+    int dfd = sys_openat(AT_FDCWD, dst, O_WRONLY | O_CREAT | O_TRUNC, 0);
+    if (dfd < 0) { sys_close(sfd); return dfd; }
+    int r = copy_fd_to_fd(sfd, dfd);
+    sys_close(sfd);
+    sys_close(dfd);
+    return r;
+}
+
+/* Copy the directory g_tsrc to g_tdst, creating it (or merging into
+ * it if it's already a directory). On failure, g_tsrc and g_tdst are
+ * left naming what failed. */
+static int copy_tree(unsigned depth) {
+    if (depth >= TREE_DEPTH_MAX) return -E_NAMETOOLONG;
+    int r = sys_mkdirat(AT_FDCWD, g_tdst, 0);
+    if (r == -E_EXIST && is_dir_path(g_tdst)) r = 0;
+    if (r < 0) return r;
+
+    Dirent de;
+    for (unsigned i = 0; ; i++) {
+        r = nth_entry(g_tsrc, i, &de);
+        if (r == 1) return 0;
+        if (r < 0) return r;
+        int ls = path_push(g_tsrc, de.name);
+        if (ls < 0) return -E_NAMETOOLONG;
+        int ld = path_push(g_tdst, de.name);
+        if (ld < 0) return -E_NAMETOOLONG;
+        r = (de.type == DT_DIR) ? copy_tree(depth + 1)
+                                : copy_file(g_tsrc, g_tdst);
+        if (r < 0) return r;
+        g_tsrc[ls] = '\0';
+        g_tdst[ld] = '\0';
+    }
+}
+
+/* Remove the directory g_tsrc and everything in it. */
+static int remove_tree(unsigned depth) {
+    if (depth >= TREE_DEPTH_MAX) return -E_NAMETOOLONG;
+    Dirent de;
+    for (;;) {
+        int r = nth_entry(g_tsrc, 0, &de);   /* the first left, each time */
+        if (r == 1) break;
+        if (r < 0) return r;
+        int l = path_push(g_tsrc, de.name);
+        if (l < 0) return -E_NAMETOOLONG;
+        r = (de.type == DT_DIR) ? remove_tree(depth + 1)
+                                : sys_unlinkat(AT_FDCWD, g_tsrc, 0);
+        if (r < 0) return r;
+        g_tsrc[l] = '\0';
+    }
+    return sys_unlinkat(AT_FDCWD, g_tsrc, AT_REMOVEDIR);
+}
+
+/* dst is src or somewhere inside it. */
+static int path_within(const char *dst, const char *src) {
+    unsigned n = slen(src);
+    while (n > 1 && src[n - 1] == '/') n--;
+    for (unsigned i = 0; i < n; i++) if (dst[i] != src[i]) return 0;
+    return dst[n] == '\0' || dst[n] == '/' || (n == 1 && src[0] == '/');
+}
+
+/* Copy directory src to dst as a tree; says what failed. */
+static int copy_tree_report(const char *cmd, const char *src, const char *dst) {
+    if (path_within(dst, src)) {
+        puts_(cmd);
+        putln(": can't copy a directory into itself");
+        return -E_INVAL;
+    }
+    scpy(g_tsrc, src, PATH_CAP);
+    scpy(g_tdst, dst, PATH_CAP);
+    int r = copy_tree(0);
+    if (r < 0) {
+        puts_(cmd); puts_(": ");
+        perror_(g_tsrc, r);
+    }
+    return r;
+}
+
+/* cp [-r] src dst
  *
  * Copies one file to another. Truncates dst if it exists; if dst is
- * a directory the copy goes inside it, under src's name.
+ * a directory the copy goes inside it, under src's name. With -r
+ * (or -R) src may be a directory, copied with everything in it.
  * Works across mounts (e.g., cp /host/foo.elf /td0/foo.elf)
  * since the read/write loop is backend-agnostic. */
 static void cmd_cp(int argc, char **argv) {
-    if (argc < 3) { putln("cp: usage: cp <src> <dst>"); return; }
+    int recursive = 0;
+    if (argc >= 2 && (scmp(argv[1], "-r") == 0 || scmp(argv[1], "-R") == 0)) {
+        recursive = 1;
+        argv++; argc--;
+    }
+    if (argc < 3) { putln("cp: usage: cp [-r] <src> <dst>"); return; }
     char src[PATH_CAP], dst[PATH_CAP];
     if (resolve_path(argv[1], src) != 0) {
         putln("cp: src path too long");
@@ -1647,27 +1785,24 @@ static void cmd_cp(int argc, char **argv) {
     if (into_dir(src, dst) != 0) { putln("cp: dst path too long"); return; }
     if (reject_if_builtin("cp", dst, BLTN_WRITE)) return;
 
-    int sfd = sys_openat(AT_FDCWD, src, O_RDONLY, 0);
-    if (sfd < 0) { perror_("cp", sfd); return; }
-
-    int dfd = sys_openat(AT_FDCWD, dst, O_WRONLY | O_CREAT | O_TRUNC, 0);
-    if (dfd < 0) { perror_("cp", dfd); sys_close(sfd); return; }
-
-    int r = copy_fd_to_fd(sfd, dfd);
-    sys_close(sfd);
-    sys_close(dfd);
+    if (is_dir_path(src)) {
+        if (!recursive) { putln("cp: omitting directory (use cp -r)"); return; }
+        (void)copy_tree_report("cp", src, dst);
+        return;
+    }
+    int r = copy_file(src, dst);
     if (r < 0) perror_("cp", r);
 }
 
 /* mv src dst
  *
  * Moves (renames) a file or a directory; if dst is an existing
- * directory, src moves inside it under its own name. Within one mount that
- * supports it (/td0, /sd0, a writable /host) it's SYS_RENAMEAT: in
- * place, nothing copied, and directories move too. Across mounts
- * (-EXDEV), or where a host has no rename (-ENOSYS), it falls back to copying a file to dst and
- * then unlinking src; if that unlink fails the file ends up
- * duplicated rather than moved, and we say so. */
+ * directory, src moves inside it under its own name. Within one mount
+ * that supports it (/td0, /sd0, a writable /host) it's SYS_RENAMEAT:
+ * in place, nothing copied. Across mounts (-EXDEV), or where a host
+ * has no rename (-ENOSYS), it copies (a directory as a tree, as
+ * cp -r does) and then removes src; src is only removed once the copy
+ * is complete, and if removing fails part way we say so. */
 static void cmd_mv(int argc, char **argv) {
     if (argc < 3) { putln("mv: usage: mv <src> <dst>"); return; }
     char src[PATH_CAP], dst[PATH_CAP];
@@ -1687,22 +1822,24 @@ static void cmd_mv(int argc, char **argv) {
     if (rr == 0) return;
     if (rr != -E_XDEV && rr != -E_NOSYS) { perror_("mv", rr); return; }
 
-    int sfd = sys_openat(AT_FDCWD, src, O_RDONLY, 0);
-    if (sfd < 0) { perror_("mv", sfd); return; }
+    if (is_dir_path(src)) {
+        if (copy_tree_report("mv", src, dst) < 0) return;  /* src kept */
+        scpy(g_tsrc, src, PATH_CAP);
+        int u = remove_tree(0);
+        if (u < 0) {
+            puts_("mv: warning — copied to dst but failed to remove ");
+            perror_(g_tsrc, u);
+        }
+        return;
+    }
 
-    int dfd = sys_openat(AT_FDCWD, dst, O_WRONLY | O_CREAT | O_TRUNC, 0);
-    if (dfd < 0) { perror_("mv", dfd); sys_close(sfd); return; }
-
-    int r = copy_fd_to_fd(sfd, dfd);
-    sys_close(sfd);
-    sys_close(dfd);
+    int r = copy_file(src, dst);
     if (r < 0) {
         perror_("mv", r);
         /* Don't unlink src on failed copy — caller may still
          * have the original. */
         return;
     }
-
     int u = sys_unlinkat(AT_FDCWD, src, 0);
     if (u < 0) {
         puts_("mv: warning — copied to dst but failed to remove src: ");
