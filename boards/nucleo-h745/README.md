@@ -76,10 +76,10 @@ as on Linux and Windows.
 
 | Benchmark | This board, in a VM | This board, native | A desktop PC, in a VM (x86-64, Linux) |
 |---|---|---|---|
-| CoreMark (integer) | 211 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (9x) | 795 CoreMark/s |
-| LINPACK n=32, double | 1.11 MFLOPS | 43.7 MFLOPS (39x) | 20 MFLOPS |
-| LINPACK n=32, single | 1.09 MFLOPS | 84.1 MFLOPS (77x) | 20 MFLOPS |
-| Whetstone | 11.1 MWIPS | 353 MWIPS (32x) | 210 MWIPS |
+| CoreMark (integer) | 203 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (9x) | 795 CoreMark/s |
+| LINPACK n=32, double | 8.39 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (5x) | 20 MFLOPS |
+| LINPACK n=32, single | 1.17 MFLOPS | 84.1 MFLOPS (72x) | 20 MFLOPS |
+| Whetstone | 37.4 MWIPS (11.3 interpreted) | 353 MWIPS (9x) | 210 MWIPS |
 | fputest | hash cc41f685, the same | (RISC-V only) | cc41f685 |
 
 **Native:** the board's command line runs the same benchmarks compiled
@@ -91,8 +91,8 @@ same math library, and print the same hashes: the M7's FPU and the VM's
 floating point agree to the bit. fputest has no native build: it's
 RISC-V assembly.
 
-Interpreted code runs about 33 times slower than native (integer code
-in the translator, 9 times), floating point
+Interpreted code runs about 33 times slower than native (in the
+translator, 9 times; Linpack 5), floating point
 in double precision no worse than integer: a native double operation
 takes the M7's FPU several cycles too, where the VM's cost is mostly
 the same per instruction whatever it does. Single precision is the
@@ -145,13 +145,20 @@ function in the ITCM (`cm7/vmhost.c` gives it the 63 KB), the guest's
 registers in memory and each load and store checked as the
 interpreter's fast path checks it. Blocks branch straight to each
 other, each taking its instruction count off a shared one as it
-starts. Its integer instructions only: an access its check turns down,
-a division, a float, a system call goes on in the interpreter from that
-instruction, so every result and trap is the interpreter's. CoreMark in
-a VM: 56.7 to 211, a ninth of native; fputest 6.8 s to 6.3; Linpack
-1.24 to 1.11 MFLOPS (its float loops aren't translated) and Whetstone
-11.1 MWIPS. The M7's library turns it on (`VM_JIT=1`, with a block
-cache of 4096 instructions, 80 KB of DTCM), and every hash is the same.
+starts. Integer instructions, and double precision's common ones on
+the VFP (loads and stores, arithmetic, fused multiply-adds, sign
+injection, compares, conversion from integers), round to nearest even
+as the interpreter's host path computes them, with FPSCR.DN for
+RISC-V's NaN; where the interpreter corrects the host (UF in the
+subnormal range, a fused multiply-add's NaN) the block stops and the
+interpreter does that instruction again. Anything else (an access its
+check turns down, a division, single precision, a system call) goes on
+in the interpreter from that instruction, so every result, flag and
+trap is the interpreter's. In a VM: CoreMark 56.7 to 203, a ninth of
+native; Linpack 1.24 to 8.39 MFLOPS, a fifth; Whetstone 11.3 to 37.4
+MWIPS; fputest 6.8 s to 6.3. The M7's library turns it on (`VM_JIT=1`,
+with a block cache of 4096 instructions, 80 KB of DTCM), and every hash
+is the same.
 
 Putting the interpreter in ITCM, or the old decode cache in DTCM, made
 no difference: with the caches on, flash and AXI SRAM keep up. The block

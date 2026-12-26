@@ -18,7 +18,18 @@
  *  does (alignment, then the region's length from its top two bits) and
  *  on a miss stops before it: the interpreter runs it, faults included.
  *  An operation this doesn't translate (DOP_SLOW, division, MULHSU, the
- *  F and D extensions') stops the block the same way. So every result
+ *  single-precision ones, a rounding mode not round to nearest even)
+ *  stops the block the same way.
+ *
+ *  Double precision runs on the VFP (d0 to d2), as the interpreter's host
+ *  path does: the same operation, so the same bits and the same flags in
+ *  FPSCR (the interpreter sets FPSCR.DN, so a NaN result is RISC-V's
+ *  canonical NaN, and takes the flags as it always does). Where the
+ *  interpreter corrects the host (a multiply, divide or fused
+ *  multiply-add result in the subnormal range, whose UF it takes from its
+ *  software engine; a fused multiply-add's NaN, which it redoes) the code
+ *  stops before writing the result, and the interpreter does it again:
+ *  the host's flags it raised twice are the same flags. So every result
  *  and trap is the interpreter's own, and the code needs no knowledge of
  *  them.
  *
@@ -62,9 +73,13 @@ static void h32(Em *e, uint32_t hw1, uint32_t hw2) { h16(e, hw1); h16(e, hw2); }
 
 enum { R0 = 0, R1, R2, R3, R4, R12 = 12 };
 enum { XB = R0, MB = R1 };                     /* the guest's registers, the regions */
-enum { C_EQ = 0, C_NE = 1, C_HS = 2, C_LO = 3, C_MI = 4, C_HI = 8, C_GE = 10, C_LT = 11 };
+enum { C_EQ = 0, C_NE = 1, C_HS = 2, C_LO = 3, C_MI = 4, C_VS = 6, C_HI = 8, C_LS = 9, C_GE = 10, C_LT = 11 };
 enum { SH_LSL = 0, SH_LSR = 1, SH_ASR = 2 };
 #define XOFF(r) (4u * (r))                     /* a guest register's offset from r0 */
+#define XF      ((uint32_t)(offsetof(VmCpu, fregs) - offsetof(VmCpu, regs)))
+#define FOFF(r) (XF + 8u * (r))                /* a float register's */
+#define XFCSR   ((uint32_t)(offsetof(VmCpu, fcsr) - offsetof(VmCpu, regs)))
+_Static_assert(offsetof(VmCpu, fregs) - offsetof(VmCpu, regs) + 8 * 31 <= 1020, "VLDR's reach");
 
 /* LDR.W / STR.W Rt, [Rn, #imm12] (T3) */
 static void ldr_imm(Em *e, int rt, int rn, uint32_t off) { h32(e, 0xF8D0u | rn, ((uint32_t)rt << 12) | off); }
@@ -133,6 +148,38 @@ enum { M_LDR = 0xF850, M_LDRB = 0xF810, M_LDRH = 0xF830, M_LDRSB = 0xF910, M_LDR
 static void mem_reg(Em *e, uint32_t op, int rt, int rn, int rm) {
     h32(e, op | (uint32_t)rn, ((uint32_t)rt << 12) | (uint32_t)rm);
 }
+/* CMP.W Rn, #imm8 */
+static void cmp_imm8(Em *e, int rn, uint32_t v) { h32(e, 0xF1B0u | (uint32_t)rn, 0x0F00u | v); }
+/* LDRD / STRD Rt, Rt2, [Rn, #imm], imm a multiple of 4 up to 1020 */
+static void ldrd(Em *e, int rt, int rt2, int rn, uint32_t off) {
+    h32(e, 0xE9D0u | (uint32_t)rn, ((uint32_t)rt << 12) | ((uint32_t)rt2 << 8) | (off >> 2));
+}
+static void strd(Em *e, int rt, int rt2, int rn, uint32_t off) {
+    h32(e, 0xE9C0u | (uint32_t)rn, ((uint32_t)rt << 12) | ((uint32_t)rt2 << 8) | (off >> 2));
+}
+/* BFI Rd, Rn, #31, #1: Rn's bit 0 into Rd's sign */
+static void bfi_sign(Em *e, int rd, int rn) { h32(e, 0xF360u | (uint32_t)rn, 0x70C0u | ((uint32_t)rd << 8) | 31u); }
+/* MVN.W Rd, Rm */
+static void mvn(Em *e, int rd, int rm) { h32(e, 0xEA6Fu, ((uint32_t)rd << 8) | (uint32_t)rm); }
+/* The VFP, d0 to d15: VLDR / VSTR Dd, [Rn, #imm] */
+static void vldr(Em *e, int dd, int rn, uint32_t off) { h32(e, 0xED90u | (uint32_t)rn, ((uint32_t)dd << 12) | 0x0B00u | (off >> 2)); }
+static void vstr(Em *e, int dd, int rn, uint32_t off) { h32(e, 0xED80u | (uint32_t)rn, ((uint32_t)dd << 12) | 0x0B00u | (off >> 2)); }
+/* VADD EE30, VSUB EE30+40, VMUL EE20, VDIV EE80; VFMA EEA0, VFMS EEA0+40,
+ * VFNMA EE90+40, VFNMS EE90 (.F64 Dd, Dn, Dm) */
+static void vop(Em *e, uint32_t hw1, uint32_t bit6, int dd, int dn, int dm) {
+    h32(e, hw1 | (uint32_t)dn, ((uint32_t)dd << 12) | 0x0B00u | bit6 | (uint32_t)dm);
+}
+/* VMOV Rt, Rt2, Dm */
+static void vmov_rrd(Em *e, int rt, int rt2, int dm) { h32(e, 0xEC50u | (uint32_t)rt2, ((uint32_t)rt << 12) | 0x0B10u | (uint32_t)dm); }
+/* VMOV S0, Rt; VCVT.F64.S32 / .U32 Dd, S0 */
+static void vmov_s0(Em *e, int rt) { h32(e, 0xEE00u, ((uint32_t)rt << 12) | 0x0A10u); }
+static void vcvt_from_s0(Em *e, int dd, int is_signed) { h32(e, 0xEEB8u, ((uint32_t)dd << 12) | 0x0B40u | (is_signed ? 0x80u : 0u)); }
+/* VCMP / VCMPE .F64 Dd, Dm, then the flags to the APSR (VMRS) */
+static void vcmp(Em *e, int dd, int dm, int signal) {
+    h32(e, 0xEEB4u, ((uint32_t)dd << 12) | 0x0B40u | (signal ? 0x80u : 0u) | (uint32_t)dm);
+    h32(e, 0xEEF1u, 0xFA10u);
+}
+
 /* B<c>.W (T3), to be patched: room for it now */
 static uint16_t *bcond_later(Em *e) { uint16_t *at = e->p; h32(e, 0, 0); return at; }
 static void bcond_patch(uint16_t *at, int c, const uint16_t *to) {
@@ -179,13 +226,30 @@ void vm_jit_link(uint32_t exit, VmJitBlockFn to) {
 
 /* ---- The translator ---- */
 
-static int translatable(uint8_t op) {
-    switch (op) {
+/* rm: round to nearest even, or frm's (the block checks frm is that) */
+static int rne(uint32_t imm) { return (imm & 7u) == 0u || (imm & 7u) == 7u; }
+static int dyn(const Decoded *d) {
+    return ((d->op >= DOP_FADD_D && d->op <= DOP_FDIV_D) || (d->op >= DOP_FMADD_D && d->op <= DOP_FNMADD_D) ||
+            d->op == DOP_FCVT_D_W) && (d->imm & 7) == 7;
+}
+static uint32_t flops_of(uint8_t op) {
+    return (op >= DOP_FADD_D && op <= DOP_FDIV_D) ? 1u : (op >= DOP_FMADD_D && op <= DOP_FNMADD_D) ? 2u : 0u;
+}
+
+static int translatable(const Decoded *d) {
+    switch (d->op) {
     case DOP_SLOW: case DOP_MULHSU:
     case DOP_DIV: case DOP_DIVU: case DOP_REM: case DOP_REMU:
         return 0;
+    case DOP_FLD: case DOP_FSD: case DOP_FSGNJ_D: case DOP_FCMP_D:
+        return 1;
+    case DOP_FADD_D: case DOP_FSUB_D: case DOP_FMUL_D: case DOP_FDIV_D:
+    case DOP_FMADD_D: case DOP_FMSUB_D: case DOP_FNMSUB_D: case DOP_FNMADD_D:
+        return rne((uint32_t)d->imm);
+    case DOP_FCVT_D_W:                         /* exact: any valid rm */
+        return (d->imm & 7) <= 4 || (d->imm & 7) == 7;
     default:
-        return op < DOP_END;                   /* the integer ones; not F or D */
+        return d->op < DOP_END;                /* the integer ones */
     }
 }
 
@@ -194,13 +258,15 @@ typedef struct {
     int       cond;
 } Stop;
 
+#define FLOPS ((uint32_t)offsetof(VmJitCtx, flops))
+
 /* A load's or store's address into r3 (the region's base) and r12 (the
  * offset), the two checks branching to stops[] (pc's operation k). */
-static int mem_check(Em *e, const Decoded *d, uint32_t n, int store, Stop *stops, int ns) {
+static int mem_check(Em *e, const Decoded *d, uint32_t n, uint32_t align, int store, Stop *stops, int ns) {
     ldr_imm(e, R2, XB, XOFF(d->rs1));
     add_imm(e, R2, R2, d->imm);
-    if (n > 1) {
-        tst_imm8(e, R2, n - 1u);                           /* misaligned: the interpreter traps */
+    if (align > 1) {
+        tst_imm8(e, R2, align - 1u);                       /* misaligned: the interpreter traps */
         stops[ns].br = bcond_later(e); stops[ns++].cond = C_NE;
     }
     shift_imm(e, R3, R2, SH_LSR, 30);                      /* the region */
@@ -220,31 +286,54 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
      * a block that would stop partway, a float block's, runs faster in
      * the interpreter, whole. */
     for (uint32_t k = 0; k + 1u < n; k++)
-        if (!translatable(ops[k].op)) return NULL;
-    if (n == 1 && !translatable(ops[0].op)) return NULL;
+        if (!translatable(&ops[k])) return NULL;
+    if (n == 1 && !translatable(&ops[0])) return NULL;
     if (vm_jit_room() < VM_JIT_BLOCK_MAX) return NULL;
+
+    uint32_t flops = 0;                        /* the translated operations' */
+    int      frm_used = 0;                     /* any of them round as frm says */
+    for (uint32_t k = 0; k < n && translatable(&ops[k]); k++) {
+        flops += flops_of(ops[k].op);
+        frm_used |= dyn(&ops[k]);
+    }
 
     uint16_t *const start = (uint16_t *)(g_buf + g_used);
     Em e = { start, (uint16_t *)(g_buf + g_size), 1 };
-    Stop     stops[64];                        /* two a load or store at most */
-    uint8_t  stop_k[64];
-    uint32_t stop_pc[64];
+    Stop     stops[72];                        /* two a load or store at most, and frm's */
+    uint8_t  stop_k[72];
+    uint32_t stop_pc[72], stop_flops[72];      /* where, and the flops to take back */
     int      ns = 0, ended = 0;
-    uint32_t pc = pc0;
+    uint32_t pc = pc0, flops_done = 0;
 
     h16(&e, 0xB510u);                          /* PUSH {r4, lr}; a chained block comes in after it */
     ldr_imm(&e, R2, R1, LEFT);                 /* its instructions off the count, */
     h32(&e, 0xF1B0u | R2, (R2 << 8) | n);      /* SUBS.W r2, r2, #n */
     uint16_t *const no_time = bcond_later(&e); /* or back, if there's not that much left */
     str_imm(&e, R2, R1, LEFT);
+    if (frm_used) {                            /* frm not round to nearest even: the interpreter */
+        ldr_imm(&e, R2, XB, XFCSR);
+        tst_imm8(&e, R2, 0xE0);
+        stops[ns].br = bcond_later(&e); stops[ns].cond = C_NE;
+        stop_k[ns] = 0; stop_pc[ns] = pc0; stop_flops[ns] = 0; ns++;
+    }
+    if (flops) {                               /* the block's flops: a stop takes back those not done */
+        ldr_imm(&e, R2, R1, FLOPS);
+        addsubw(&e, 0xF200u, R2, R2, flops);
+        str_imm(&e, R2, R1, FLOPS);
+    }
 
     for (uint32_t k = 0; k < n && !ended; k++) {
         const Decoded *d = &ops[k];
         const int ns0 = ns;
-        if (!translatable(d->op)) {            /* the interpreter, from here */
+        if (!translatable(d)) {                /* the interpreter, from here */
             ldr_imm(&e, R2, R1, LEFT);
             addsubw(&e, 0xF200u, R2, R2, n - k);   /* the count back for those not run */
             str_imm(&e, R2, R1, LEFT);
+            if (flops > flops_done) {
+                ldr_imm(&e, R2, R1, FLOPS);
+                addsubw(&e, 0xF2A0u, R2, R2, flops - flops_done);
+                str_imm(&e, R2, R1, FLOPS);
+            }
             exit_to(&e, pc, VM_JIT_STOP);
             ended = 1;
             break;
@@ -315,7 +404,7 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
             break;
         case DOP_LB: case DOP_LBU: case DOP_LH: case DOP_LHU: case DOP_LW: {
             const uint32_t sz = d->op == DOP_LW ? 4u : (d->op == DOP_LH || d->op == DOP_LHU) ? 2u : 1u;
-            ns = mem_check(&e, d, sz, 0, stops, ns);
+            ns = mem_check(&e, d, sz, sz, 0, stops, ns);
             mem_reg(&e, d->op == DOP_LW ? M_LDR : d->op == DOP_LH ? M_LDRSH : d->op == DOP_LHU ? M_LDRH
                         : d->op == DOP_LB ? M_LDRSB : M_LDRB, R2, R3, R12);
             str_imm(&e, R2, XB, rd);
@@ -323,7 +412,7 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
         }
         case DOP_SB: case DOP_SH: case DOP_SW: {
             const uint32_t sz = d->op == DOP_SW ? 4u : d->op == DOP_SH ? 2u : 1u;
-            ns = mem_check(&e, d, sz, 1, stops, ns);
+            ns = mem_check(&e, d, sz, sz, 1, stops, ns);
             ldr_imm(&e, R2, XB, rs2);
             mem_reg(&e, d->op == DOP_SW ? M_STR : d->op == DOP_SH ? M_STRH : M_STRB, R2, R3, R12);
             break;
@@ -355,12 +444,82 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
             ret(&e, VM_JIT_NEXT);
             ended = 1;
             break;
+        case DOP_FLD: case DOP_FSD:                            /* 8 bytes, 4-aligned */
+            ns = mem_check(&e, d, 8, 4, d->op == DOP_FSD, stops, ns);
+            dp_reg(&e, DP_ADD, R3, R3, R12, SH_LSL, 0);
+            if (d->op == DOP_FLD) { ldrd(&e, R2, R4, R3, 0); strd(&e, R2, R4, XB, FOFF(d->rd)); }
+            else                  { ldrd(&e, R2, R4, XB, FOFF(d->rs2)); strd(&e, R2, R4, R3, 0); }
+            break;
+        case DOP_FADD_D: case DOP_FSUB_D: case DOP_FMUL_D: case DOP_FDIV_D: {
+            static const uint16_t k_hw1[] = { 0xEE30, 0xEE30, 0xEE20, 0xEE80 };
+            const int o = d->op - DOP_FADD_D;
+            vldr(&e, 0, XB, FOFF(d->rs1));
+            vldr(&e, 1, XB, FOFF(d->rs2));
+            vop(&e, k_hw1[o], o == 1 ? 0x40u : 0u, 2, 0, 1);
+            if (o >= 2) {                                      /* subnormal range: UF is the interpreter's */
+                vmov_rrd(&e, R2, R3, 2);
+                ubfx(&e, R12, R3, 20, 11);
+                cmp_imm8(&e, R12, 1);
+                stops[ns].br = bcond_later(&e); stops[ns++].cond = C_LS;
+            }
+            vstr(&e, 2, XB, FOFF(d->rd));
+            break;
+        }
+        case DOP_FMADD_D: case DOP_FMSUB_D: case DOP_FNMSUB_D: case DOP_FNMADD_D: {
+            /* rs3 + rs1*rs2, rs1*rs2 - rs3, rs3 - rs1*rs2, -rs3 - rs1*rs2:
+             * VFMA, VFNMS, VFMS, VFNMA, each rounded once */
+            static const uint16_t k_hw1[] = { 0xEEA0, 0xEE90, 0xEEA0, 0xEE90 };
+            static const uint8_t  k_b6[]  = { 0x00, 0x00, 0x40, 0x40 };
+            const int o = d->op - DOP_FMADD_D;
+            vldr(&e, 0, XB, FOFF(d->rs1));
+            vldr(&e, 1, XB, FOFF(d->rs2));
+            vldr(&e, 2, XB, FOFF(imm >> 8));
+            vop(&e, k_hw1[o], k_b6[o], 2, 0, 1);
+            vmov_rrd(&e, R2, R3, 2);                           /* subnormal range: UF */
+            ubfx(&e, R12, R3, 20, 11);
+            cmp_imm8(&e, R12, 1);
+            stops[ns].br = bcond_later(&e); stops[ns++].cond = C_LS;
+            vcmp(&e, 2, 2, 0);                                 /* a NaN: the interpreter redoes it */
+            stops[ns].br = bcond_later(&e); stops[ns++].cond = C_VS;
+            vstr(&e, 2, XB, FOFF(d->rd));
+            break;
+        }
+        case DOP_FSGNJ_D:                                      /* fmv.d, fneg.d, fabs.d: rs1 with a sign */
+            ldrd(&e, R2, R3, XB, FOFF(d->rs1));
+            ldr_imm(&e, R4, XB, FOFF(d->rs2) + 4u);            /* rs2's high word */
+            if (imm == 1) mvn(&e, R4, R4);
+            shift_imm(&e, R12, R4, SH_LSR, 31);
+            if (imm == 2) dp_reg(&e, DP_EOR, R3, R3, R12, SH_LSL, 31);
+            else          bfi_sign(&e, R3, R12);
+            strd(&e, R2, R3, XB, FOFF(d->rd));
+            break;
+        case DOP_FCMP_D: {                                     /* fle, flt, feq */
+            static const uint8_t k_cond[] = { C_LS, C_MI, C_EQ };
+            vldr(&e, 0, XB, FOFF(d->rs1));
+            vldr(&e, 1, XB, FOFF(d->rs2));
+            vcmp(&e, 0, 1, imm != 2);                          /* fle and flt signal on any NaN */
+            stops[ns].br = bcond_later(&e); stops[ns++].cond = C_VS;   /* a NaN: the interpreter's */
+            if (d->rd != 0) {
+                movi8(&e, R2, 0);
+                it1(&e, k_cond[imm & 3u]);
+                movi8(&e, R2, 1);
+                str_imm(&e, R2, XB, XOFF(d->rd));
+            }
+            break;
+        }
+        case DOP_FCVT_D_W:                                     /* exact */
+            ldr_imm(&e, R2, XB, rs1);
+            vmov_s0(&e, R2);
+            vcvt_from_s0(&e, 1, !(imm >> 8));
+            vstr(&e, 1, XB, FOFF(d->rd));
+            break;
         default:                                               /* not reached: translatable() */
             exit_to(&e, pc, VM_JIT_STOP);
             ended = 1;
             break;
         }
-        for (int i = ns0; i < ns; i++) { stop_k[i] = (uint8_t)k; stop_pc[i] = pc; }
+        for (int i = ns0; i < ns; i++) { stop_k[i] = (uint8_t)k; stop_pc[i] = pc; stop_flops[i] = flops - flops_done; }
+        flops_done += flops_of(d->op);
         pc += d->len;
     }
     if (!ended) exit_link(&e, pc);             /* a block cut short: on to the next */
@@ -375,6 +534,11 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
         ldr_imm(&e, R2, R1, LEFT);
         addsubw(&e, 0xF200u, R2, R2, n - stop_k[i]);   /* the count back for those not run */
         str_imm(&e, R2, R1, LEFT);
+        if (stop_flops[i]) {
+            ldr_imm(&e, R2, R1, FLOPS);
+            addsubw(&e, 0xF2A0u, R2, R2, stop_flops[i]);
+            str_imm(&e, R2, R1, FLOPS);
+        }
         exit_to(&e, stop_pc[i], VM_JIT_STEP);
     }
     if (!e.ok) return NULL;

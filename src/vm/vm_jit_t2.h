@@ -29,6 +29,7 @@ typedef struct {
 typedef struct {
     VmJitRegion r[4];
     int32_t     left;
+    uint32_t    flops;                   /* floating-point operations done, for VmCpu's flops_retired */
 } VmJitCtx;
 
 /* A translated block, and any it chains to: x, the guest's registers
@@ -45,7 +46,7 @@ enum { VM_JIT_NEXT = 0, VM_JIT_STEP = 1, VM_JIT_STOP = 3 };
 
 /* The most code one block can need: room for it, or vm_jit_translate
  * says no. */
-#define VM_JIT_BLOCK_MAX 2816u
+#define VM_JIT_BLOCK_MAX 5120u
 
 uint32_t     vm_jit_room(void);          /* 0 without a buffer */
 void         vm_jit_reset(void);         /* forget every translation */

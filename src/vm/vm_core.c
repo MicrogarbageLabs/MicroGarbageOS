@@ -1938,7 +1938,13 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
 #if VM_JIT
     VmJitCtx jc;                         /* the same, for the translated blocks, and their count */
     for (unsigned i = 0; i < 4; i++) jc.r[i] = (VmJitRegion){ rbase[i], rlen[i], wlen[i], 0 };
+    jc.flops = 0;
     uint32_t link = 0, link_epoch = 0;   /* an exit to link to the block at pc, once it's found */
+    /* FPSCR.DN while it runs: a translated block's NaN results are then
+     * RISC-V's canonical NaN, as the interpreter makes its own anyway. */
+    uint32_t fpscr0;
+    __asm__ volatile("vmrs %0, fpscr" : "=r"(fpscr0));
+    __asm__ volatile("vmsr fpscr, %0" : : "r"(fpscr0 | (1u << 25)));
 #endif
     uint32_t pc = cpu->pc, steps = 0;   /* steps: retired before this block */
     uint32_t insn, size, rd, imm, a, b;
@@ -2031,6 +2037,8 @@ lookup:
             uint32_t what = (uint32_t)(r >> 32);
             pc = (uint32_t)r;
             steps = budget - (uint32_t)jc.left;
+            cpu->flops_retired += jc.flops;
+            jc.flops = 0;
             if (what == VM_JIT_STEP) goto single;
             if (what >= 0x100u) { link = what; link_epoch = vm_jit_epoch(); }
             goto lookup;
@@ -2245,6 +2253,13 @@ dispatch:
 #endif
 
 out:
+#if VM_JIT
+    {                                    /* DN as it was; the flags as they are */
+        uint32_t f;
+        __asm__ volatile("vmrs %0, fpscr" : "=r"(f));
+        __asm__ volatile("vmsr fpscr, %0" : : "r"((f & ~(1u << 25)) | (fpscr0 & (1u << 25))));
+    }
+#endif
     if (expired) SYNC();
     cpu->instructions_retired = retired0 + steps;
     *out_steps = steps;
