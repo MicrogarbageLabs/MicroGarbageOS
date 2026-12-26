@@ -70,9 +70,19 @@ uint32_t     vm_jit_room(void);          /* left in the current chunk; 0 without
 int          vm_jit_enabled(void);       /* a buffer, so translations */
 void         vm_jit_reset(void);         /* forget every translation */
 uint32_t     vm_jit_epoch(void);         /* changes at each reset */
-/* The block's translation, or NULL: *full says if only because what's
- * left of the current chunk is too little (vm_jit_next_chunk, and again) */
-VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc, int *full);
+/* The translation of n operations, or NULL: *full says if only because
+ * what's left of the current chunk is too little (vm_jit_next_chunk, and
+ * again). They're a path through the code, pcs[k] the PC of ops[k]: past
+ * a branch it goes on at whichever side pcs[k + 1] is, and past a JAL or
+ * a JALR at its target (known, for a JALR: a return to a call before it).
+ * One that ends with a branch or JAL to pcs[0] is a loop. All within 64 KB
+ * of pcs[0]. */
+#define VM_JIT_MAX 64u                   /* operations a translation, at most */
+VmJitBlockFn vm_jit_translate(const Decoded *ops, const uint32_t *pcs, uint32_t n, int *full);
+/* Whether it translates an operation, and the integer register that one
+ * writes (0: none): what the interpreter chooses the path by. */
+int          vm_jit_translatable(const Decoded *d);
+uint32_t     vm_jit_writes(const Decoded *d);
 /* The oldest chunk's translations forgotten, and the next blocks put
  * there: the blocks whose code was in *lo .. *hi must forget it too. */
 void         vm_jit_next_chunk(uintptr_t *lo, uintptr_t *hi);

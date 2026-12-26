@@ -76,10 +76,10 @@ as on Linux and Windows.
 
 | Benchmark | This board, in a VM | This board, native | A desktop PC, in a VM (x86-64, Linux) |
 |---|---|---|---|
-| CoreMark (integer) | 443 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (4x) | 795 CoreMark/s |
-| LINPACK n=32, double | 11.9 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (4x) | 20 MFLOPS |
-| LINPACK n=32, single | 12.6 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (7x) | 20 MFLOPS |
-| Whetstone | 60.8 MWIPS (11.3 interpreted) | 353 MWIPS (6x) | 210 MWIPS |
+| CoreMark (integer) | 554 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (3x) | 795 CoreMark/s |
+| LINPACK n=32, double | 13.2 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (3x) | 20 MFLOPS |
+| LINPACK n=32, single | 14.2 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (6x) | 20 MFLOPS |
+| Whetstone | 62.6 MWIPS (11.3 interpreted) | 353 MWIPS (6x) | 210 MWIPS |
 | fputest | hash cc41f685, the same | (RISC-V only) | cc41f685 |
 
 **Native:** the board's command line runs the same benchmarks compiled
@@ -127,6 +127,7 @@ What got it there from 1.9 million (measured with fire.elf):
 | When its code fills the ITCM, only the oldest quarter goes | 26.0 million |
 | Its code a third smaller: a shared entry, exits a BL and a word, 16-bit forms, one compare a check | 26.2 million |
 | Its rarely run code described in data instead, and constants' addresses checked inline | 27.1 million |
+| Its blocks go on past branches, jumps, calls and returns, and a loop keeps its registers | 30.8 million |
 
 The blocks took CoreMark from 36.1 to 49.6, Linpack from 1.04 to 1.21
 MFLOPS and Whetstone from 9.3 to 11.1 MWIPS. Their cache holds 1024
@@ -145,15 +146,21 @@ branch, two ADDs) was tried too, and dropped: with blocks, a dispatch
 costs too little now for it to show.
 
 **The translator** (a prototype, `include/vm/vm_jit.h`,
-`src/vm/vm_jit_t2.c`): a block that has run 8 times becomes a Thumb-2
+`src/vm/vm_jit_t2.c`): a block that has run 64 times becomes a Thumb-2
 function in the ITCM (`cm7/vmhost.c` gives it the 63 KB), the guest's
 registers in memory and each load and store checked as the
-interpreter's fast path checks it. Blocks branch straight to each
+interpreter's fast path checks it. It goes on past the block's end, up
+to 64 instructions: to the side of a branch that has run more so far,
+through a jump or a call to where it goes, and back from that call. The
+branch's other side leaves partway, out of line, giving back what it
+didn't run. It stops at a branch back, unless that's to its own start:
+that's a loop, whose registers stay in place from turn to turn, and each
+turn costs only its count. Blocks branch straight to each
 other, each taking its instruction count off one kept in r1 for the
 run (a subtract and a branch), and an indirect jump (a return, a function pointer) finds its
 target's block in a table of 256, cleared when the translations or the
 VM's code change. Each block keeps the guest registers it uses most, up
-to six, in r4-r9, loading those it reads first and storing at each exit
+to six, in r4-r9, loading those it reads as it needs them and storing at each exit
 those it wrote: outside the translated code VmCpu's registers are the
 guest's, so a task switch costs nothing more. A load or store checks
 its address inline against the data region (the stack, globals and
@@ -180,9 +187,11 @@ where the registers allow. An instruction that has to stop has no code
 of its own to put things back: a few bytes say what to (its PC, the
 instructions and flops not run, the registers to store), and C reads
 them (`vm_jit_stopped`). An address known when it's translated (a
-constant in RODATA) needs only its region's length checked, inline. So a
-CoreMark block, 190 bytes at first, is about 120, and all of its busy
-code is 36 KB, for 4 KB of RISC-V: it fits, and stays. The translations
+constant in RODATA) needs only its region's length checked, inline. A
+RISC-V instruction in CoreMark takes 20 bytes, and all of its busy code
+54 KB, the same instructions often in more than one block: it fits, and
+stays. (It only just does: a block that's 16 instructions long already
+ends where another translation starts, for that.) The translations
 fill the ITCM's 63 KB in four chunks, in
 turn: when the next block won't fit, only the oldest chunk's
 translations go (the exits elsewhere linked into it put back, the jump
@@ -192,9 +201,10 @@ again, stays in the newer three. A VM's turn (`cm7/vmhost.c`) is
 (`vm_step_slice`): ended partway, the next turn began at a PC that
 starts no block, so each turn built a new one, filling the block cache,
 whose flush took every translation with it (CoreMark 337 to 409; the
-longer turn, 409 to 435). In a VM: CoreMark 56.7 to 443, a quarter of
-native; Linpack 1.24 to 11.9 MFLOPS in double precision and 1.23 to
-12.6 in single; Whetstone 11.3 to 60.8 MWIPS; fputest 6.8 s to 6.6. The M7's library turns it on (`VM_JIT=1`,
+longer turn, 409 to 435). In a VM: CoreMark 56.7 to 554, 30% of
+native; Linpack 1.24 to 13.2 MFLOPS in double precision and 1.23 to
+14.2 in single; Whetstone 11.3 to 62.6 MWIPS; fputest, whose code is
+more than the block cache holds, 6.8 s either way. The M7's library turns it on (`VM_JIT=1`,
 with a block cache of 4096 instructions, 52 KB of DTCM), and every hash
 is the same.
 

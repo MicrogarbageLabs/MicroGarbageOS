@@ -238,7 +238,7 @@ node Build action "decode a block: up to a branch, a slow op or 32"
 node Time choice
 node Single action "one instruction: execute_one"
 node Hot choice
-node Translate action "translate it (8th run): Thumb-2 in the ITCM"
+node Translate action "translate it (64th run): Thumb-2 in the ITCM"
 node Native action "run the translation; chained blocks follow"
 node What choice
 node Interp action "interpret: one handler an operation"
@@ -252,7 +252,7 @@ edge Found -> Time "[hit]"
 edge Build -> Time
 edge Time -> Single "[budget ends inside it]"
 edge Time -> Hot "[room]"
-edge Hot -> Translate "[8th run]"
+edge Hot -> Translate "[64th run]"
 edge Hot -> Native "[translated]"
 edge Hot -> Interp "[not translated]"
 edge Translate -> Native

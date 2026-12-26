@@ -49,7 +49,7 @@
 <text x="119.29" y="972.64" font-size="13.0" fill="#1C2530" xml:space="preserve">one instruction: execute_one</text>
 <polygon points="213.00,538.00 232.00,557.00 213.00,576.00 194.00,557.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="57.00" y="640.00" width="313.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="75.26" y="662.64" font-size="13.0" fill="#1C2530" xml:space="preserve">translate it (8th run): Thumb-2 in the ITCM</text>
+<text x="75.26" y="662.64" font-size="13.0" fill="#1C2530" xml:space="preserve">translate it (64th run): Thumb-2 in the ITCM</text>
 <rect x="60.00" y="744.00" width="306.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
 <text x="78.42" y="766.64" font-size="13.0" fill="#1C2530" xml:space="preserve">run the translation; chained blocks follow</text>
 <polygon points="213.00,848.00 232.00,867.00 213.00,886.00 194.00,867.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
@@ -67,7 +67,7 @@
 <rect x="189.80" y="497.90" width="46.41" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
 <text x="192.80" y="508.36" font-size="12.0" fill="#1C2530" xml:space="preserve">[room]</text>
 <rect x="183.61" y="599.85" width="59.27" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
-<text x="186.61" y="610.31" font-size="12.0" fill="#1C2530" xml:space="preserve">[8th run]</text>
+<text x="186.61" y="610.31" font-size="12.0" fill="#1C2530" xml:space="preserve">[64th run]</text>
 <rect x="174.70" y="651.90" width="76.61" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
 <text x="177.70" y="662.36" font-size="12.0" fill="#1C2530" xml:space="preserve">[translated]</text>
 <rect x="305.00" y="592.64" width="100.07" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>

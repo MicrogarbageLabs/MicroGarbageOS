@@ -16,6 +16,13 @@
  *  if it wrote them. Nothing stays in a register outside the translated
  *  code, so VmCpu's regs are the guest's whenever the interpreter runs.
  *
+ *  A block here is a path the interpreter chose (vmblk_path, vm_core.c):
+ *  on past branches, to their likelier side, and through jumps, calls and
+ *  the returns from them. The other side of each branch leaves, out of
+ *  line, giving back the instructions not run. A block that ends by going
+ *  back to its own start is a loop: from one turn to the next it only
+ *  takes the count again, its registers staying where they are.
+ *
  *  Blocks chain: one takes its instruction count off r1 as it starts
  *  (and returns, the count put back, if that would go below 0), so an exit
  *  to a known PC can branch straight to that PC's block (the registers
@@ -368,23 +375,25 @@ static void word(Em *e, uint32_t v) { h32(e, v & 0xFFFFu, v >> 16); }
  * stop's own, or its access's to the shared check, which goes on to
  * g_step if it says no, the return address as it was):
  *   a halfword, if the block has flops: those not done yet
- *   a word: [4:0] the instructions not run, less 1; [10:5] how far its PC
- *           is into the block, in halfwords; [16:11] which of r4-r9 have
- *           been written; [31:17] the way back to the block's words, in
- *           halfwords from this one */
+ *   a halfword: its PC, in halfwords from the block's (signed)
+ *   a word: [5:0] the instructions not run, less 1; [11:6] which of r4-r9
+ *           have been written; [31:12] the way back to the block's words,
+ *           in halfwords from this one */
 #define STOP_FLOPS (1u << 31)
 static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 uint32_t vm_jit_stopped(uintptr_t lr, uint32_t what, uint32_t *x, VmJitCtx *ctx) {
     const uint8_t *const at = (const uint8_t *)(lr & ~(uintptr_t)1) - 4;   /* the BL */
     if (what == VM_JIT_NEXT) return rd32(at - 10);
     const uint32_t d = rd32(at - 4);
-    const uint8_t *const b = at - 4 - 2u * (d >> 17);
+    const uint8_t *const b = at - 4 - 2u * (d >> 12);
     const uint32_t map = rd32(b + 4);
-    ctx->left += (int32_t)(d & 31u) + 1;
-    if (map & STOP_FLOPS) { uint16_t f; memcpy(&f, at - 6, 2); ctx->flops -= f; }
+    int16_t off;
+    memcpy(&off, at - 6, 2);
+    ctx->left += (int32_t)(d & 63u) + 1;
+    if (map & STOP_FLOPS) { uint16_t f; memcpy(&f, at - 8, 2); ctx->flops -= f; }
     for (uint32_t i = 0; i < 6; i++)
-        if ((d >> (11u + i)) & 1u) x[(map >> (5u * i)) & 31u] = ctx->host[i];
-    return rd32(b) + 2u * ((d >> 5) & 63u);
+        if ((d >> (6u + i)) & 1u) x[(map >> (5u * i)) & 31u] = ctx->host[i];
+    return rd32(b) + 2u * (uint32_t)(int32_t)off;
 }
 
 uint64_t vm_jit_run(VmJitBlockFn block, uint32_t *x, VmJitCtx *ctx) {
@@ -439,17 +448,21 @@ void vm_jit_next_chunk(uintptr_t *lo, uintptr_t *hi) {
 }
 
 /* ---- The register map: each block's own ----
- * The guest registers a block uses most (twice or more), up to eight,
- * live in r5-r11 and lr while it runs. It loads those it reads before
- * writing, as it starts; each exit stores those it wrote before it. So
- * nothing stays in a register across blocks or outside the translated
- * code: VmCpu's regs are the guest's state there, as for the interpreter. */
+ * The guest registers a block uses most (twice or more), up to six, live
+ * in r4-r9 while it runs. One it reads before writing is loaded where
+ * it's first read; each exit stores those written before it. A loop, a
+ * block that ends by going back to its own start, loads them all as it's
+ * entered and keeps them there from one turn to the next, so its exits
+ * store every one it writes. So nothing stays in a register across blocks
+ * or outside the translated code: VmCpu's regs are the guest's state
+ * there, as for the interpreter. */
 
 static const uint8_t k_hosts[6] = { 4, 5, 6, 7, 8, 9 };          /* r10, r11: the data region's; lr: the checks' calls */
 
 typedef struct {
     int8_t   host[33];                         /* the host register a guest one is in, or -1 */
-    uint32_t written;                          /* the mapped ones written so far */
+    uint32_t written;                          /* the mapped ones written so far: what an exit stores */
+    uint32_t loaded;                           /* and those holding their value: read or written so far */
 } Map;
 
 static void flush(Em *e, const Map *m, uint32_t mask) {
@@ -470,8 +483,17 @@ static int rdst(const Map *m, int g, int scratch) {
 }
 static void rwb(Em *e, Map *m, int g, int h) {
     if (g <= 0 || g >= 32) return;
-    if (m->host[g] >= 0) m->written |= 1u << g;
+    if (m->host[g] >= 0) { m->written |= 1u << g; m->loaded |= 1u << g; }
     else str_imm(e, h, XB, XOFF(g));
+}
+
+/* The mapped registers of a mask into theirs, if they aren't there yet */
+static void fill(Em *e, Map *m, uint32_t mask) {
+    for (int g = 1; g < 32; g++)
+        if (((mask & ~m->loaded) >> g) & 1u && m->host[g] >= 0) {
+            ldr_imm(e, m->host[g], XB, XOFF(g));
+            m->loaded |= 1u << g;
+        }
 }
 
 /* Returns to the interpreter with the mapped registers it wrote stored */
@@ -501,7 +523,7 @@ static uint32_t flops_of(uint8_t op) {
     return (op >= DOP_FADD_S && op <= DOP_FDIV_D) ? 1u : (op >= DOP_FMADD_S && op <= DOP_FNMADD_D) ? 2u : 0u;
 }
 
-static int translatable(const Decoded *d) {
+int vm_jit_translatable(const Decoded *d) {
     switch (d->op) {
     case DOP_SLOW: case DOP_MULHSU:
     case DOP_DIV: case DOP_DIVU: case DOP_REM: case DOP_REMU:
@@ -541,7 +563,7 @@ static uint32_t int_reads(const Decoded *d) {
         return d->op < DOP_END ? r1 & ~1u : 0u;
     }
 }
-static int int_write(const Decoded *d) {
+static int int_write(const Decoded *d) {       /* 0 for none */
     if (d->op < DOP_END) {
         if ((d->op >= DOP_SB && d->op <= DOP_BGEU)) return 0;
         return d->rd < 32 ? d->rd : 0;        /* 32: x0's */
@@ -552,9 +574,8 @@ static int int_write(const Decoded *d) {
 
 typedef struct {
     uint16_t *br;                              /* the branch to it */
-    int       cond;
+    uint8_t   cond, k;                         /* on what; the operation it's for */
 } Stop;
-
 
 /* A single in a float register must be NaN-boxed (its high word all
  * ones), or it reads as the canonical NaN: that rare case stops. */
@@ -588,13 +609,12 @@ static void box_reg(Em *e, int fr, int r) {
  * and comes back. */
 typedef struct {
     uint16_t      *br;                         /* the branch here */
-    int            cond;                       /* the fast path's miss, or ALWAYS */
-    uint32_t       align;                      /* to check, or 1 */
     uint16_t      *back;                       /* where it goes on */
     const Decoded *d;
-    int            reg;                        /* a load's register, the fast path's */
-    uint8_t        k;
-    uint32_t       pc, mask, flops;            /* for its stops */
+    int8_t         cond;                       /* the fast path's miss, or ALWAYS */
+    uint8_t        align;                      /* to check, or 1 */
+    uint8_t        reg;                        /* a load's register, the fast path's */
+    uint8_t        k;                          /* the operation, for its stops */
 } Slow;
 #define ALWAYS (-1)
 
@@ -610,7 +630,7 @@ static void mem_fast(Em *e, const Map *m, const Decoded *d, uint32_t n, uint32_t
     } else {
         cmp_reg(e, R12, RLIM);
     }
-    sl->align = align;
+    sl->align = (uint8_t)align;
     sl->br = bcond_later(e); sl->cond = C_HS;
 }
 /* An address known here, outside the data region (a constant in RODATA,
@@ -633,7 +653,7 @@ static int mem_const(Em *e, uint32_t addr, uint32_t n, uint32_t align, int store
 /* And otherwise: to the general path */
 static void mem_known(Em *e, uint32_t addr, uint32_t align, Slow *sl) {
     mov32(e, R2, addr);
-    sl->align = align;
+    sl->align = (uint8_t)align;
     sl->br = bcond_later(e); sl->cond = ALWAYS;
 }
 
@@ -692,70 +712,97 @@ static void fmem(Em *e, const Decoded *d, int base) {
     }
 }
 
-VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0, int *full) {
+uint32_t vm_jit_writes(const Decoded *d) { return (uint32_t)int_write(d); }
+
+/* An exit partway through a block: the instructions after it, off the
+ * count when the block started, go back on it, and so do their flops. */
+typedef struct {
+    uint16_t *br;                              /* the branch to it */
+    uint32_t  to, written;                     /* the PC; the registers to store */
+    uint8_t   cond, not_run, flops;            /* on what; what to give back */
+} Side;
+static void give_back(Em *e, uint32_t not_run, uint32_t flops) {
+    if (not_run) h16(e, 0x3100u | not_run);    /* ADDS r1, # */
+    if (flops) {
+        ldr_imm(e, R2, SP, 4);
+        addsubw(e, 0xF2A0u, R2, R2, flops);
+        str_imm(e, R2, SP, 4);
+    }
+}
+
+#define NOTHING_DONE 0xFFu                     /* a stop's operation: frm's, before the first */
+
+static int is_branch(const Decoded *d) { return d->op >= DOP_BEQ && d->op <= DOP_BGEU; }
+
+VmJitBlockFn vm_jit_translate(const Decoded *ops, const uint32_t *pcs, uint32_t n, int *full) {
     *full = 0;
-    if (!g_buf || n == 0 || n > 32) return NULL;
+    if (!g_buf || n == 0 || n > VM_JIT_MAX) return NULL;
     /* All of it, or (an ECALL, a CSR, a division...) all but its last:
      * a block that would stop partway, a float block's, runs faster in
      * the interpreter, whole. */
     for (uint32_t k = 0; k + 1u < n; k++)
-        if (!translatable(&ops[k])) return NULL;
-    if (n == 1 && !translatable(&ops[0])) return NULL;
+        if (!vm_jit_translatable(&ops[k])) return NULL;
+    if (n == 1 && !vm_jit_translatable(&ops[0])) return NULL;
+    const uint32_t pc0 = pcs[0];
+    const Decoded *const last = &ops[n - 1];
+    const int loop = (is_branch(last) || last->op == DOP_JAL) && pcs[n - 1] + (uint32_t)last->imm == pc0;
 
     /* What the translated operations use: flops, frm, and the integer
-     * registers (how often, and whether read before written). */
-    uint32_t flops = 0, seen = 0, live_in = 0;
+     * registers (how often, and which they write). */
+    uint32_t flops = 0, writes = 0;
     int      frm_used = 0;
     uint8_t  uses[32] = { 0 };
-    for (uint32_t k = 0; k < n && translatable(&ops[k]); k++) {
+    for (uint32_t k = 0; k < n && vm_jit_translatable(&ops[k]); k++) {
         const Decoded *d = &ops[k];
         flops += flops_of(d->op);
         frm_used |= dyn(d);
-        uint32_t rd_mask = int_reads(d);
-        live_in |= rd_mask & ~seen;
-        seen |= rd_mask;
-        for (int g = 1; g < 32; g++) if ((rd_mask >> g) & 1u) uses[g]++;
-        int w = int_write(d);
-        if (w) { uses[w]++; seen |= 1u << w; }
+        const uint32_t reads = int_reads(d);
+        for (int g = 1; g < 32; g++) if ((reads >> g) & 1u) uses[g]++;
+        const int w = int_write(d);
+        if (w) { uses[w]++; writes |= 1u << w; }
     }
     Map map;
     memset(map.host, -1, sizeof map.host);
-    map.written = 0;
+    map.written = map.loaded = 0;
+    uint32_t mapped = 0;
+    int      guest[6] = { 0 };                 /* and the other way round */
     for (int i = 0; i < 6; i++) {              /* the most used, twice or more */
         int best = 0;
         for (int g = 1; g < 32; g++)
             if (map.host[g] < 0 && uses[g] >= 2 && (!best || uses[g] > uses[best])) best = g;
         if (!best) break;
         map.host[best] = (int8_t)k_hosts[i];
+        guest[i] = best;
+        mapped |= 1u << best;
     }
 
     uint16_t *const start = (uint16_t *)(g_buf + g_used);
     Em e = { start, (uint16_t *)(g_buf + g_chunk[g_cur + 1]), 1 };   /* to the chunk's end */
-    enum { MAX_STOPS = 5 * 32 + 1 };           /* five an operation at most (a single's FMA), and frm's */
-    Stop     stops[MAX_STOPS];
-    uint8_t  stop_k[MAX_STOPS];
-    uint32_t stop_pc[MAX_STOPS], stop_flops[MAX_STOPS], stop_mask[MAX_STOPS];
-    int      ns = 0, ended = 0;
-    uint32_t pc = pc0, flops_done = 0;
+    Stop     stops[5 * VM_JIT_MAX + 1];        /* five an operation at most (a single's FMA), and frm's */
+    Slow     slows[VM_JIT_MAX];
+    Side     sides[VM_JIT_MAX];
+    struct { uint16_t flops; uint8_t written; } at[VM_JIT_MAX];   /* before each: flops not done, which of r4-r9 were written */
+    int      ns = 0, nsl = 0, nsi = 0, ended = 0;
+    uint32_t flops_done = 0;
+    uint16_t *loop_late = NULL;                /* a loop's branch when there's no time for another turn */
 
     h16(&e, 0x3900u | n);                      /* SUBS r1, #n: its instructions off the count, */
     uint16_t *const no_time = bcond_later(&e); /* or back, if there's not that much left */
     if (frm_used) {                            /* frm not round to nearest even: the interpreter */
         ldr_imm(&e, R2, XB, XFCSR);
         tst_imm8(&e, R2, 0xE0);
-        stops[ns].br = bcond_later(&e); stops[ns].cond = C_NE;
-        stop_k[ns] = 0; stop_pc[ns] = pc0; stop_flops[ns] = 0; stop_mask[ns] = 0; ns++;
+        stops[ns].br = bcond_later(&e); stops[ns].cond = C_NE; stops[ns++].k = NOTHING_DONE;
     }
+    if (loop) {
+        fill(&e, &map, mapped);
+        map.written = writes & mapped;
+    }
+    const uint16_t *const again = e.p;         /* a loop's next turn, once its count is taken */
     if (flops) {                               /* the block's flops: a stop takes back those not done */
         ldr_imm(&e, R2, SP, 4);
         addsubw(&e, 0xF200u, R2, R2, flops);
         str_imm(&e, R2, SP, 4);
     }
-    for (int g = 1; g < 32; g++)               /* the mapped registers it reads before writing */
-        if (map.host[g] >= 0 && ((live_in >> g) & 1u)) ldr_imm(&e, map.host[g], XB, XOFF(g));
-    Slow     slows[32];
-    int      nsl = 0;
-    for (int i = 0; i < 32; i++) slows[i].d = NULL;
     /* The integer registers whose values are known here (a LUI, an ADDI
      * on one): a load or store through one outside the data region skips
      * the fast path, which would only miss. */
@@ -763,19 +810,19 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0, int 
 
     for (uint32_t k = 0; k < n && !ended; k++) {
         const Decoded *d = &ops[k];
-        const int ns0 = ns;
-        const uint32_t mask0 = map.written;    /* what a stop before this operation stores */
-        if (!translatable(d)) {                /* the interpreter, from here */
-            h16(&e, 0x3100u | (n - k));        /* ADDS r1, #: the count back for those not run */
-            if (flops > flops_done) {
-                ldr_imm(&e, R2, SP, 4);
-                addsubw(&e, 0xF2A0u, R2, R2, flops - flops_done);
-                str_imm(&e, R2, SP, 4);
-            }
+        const uint32_t pc = pcs[k];
+        const int ns0 = ns, nsl0 = nsl;
+        at[k].flops = (uint16_t)(flops - flops_done);
+        at[k].written = 0;
+        for (int i = 0; i < 6; i++)
+            if (guest[i] && ((map.written >> guest[i]) & 1u)) at[k].written |= (uint8_t)(1u << i);
+        if (!vm_jit_translatable(d)) {         /* the interpreter, from here */
+            give_back(&e, n - k, flops - flops_done);
             exit_stop(&e, &map, map.written, pc);
             ended = 1;
             break;
         }
+        fill(&e, &map, int_reads(d));
         const uint32_t imm = (uint32_t)d->imm;
         int a, b, r;
         switch (d->op) {
@@ -862,7 +909,7 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0, int 
                 mem_reg(&e, load_op(d->op), r, RBASE, R12);
             }
             sl->back = e.p;                                    /* the general path comes back here */
-            sl->reg = r;
+            sl->reg = (uint8_t)r;
             rwb(&e, &map, d->rd, r);
             break;
         }
@@ -887,15 +934,34 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0, int 
         }
         case DOP_BEQ: case DOP_BNE: case DOP_BLT: case DOP_BGE: case DOP_BLTU: case DOP_BGEU: {
             static const uint8_t k_cond[] = { C_EQ, C_NE, C_LT, C_GE, C_LO, C_HS };
-            const uint32_t to = pc + imm;
+            const int cond = k_cond[d->op - DOP_BEQ];
             a = rsrc(&e, &map, d->rs1, R2);
             b = rsrc(&e, &map, d->rs2, R3);
             cmp_reg(&e, a, b);
-            uint16_t *taken = bcond_later(&e);
-            exit_link(&e, &map, map.written, pc + d->len);     /* not taken */
-            bcond_patch(taken, k_cond[d->op - DOP_BEQ], e.p);
-            exit_link(&e, &map, map.written, to);              /* taken */
+            uint16_t *br = bcond_later(&e);
+            if (k + 1u < n) {                                  /* the block goes on, one way or the other: */
+                Side *sd = &sides[nsi++];                      /* out of line, the one it doesn't */
+                const int taken = pcs[k + 1] != pc + d->len;
+                sd->br = br;
+                sd->cond = (uint8_t)(taken ? cond ^ 1 : cond);
+                sd->to = taken ? pc + d->len : pc + imm;
+                sd->written = map.written;
+                sd->not_run = (uint8_t)(n - k - 1u);
+                sd->flops = (uint8_t)(flops - flops_done);
+                break;
+            }
             ended = 1;
+            if (loop) {                                        /* its next turn, if there's time for that */
+                bcond_patch(br, cond ^ 1, e.p + 5);
+                h16(&e, 0x3900u | n);                          /* SUBS r1, #n */
+                bcond_patch(bcond_later(&e), C_GE, again);
+                loop_late = bcond_later(&e);
+                exit_link(&e, &map, map.written, pc + d->len);
+                break;
+            }
+            exit_link(&e, &map, map.written, pc + d->len);     /* not taken */
+            bcond_patch(br, cond, e.p);
+            exit_link(&e, &map, map.written, pc + imm);        /* taken */
             break;
         }
         case DOP_JAL:
@@ -904,10 +970,25 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0, int 
                 mov32(&e, r, pc + d->len);
                 rwb(&e, &map, d->rd, r);
             }
-            exit_link(&e, &map, map.written, pc + imm);
+            if (k + 1u < n) break;                             /* on, at its target */
             ended = 1;
+            if (loop) {
+                h16(&e, 0x3900u | n);
+                bcond_patch(bcond_later(&e), C_GE, again);
+                loop_late = bcond_later(&e);
+                break;
+            }
+            exit_link(&e, &map, map.written, pc + imm);
             break;
         case DOP_JALR:
+            if (k + 1u < n) {                                  /* a return, to a call in this block */
+                if (d->rd != 32) {
+                    r = rdst(&map, d->rd, R2);
+                    mov32(&e, r, pc + d->len);
+                    rwb(&e, &map, d->rd, r);
+                }
+                break;
+            }
             a = rsrc(&e, &map, d->rs1, R2);                    /* rs1 before rd is written */
             add_imm(&e, R2, a, d->imm);
             bic_imm8(&e, R2, R2, 1);
@@ -1089,7 +1170,7 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0, int 
             a = rsrc(&e, &map, d->rs1, R3);
             box_reg(&e, d->rd, a);
             break;
-        default:                                               /* not reached: translatable() */
+        default:                                               /* not reached: vm_jit_translatable() */
             exit_stop(&e, &map, map.written, pc);
             ended = 1;
             break;
@@ -1103,37 +1184,42 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0, int 
                 else                                                    known &= ~(1u << w);
             }
         }
-        for (int i = ns0; i < ns; i++) {
-            stop_k[i] = (uint8_t)k; stop_pc[i] = pc; stop_flops[i] = flops - flops_done; stop_mask[i] = mask0;
-        }
-        if (nsl && slows[nsl - 1].d == NULL) {                 /* this operation's general path, for later */
-            Slow *sl = &slows[nsl - 1];
-            sl->d = d; sl->k = (uint8_t)k; sl->pc = pc; sl->mask = mask0; sl->flops = flops - flops_done;
-        }
+        for (int i = ns0; i < ns; i++) stops[i].k = (uint8_t)k;
+        if (nsl > nsl0) { slows[nsl0].d = d; slows[nsl0].k = (uint8_t)k; }   /* its general path, for later */
         flops_done += flops_of(d->op);
-        pc += d->len;
     }
-    if (!ended) exit_link(&e, &map, map.written, pc);   /* a block cut short: on to the next */
+    if (!ended) exit_link(&e, &map, map.written, pcs[n - 1] + last->len);   /* a block cut short: on to the next */
 
+    for (int i = 0; i < nsi && e.ok; i++) {    /* the exits partway */
+        const Side *sd = &sides[i];
+        bcond_patch(sd->br, sd->cond, e.p);
+        give_back(&e, sd->not_run, sd->flops);
+        exit_link(&e, &map, sd->written, sd->to);
+    }
+
+    if (loop_late && e.ok) {                   /* no time for a loop's next turn: as if it had yet to start */
+        bw_encode(loop_late, (uintptr_t)e.p);
+        flush(&e, &map, map.written);
+        uint16_t *over = e.p;
+        h32(&e, 0, 0);
+        if (e.ok) bw_encode(over, (uintptr_t)(e.p + 4));   /* past the block's words */
+    }
     const uint16_t *const about = e.p;         /* the block's words, for its stops (vm_jit_stopped) */
     uint32_t regs = flops ? STOP_FLOPS : 0;
-    int      guest[6] = { 0 };
-    for (int g = 1; g < 32; g++)
-        if (map.host[g] >= 0) { guest[map.host[g] - 4] = g; regs |= (uint32_t)g << (5 * (map.host[g] - 4)); }
+    for (int i = 0; i < 6; i++) regs |= (uint32_t)guest[i] << (5 * i);
     word(&e, pc0);
     word(&e, regs);
     if (e.ok) bcond_patch(no_time, C_MI, e.p); /* out of time: back, nothing loaded or done */
     h16(&e, 0x3100u | n);                      /* ADDS r1, #n: the count as it was */
     bl(&e, g_next);
 
-#define STOP_DATA(k_, pc_, mask_, flops_)                                       \
+#define STOP_DATA(k_)                                                           \
     do {                                                                        \
-        uint32_t w_ = (n - (k_) - 1u) | (((pc_) - pc0) >> 1) << 5;              \
-        for (int i_ = 0; i_ < 6; i_++)                                          \
-            if (guest[i_] && (((mask_) >> guest[i_]) & 1u)) w_ |= 1u << (11 + i_); \
-        if (flops) h16(&e, (flops_));                                           \
-        w_ |= (uint32_t)(e.p - about) << 17;                                    \
-        word(&e, w_);                                                           \
+        const uint32_t none_ = (k_) == NOTHING_DONE, j_ = none_ ? 0 : (k_);     \
+        if (flops) h16(&e, none_ ? 0u : at[j_].flops);                          \
+        h16(&e, ((pcs[j_] - pc0) >> 1) & 0xFFFFu);                              \
+        const uint32_t back_ = (uint32_t)(e.p - about);                         \
+        word(&e, (n - j_ - 1u) | (none_ ? 0u : (uint32_t)at[j_].written << 6) | back_ << 12); \
     } while (0)
 
     for (int i = 0; i < nsl && e.ok; i++) {    /* the loads' and stores' general paths */
@@ -1144,7 +1230,7 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0, int 
         const uint32_t sz = (d->op == DOP_FLD || d->op == DOP_FSD) ? 8u : (d->op == DOP_LW || d->op == DOP_SW ||
                             d->op == DOP_FLW || d->op == DOP_FSW) ? 4u : (d->op == DOP_LH || d->op == DOP_LHU ||
                             d->op == DOP_SH) ? 2u : 1u;
-        STOP_DATA(sl->k, sl->pc, sl->mask, sl->flops);
+        STOP_DATA(sl->k);
         if (!e.ok) break;
         if (sl->cond == ALWAYS) bw_encode(sl->br, (uintptr_t)e.p);
         else                    bcond_patch(sl->br, sl->cond, e.p);
@@ -1157,8 +1243,8 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0, int 
 
     const uint16_t *stub = NULL;               /* the other stops: that instruction in the interpreter */
     for (int i = 0; i < ns && e.ok; i++) {
-        if (!stub || stop_k[i] != stop_k[i - 1]) {             /* one stub an instruction */
-            STOP_DATA(stop_k[i], stop_pc[i], stop_mask[i], stop_flops[i]);
+        if (!stub || stops[i].k != stops[i - 1].k) {             /* one stub an instruction */
+            STOP_DATA(stops[i].k);
             stub = e.p;
             bl(&e, g_step);
         }

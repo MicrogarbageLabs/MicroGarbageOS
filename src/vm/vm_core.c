@@ -1520,14 +1520,16 @@ typedef struct {
     uint32_t pc;
     uint16_t lo;                         /* the first instruction's first halfword */
     uint16_t start;                      /* its operations: g_vmblk_ops[start..], then a DOP_END */
-    uint16_t n;                          /* how many: one an instruction */
+    uint8_t  n;                          /* how many: one an instruction */
 #if VM_JIT
+    uint8_t      native_n;               /* its translation's, which goes on past the block's end */
     uint16_t     runs;                   /* how often it ran, untranslated: it's translated at VMBLK_HOT */
     VmJitBlockFn native;                 /* its translation (vm_jit_t2.c), or NULL */
 #endif
 } Block;
 
-#define VMBLK_HOT 8u
+#define VMBLK_HOT 64u                    /* rarely run code isn't worth the translating, nor the room */
+#define VMBLK_JOIN 16u                   /* a path this long ends where another translation starts */
 
 #define VMBLK_OPS      (1u << VM_DECODE_CACHE_BITS)
 #define VMBLK_MAX      32u               /* instructions a block, at most */
@@ -1553,7 +1555,10 @@ static uint32_t g_vmblk_used, g_vmblk_blocks, g_vmblk_gen;
 
 /* Fills *d from raw: the same reading of the bits as execute_one, which
  * any form it doesn't list (or rejects) is left to. */
-static void decode(Decoded *d, uint32_t raw, uint32_t size) {
+#if defined(__GNUC__)
+__attribute__((always_inline))          /* in the block builder: it decodes a lot when blocks come and go */
+#endif
+static inline void decode(Decoded *d, uint32_t raw, uint32_t size) {
     static const uint8_t k_op_imm[8] = { DOP_ADDI, 0, DOP_SLTI, DOP_SLTIU, DOP_XORI, 0, DOP_ORI, DOP_ANDI };
     static const uint8_t k_op_i[8]   = { 0, DOP_SLL, DOP_SLT, DOP_SLTU, DOP_XOR, DOP_SRL, DOP_OR, DOP_AND };
     static const uint8_t k_op_m[8]   = { DOP_MUL, DOP_MULH, DOP_MULHSU, DOP_MULHU,
@@ -1844,7 +1849,90 @@ static int fp_dop_(VmCpu *cpu, const Decoded *d, uint32_t a) {
 #  define VM_THREADED 0
 #endif
 
+/* Decodes the instruction at p into d; its size. */
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+static inline uint32_t decode_at(Decoded *d, const uint8_t *code, uint32_t p) {
+    uint16_t h;
+    memcpy(&h, code + p, 2);
+    uint32_t raw = h, size = 2;
+    if ((h & 0x3u) == 0x3u) {
+        memcpy(&h, code + p + 2, 2);
+        raw |= (uint32_t)h << 16;
+        size = 4;
+    }
+    decode(d, raw, size);
+    return size;
+}
+
 #if VM_JIT
+/* The block at pc, or NULL if there's none (it doesn't build one). */
+static const Block *vmblk_find(const uint8_t *code, uint32_t pc) {
+    for (const Block *bk = VMBLK_HOME(pc); bk->code; ) {
+        if (bk->pc == pc && bk->code == code) return bk;
+        if (++bk == g_vmblk_index + VMBLK_IDX) bk = g_vmblk_index;
+    }
+    return NULL;
+}
+/* How often it ran, up to VMBLK_HOT. */
+static uint32_t vmblk_runs(const uint8_t *code, uint32_t pc) {
+    const Block *bk = vmblk_find(code, pc);
+    return bk ? bk->runs : 0;
+}
+
+/* What to translate for the block at pc0: it, and on past its end along
+ * the way it usually goes, so a run of short blocks is one. On past a
+ * branch ahead, to the side that ran more so far; past a jump or a call,
+ * at its target; past the return from that call. It ends where the way
+ * isn't known (another JALR), at a branch back (a loop, if that's to
+ * pc0), at code it has already, at an instruction the interpreter runs, at
+ * VM_JIT_MAX, or, once it's VMBLK_JOIN long, at a translated block (the
+ * same code again would only fill the buffer). An operation that isn't
+ * translated but doesn't end a block (a division) keeps that block, and
+ * so the rest, out of it. */
+static Decoded  g_path_ops[VM_JIT_MAX];
+static uint32_t g_path_pcs[VM_JIT_MAX];
+static uint32_t vmblk_path(const uint8_t *code, uint32_t fetch_max, uint32_t pc0) {
+    uint32_t n = 0, whole = 0, p = pc0;  /* whole: up to the last branch or jump it went past */
+    uint32_t ret_reg = 0, ret_pc = 0;    /* the register that holds the last call's return address, or 0 */
+    while (n < VM_JIT_MAX) {
+        if ((p & 0xC0000001u) || p > fetch_max || p - pc0 + 0xFFFEu > 0x1FFFCu) break;
+        uint32_t k = 0;
+        while (k < n && g_path_pcs[k] != p) k++;
+        if (k < n) break;                /* been here */
+        if (n == whole && n >= VMBLK_JOIN) {
+            const Block *bk = vmblk_find(code, p);
+            if (bk && bk->native) break;
+        }
+        Decoded *const d = &g_path_ops[n];
+        const uint32_t next = p + decode_at(d, code, p);
+        g_path_pcs[n++] = p;
+        if (d->op == DOP_SLOW) break;
+        if (!vm_jit_translatable(d)) return whole;
+        if (d->op >= DOP_BEQ && d->op <= DOP_BGEU) {
+            const uint32_t to = p + (uint32_t)d->imm;
+            if (to <= p) break;
+            p = vmblk_runs(code, to) > vmblk_runs(code, next) ? to : next;
+            whole = n;
+        } else if (d->op == DOP_JAL) {
+            p += (uint32_t)d->imm;
+            if (d->rd != 32) { ret_reg = d->rd; ret_pc = next; }
+            if (p == pc0) break;
+            whole = n;
+        } else if (d->op == DOP_JALR) {
+            if (!ret_reg || d->rs1 != ret_reg || d->imm != 0) break;
+            p = ret_pc;
+            if (d->rd != 32) { ret_reg = d->rd; ret_pc = next; }
+            whole = n;
+        } else {
+            if (ret_reg && vm_jit_writes(d) == ret_reg) ret_reg = 0;
+            p = next;
+        }
+    }
+    return n;
+}
+
 /* Translates bk, now that it's hot. When the current chunk of the code
  * buffer is too full for it, the oldest chunk's translations go (the
  * blocks stay, and are translated again if they heat up again), and the
@@ -1852,9 +1940,11 @@ static int fp_dop_(VmCpu *cpu, const Decoded *d, uint32_t a) {
 #  if defined(__GNUC__)
 __attribute__((noinline))
 #  endif
-static void vmblk_translate(Block *bk) {
+static void vmblk_translate(Block *bk, uint32_t fetch_max) {
     int full;
-    bk->native = vm_jit_translate(&g_vmblk_ops[bk->start], bk->n, bk->pc, &full);
+    const uint32_t n = vmblk_path(bk->code, fetch_max, bk->pc);
+    bk->native_n = (uint8_t)n;
+    bk->native = vm_jit_translate(g_path_ops, g_path_pcs, n, &full);
     if (!bk->native && full) {
         uintptr_t lo, hi;
         vm_jit_next_chunk(&lo, &hi);
@@ -1862,7 +1952,7 @@ static void vmblk_translate(Block *bk) {
             Block *b = &g_vmblk_index[i];
             if ((uintptr_t)b->native >= lo && (uintptr_t)b->native < hi) { b->native = NULL; b->runs = 0; }
         }
-        bk->native = vm_jit_translate(&g_vmblk_ops[bk->start], bk->n, bk->pc, &full);
+        bk->native = vm_jit_translate(g_path_ops, g_path_pcs, n, &full);
     }
     bk->runs = VMBLK_HOT;                /* tried: not again until its code goes */
 }
@@ -1896,17 +1986,8 @@ static Block *vmblk_build(Block *bk, const uint8_t *code, uint32_t fetch_max,
     Decoded *const ops = &g_vmblk_ops[g_vmblk_used];
     uint32_t n = 0, p = pc;
     do {
-        uint16_t h;
-        memcpy(&h, code + p, 2);
-        uint32_t raw = h, size = 2;
-        if ((h & 0x3u) == 0x3u) {
-            memcpy(&h, code + p + 2, 2);
-            raw |= (uint32_t)h << 16;
-            size = 4;
-        }
         Decoded *d = &ops[n++];
-        decode(d, raw, size);
-        p += size;
+        p += decode_at(d, code, p);
         if (d->op == DOP_SLOW || (d->op >= DOP_BEQ && d->op <= DOP_JALR)) break;
     } while (n < VMBLK_MAX && !(p & 0xC0000001u) && p <= fetch_max);
     memset(&ops[n], 0, sizeof ops[n]);
@@ -1915,7 +1996,7 @@ static Block *vmblk_build(Block *bk, const uint8_t *code, uint32_t fetch_max,
     bk->pc    = pc;
     bk->lo    = lo;
     bk->start = (uint16_t)g_vmblk_used;
-    bk->n     = (uint16_t)n;
+    bk->n     = (uint8_t)n;
 #if VM_JIT
     bk->runs   = 0;
     bk->native = NULL;
@@ -2050,16 +2131,22 @@ lookup:
          * Stepping into it would start the next slice partway in, at a PC
          * that's no block's start: a new block from there for each slice,
          * filling the cache, whose flush takes every translation with it.
-         * A slice shorter than its first block steps. */
-        if (budget - steps < bk->n) {
+         * A slice shorter than its first block steps. A translation may
+         * go on past the block's end: a slice that's too short for it ends
+         * here too, or else the block itself is interpreted. */
+        uint32_t need = bk->n;
+#if VM_JIT
+        if (!exact && steps && bk->native && bk->native_n > need) need = bk->native_n;
+#endif
+        if (budget - steps < need) {
             if (!exact && steps) goto out;
             goto single;
         }
         b0 = d = &g_vmblk_ops[bk->start];
 #if VM_JIT
         if (!bk->native && bk->runs < VMBLK_HOT && ++bk->runs == VMBLK_HOT && vm_jit_enabled())
-            vmblk_translate(bk);
-        if (bk->native) {                /* translated: it, and the blocks it chains to */
+            vmblk_translate(bk, fetch_max);
+        if (bk->native && budget - steps >= bk->native_n) {   /* translated: it, and the blocks it chains to */
             jc.left = (int32_t)(budget - steps);
             uint64_t r = vm_jit_run(bk->native, x, &jc);
             uint32_t what = (uint32_t)(r >> 32);

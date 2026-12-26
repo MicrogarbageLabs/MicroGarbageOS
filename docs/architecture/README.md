@@ -102,7 +102,8 @@ How `vm_step` runs instructions:
 - **Interpreting:** a block runs one handler per instruction, with no fetch
   or lookup between instructions.
 - **Translating:** with the translator (`VM_JIT`, on the M7 build), a block
-  becomes Thumb-2 code on its 8th run. Translated blocks branch straight to
+  becomes Thumb-2 code on its 64th run, and that goes on past the block's
+  end along the likelier side of each branch. Translated blocks branch straight to
   each other, and each takes its instruction count off a shared counter as
   it starts, which keeps time slices exact.
 - **Falling back:** anything the translator doesn't handle returns to the
@@ -110,7 +111,7 @@ How `vm_step` runs instructions:
   division, a float operation or a system call. So results and traps are
   always the interpreter's.
 
-On the M7, CoreMark in a VM scores 211 with the translator, against 56.7
+On the M7, CoreMark in a VM scores 554 with the translator, against 56.7
 interpreted and 1,867 native.
 
 ## 6. A scheduling round

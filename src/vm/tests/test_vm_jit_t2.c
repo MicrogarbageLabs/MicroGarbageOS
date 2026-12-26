@@ -41,6 +41,13 @@ static uint8_t *buffer(void) {
 
 #define OP(o, d_, s1, s2, i) { .op = o, .rd = d_, .rs1 = s1, .rs2 = s2, .imm = i, .len = 4 }
 
+/* Straight-line code at pc: each operation's PC, four bytes on */
+static VmJitBlockFn translate(const Decoded *ops, uint32_t n, uint32_t pc, int *full) {
+    uint32_t pcs[VM_JIT_MAX];
+    for (uint32_t i = 0; i < n; i++) pcs[i] = pc + 4u * i;
+    return vm_jit_translate(ops, pcs, n, full);
+}
+
 /* A block's linkable exit to pc: a BL, and pc in the word after it */
 static uint16_t *find_exit(VmJitBlockFn f, uint32_t pc) {
     uint16_t *h = (uint16_t *)((uintptr_t)f & ~(uintptr_t)1);
@@ -59,15 +66,15 @@ static uint8_t *setup(void) {
 
 HXTEST(evicting_a_chunk_puts_back_the_exits_linked_into_it) {
     if (!setup()) return;
-    const Decoded blk[] = { OP(DOP_ADDI, 10, 10, 0, 1), OP(DOP_JAL, 32, 0, 0, -4) };
+    const Decoded blk[] = { OP(DOP_ADDI, 10, 10, 0, 1), OP(DOP_JAL, 32, 0, 0, 0x100) };
     int full;
     uintptr_t lo, hi;
-    VmJitBlockFn a = vm_jit_translate(blk, 2, 0x100, &full);         /* chunk 0 */
+    VmJitBlockFn a = translate(blk, 2, 0x100, &full);         /* chunk 0 */
     HXREQUIRE(a != NULL);
     vm_jit_next_chunk(&lo, &hi);                                      /* chunk 1 */
-    VmJitBlockFn b = vm_jit_translate(blk, 2, 0x200, &full);
+    VmJitBlockFn b = translate(blk, 2, 0x200, &full);
     HXREQUIRE(b != NULL);
-    uint16_t *exit = find_exit(b, 0x200);                             /* its JAL's, back to 0x200 */
+    uint16_t *exit = find_exit(b, 0x304);                             /* its JAL's */
     HXREQUIRE(exit != NULL);
     const uint16_t o0 = exit[0], o1 = exit[1];
     vm_jit_link((uint32_t)(uintptr_t)exit, a);
@@ -101,7 +108,7 @@ HXTEST(a_full_chunk_says_so_and_writes_nothing_past_the_buffer) {
     uintptr_t lo, hi;
     for (int lap = 0; lap < 12; lap++) {              /* round the chunks three times, each filled */
         for (int n = 1; n <= 32; n++) {               /* every length, so the last one ends anywhere */
-            VmJitBlockFn f = vm_jit_translate(big + 32 - n, (uint32_t)n, 0x400, &full);
+            VmJitBlockFn f = translate(big + 32 - n, (uint32_t)n, 0x400, &full);
             if (f) made++;
             else HXREQUIRE(full);
         }
@@ -115,7 +122,7 @@ HXTEST(a_reset_forgets_the_links_and_the_table) {
     if (!setup()) return;
     const Decoded blk[] = { OP(DOP_ADDI, 10, 10, 0, 1), OP(DOP_JAL, 32, 0, 0, -4) };
     int full;
-    VmJitBlockFn a = vm_jit_translate(blk, 2, 0x100, &full);
+    VmJitBlockFn a = translate(blk, 2, 0x100, &full);
     HXREQUIRE(a != NULL);
     vm_jit_target(0x100, a);
     uint32_t epoch = vm_jit_epoch();
@@ -142,8 +149,8 @@ HXTEST(a_stop_puts_back_the_registers_the_count_and_the_flops) {
         OP(DOP_JAL, 32, 0, 0, 8),
     };
     int full;
-    HXREQUIRE(vm_jit_translate(blk, 7, 0x12340, &full) != NULL);
-    VmJitBlockFn next = vm_jit_translate(blk, 7, 0x300, &full);
+    HXREQUIRE(translate(blk, 7, 0x12340, &full) != NULL);
+    VmJitBlockFn next = translate(blk, 7, 0x300, &full);
     HXREQUIRE(next != NULL);
     uint32_t x[33];
     for (uint32_t i = 0; i < 33; i++) x[i] = 1000 + i;
@@ -162,8 +169,8 @@ HXTEST(out_of_time_goes_on_at_the_blocks_start) {
     if (!setup()) return;
     const Decoded blk[] = { OP(DOP_ADDI, 10, 10, 0, 1), OP(DOP_JAL, 32, 0, 0, -4) };   /* no stops: it ends with that */
     int full;
-    HXREQUIRE(vm_jit_translate(blk, 2, 0x12340, &full) != NULL);
-    VmJitBlockFn next = vm_jit_translate(blk, 2, 0x300, &full);
+    HXREQUIRE(translate(blk, 2, 0x12340, &full) != NULL);
+    VmJitBlockFn next = translate(blk, 2, 0x300, &full);
     HXREQUIRE(next != NULL);
     uint32_t x[33] = { 0 };
     VmJitCtx ctx;
@@ -171,6 +178,63 @@ HXTEST(out_of_time_goes_on_at_the_blocks_start) {
     ctx.left = 1;
     HXREQUIRE_EQ_INT(0x12340, (int)vm_jit_stopped(last_bl(next), VM_JIT_NEXT, x, &ctx));
     HXREQUIRE_EQ_INT(1, ctx.left);
+}
+
+HXTEST(a_path_goes_on_past_a_branch_and_leaves_by_the_other_side) {
+    if (!setup()) return;
+    const Decoded ops[] = {
+        OP(DOP_ADDI, 10, 10, 0, 1), OP(DOP_BEQ, 0, 10, 11, 0x40), OP(DOP_BNE, 0, 10, 12, 0x80),
+        OP(DOP_ADDI, 10, 10, 0, 1), OP(DOP_JAL, 32, 0, 0, 0x20),
+    };
+    const uint32_t pcs[] = { 0x1000, 0x1004, 0x1008, 0x1088, 0x108C };   /* the BEQ not taken, the BNE taken */
+    int full;
+    VmJitBlockFn f = vm_jit_translate(ops, pcs, 5, &full);
+    HXREQUIRE(f != NULL);
+    HXREQUIRE(find_exit(f, 0x1044) != NULL);          /* the BEQ's target */
+    HXREQUIRE(find_exit(f, 0x1008) == NULL);
+    HXREQUIRE(find_exit(f, 0x100C) != NULL);          /* past the BNE */
+    HXREQUIRE(find_exit(f, 0x1088) == NULL);
+    HXREQUIRE(find_exit(f, 0x10AC) != NULL);          /* the end */
+}
+
+HXTEST(a_loop_has_no_exit_to_its_own_start) {
+    if (!setup()) return;
+    const Decoded ops[] = { OP(DOP_ADDI, 10, 10, 0, 1), OP(DOP_BNE, 0, 10, 11, -4) };
+    int full;
+    VmJitBlockFn f = translate(ops, 2, 0x1000, &full);
+    HXREQUIRE(f != NULL);
+    HXREQUIRE(find_exit(f, 0x1000) == NULL);
+    HXREQUIRE(find_exit(f, 0x1008) != NULL);
+}
+
+HXTEST(a_stop_in_a_loop_puts_back_every_register_it_writes) {
+    if (!setup()) return;
+    /* x11 is written after the store, but may have been in the turn before;
+     * the store is below the block's start, where a jump went */
+    const Decoded ops[] = {
+        OP(DOP_ADDI, 10, 10, 0, 1), OP(DOP_JAL, 32, 0, 0, -0x404), OP(DOP_SW, 0, 10, 10, 0),
+        OP(DOP_ADDI, 11, 11, 0, 1), OP(DOP_BNE, 0, 10, 11, 0x3F8),
+    };
+    const uint32_t pcs[] = { 0x12340, 0x12344, 0x11F40, 0x11F44, 0x11F48 };
+    int full;
+    HXREQUIRE_EQ_INT(0x12340, (int)(pcs[4] + 0x3F8));
+    VmJitBlockFn f = vm_jit_translate(ops, pcs, 5, &full);
+    HXREQUIRE(f != NULL);
+    VmJitBlockFn next = translate(ops, 1, 0x300, &full);
+    HXREQUIRE(next != NULL);
+    /* its last BL is the store's general path's, to the shared check */
+    const uint16_t *h = (const uint16_t *)((uintptr_t)next & ~(uintptr_t)1), *bl = NULL;
+    for (const uint16_t *q = h - 2; q > h - 12 && !bl; q--)
+        if ((q[0] & 0xF800u) == 0xF000u && (q[1] & 0xD000u) == 0xD000u) bl = q;
+    HXREQUIRE(bl != NULL);
+    uint32_t x[33];
+    for (uint32_t i = 0; i < 33; i++) x[i] = 1000 + i;
+    VmJitCtx ctx;
+    memset(&ctx, 0, sizeof ctx);
+    for (uint32_t i = 0; i < 6; i++) ctx.host[i] = 77;
+    HXREQUIRE_EQ_INT(0x11F40, (int)vm_jit_stopped((uintptr_t)(bl + 2) | 1u, VM_JIT_STEP, x, &ctx));
+    HXREQUIRE_EQ_INT(3, ctx.left);
+    for (int i = 0; i < 33; i++) HXREQUIRE_EQ_INT(i == 10 || i == 11 ? 77 : 1000 + i, (int)x[i]);
 }
 
 HXTESTS_MAIN()
