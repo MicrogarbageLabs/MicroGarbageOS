@@ -624,7 +624,7 @@ typedef struct {
 
 static const char *g_builtins[] = {
     "help", "pwd", "ls", "cd", "mkdir", "rmdir", "rm", "touch",
-    "cat", "write", "cp", "mv", "run", "history", "meminfo",
+    "cat", "write", "cp", "mv", "find", "run", "history", "meminfo",
     "exit", "quit",
     /* NULL terminator */
     (const char *)0
@@ -1254,6 +1254,8 @@ static void cmd_help(void) {
     putln("  write <path> <text>  write text to file (truncating)");
     putln("  cp [-r] <src> <dst>  copy file, or dir with -r");
     putln("  mv <src> <dst>       move/rename file or dir");
+    putln("  find [path] [-name|-iname <pat>] [-type f|d]");
+    putln("                       list paths under path that match");
     putln("  run <path>           explicitly load and execute an ELF");
     putln("  <path>               same as run; e.g. /host/snake.elf");
     putln("  /builtin/<name>      explicit builtin form; ls /builtin lists them");
@@ -1808,6 +1810,112 @@ static void ls_recursive(const char *path) {
     ls_tree(0);
 }
 
+/* ---- find --------------------------------------------------- */
+
+static char lower_c(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
+
+/* Shell-style wildcard match: '*' any run, '?' one byte, the rest
+ * literal. Iterative, backtracking to the last '*' only. */
+static int wild_match(const char *pat, const char *s, int fold) {
+    const char *star = 0, *resume = 0;
+    while (*s) {
+        if (*pat == '*') { star = ++pat; resume = s; continue; }
+        if (*pat && (*pat == '?' ||
+                     (fold ? lower_c(*pat) == lower_c(*s) : *pat == *s))) {
+            pat++; s++;
+            continue;
+        }
+        if (!star) return 0;
+        pat = star;
+        s = ++resume;
+    }
+    while (*pat == '*') pat++;
+    return *pat == '\0';
+}
+
+typedef struct {
+    const char *pat;    /* NULL: every name */
+    int fold;           /* -iname */
+    int type;           /* 0 any, 'f' files, 'd' directories */
+} FindOpts;
+
+static const char *last_name(const char *path) {
+    unsigned n = slen(path);
+    while (n > 1 && path[n - 1] == '/') n--;
+    unsigned i = n;
+    while (i > 0 && path[i - 1] != '/') i--;
+    return path + i;          /* may run on to a trailing '/', fine for "/" */
+}
+
+static void find_report(const char *path, const char *name, int is_dir,
+                        FindOpts *o) {
+    if (o->type == 'f' && is_dir) return;
+    if (o->type == 'd' && !is_dir) return;
+    if (o->pat && !wild_match(o->pat, name, o->fold)) return;
+    putln(path);
+}
+
+/* Every entry under g_tsrc, depth first. */
+static void find_tree(unsigned depth, FindOpts *o) {
+    if (depth >= TREE_DEPTH_MAX) {
+        puts_("find: too deep, skipping "); putln(g_tsrc);
+        return;
+    }
+    if (is_builtin_dir(g_tsrc)) return;
+    Dirent de;
+    for (unsigned i = 0; ; i++) {
+        int r = nth_entry(g_tsrc, i, &de);
+        if (r != 0) {
+            if (r < 0) { puts_("find: "); perror_(g_tsrc, r); }
+            return;
+        }
+        int l = path_push(g_tsrc, de.name);
+        if (l < 0) { puts_("find: path too long under "); putln(g_tsrc); continue; }
+        find_report(g_tsrc, de.name, de.type == DT_DIR, o);
+        if (de.type == DT_DIR) find_tree(depth + 1, o);
+        g_tsrc[l] = '\0';
+    }
+}
+
+/* find [path] [-name pat | -iname pat] [-type f|d]
+ *
+ * Prints the path, and every path under it, that matches: -name by a
+ * shell wildcard on the last name ('*', '?'), -iname ignoring ASCII
+ * case, -type f or d for files or directories only. The path
+ * defaults to the current directory. */
+static void cmd_find(int argc, char **argv) {
+    FindOpts o = { 0, 0, 0 };
+    const char *start = ".";
+    int i = 1;
+    if (i < argc && argv[i][0] != '-') start = argv[i++];
+    for (; i < argc; i++) {
+        if ((scmp(argv[i], "-name") == 0 || scmp(argv[i], "-iname") == 0) && i + 1 < argc) {
+            o.fold = (argv[i][1] == 'i');
+            o.pat = argv[++i];
+        } else if (scmp(argv[i], "-type") == 0 && i + 1 < argc &&
+                   (argv[i + 1][0] == 'f' || argv[i + 1][0] == 'd') &&
+                   argv[i + 1][1] == '\0') {
+            o.type = argv[++i][0];
+        } else {
+            putln("find: usage: find [path] [-name|-iname <pat>] [-type f|d]");
+            return;
+        }
+    }
+
+    char path[PATH_CAP];
+    if (resolve_path(start, path) != 0) { putln("find: path too long"); return; }
+    if (is_dir_path(path) || is_builtin_dir(path)) {
+        find_report(path, last_name(path), 1, &o);
+        scpy(g_tsrc, path, PATH_CAP);
+        find_tree(0, &o);
+        return;
+    }
+    int fd = sys_openat(AT_FDCWD, path, O_RDONLY, 0);
+    if (fd < 0) { perror_("find", fd); return; }
+    sys_close(fd);
+    find_report(path, last_name(path), 0, &o);
+}
+
 /* rm -r: remove directory path as a tree; says what failed. */
 static int remove_tree_report(const char *path) {
     if (path[0] == '/' && path[1] == '\0') {
@@ -2128,6 +2236,7 @@ static void dispatch(char *line) {
     else if (scmp(argv[0], "write") == 0) cmd_write(argc, argv);
     else if (scmp(argv[0], "cp")    == 0) cmd_cp(argc, argv);
     else if (scmp(argv[0], "mv")    == 0) cmd_mv(argc, argv);
+    else if (scmp(argv[0], "find")  == 0) cmd_find(argc, argv);
     else if (scmp(argv[0], "run")   == 0) cmd_run(argc, argv);
     else if (scmp(argv[0], "history") == 0) cmd_history();
     else if (scmp(argv[0], "meminfo") == 0) cmd_meminfo();
