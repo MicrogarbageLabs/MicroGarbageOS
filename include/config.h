@@ -50,12 +50,19 @@
 #endif
 
 /* ------------------------------------------------------------
- *  The interpreter's decode cache
+ *  The interpreter's block cache
  *
- *  VM_DECODE_CACHE_BITS: the log2 of its entries, 12 bytes each
- *  (src/vm/vm_core.c). 10 by default under the cooperative
- *  scheduler: 1024 entries, 12 KB, shared by every VM. 0 turns it
- *  off, as it always is under the preemptive one.
+ *  VM_DECODE_CACHE_BITS: the log2 of how many decoded instructions it
+ *  holds, 12 bytes each, in basic blocks (src/vm/vm_core.c), with an
+ *  index of half as many blocks (16 bytes each on a 32-bit host, 24 on
+ *  a 64-bit one): 20 bytes an instruction on a microcontroller. Shared
+ *  by every VM. Under the cooperative scheduler, 10 by default without
+ *  GARBAGE_HOSTED (1024 instructions, 20 KB) and 13 with it (8192, for
+ *  a PC: enough for all of CoreMark's). A program whose busy code
+ *  outgrows it has blocks decoded again, which costs little on a
+ *  Cortex-M7 (CoreMark there: 49.6 at 10, 51.8 at 12) and more on a PC.
+ *  7 to 16, or 0 to turn it off, as it always is under the preemptive
+ *  one.
  *
  *  VM_FPU_FAST_PATH: the F and D extensions' common instructions
  *  (loads and stores, arithmetic, fused multiply-adds, sign

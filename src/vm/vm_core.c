@@ -40,6 +40,7 @@
 
 void vm_init(VmCpu *cpu, uint16_t vm_id) {
     if (!cpu) return;
+    vm_code_changed();
     memset(cpu, 0, sizeof(*cpu));
     cpu->vm_id = vm_id;
     /* 0 is a valid vm_id, so the "not waiting on a child" sentinel
@@ -49,6 +50,7 @@ void vm_init(VmCpu *cpu, uint16_t vm_id) {
 
 void vm_reset(VmCpu *cpu) {
     if (!cpu) return;
+    vm_code_changed();
 
     VmRegion saved_regions[VM_REGION_COUNT];
     VmRegion saved_l2 = cpu->l2_shared;
@@ -1446,31 +1448,48 @@ illegal:
 }
 
 /* ============================================================
- *  The decode cache
+ *  The block cache
  *
  *  Decoding is most of an instruction's cost: a compressed one is
  *  expanded first, then the opcode, funct3 and funct7 each pick a
  *  branch, and the immediate is reassembled from its scattered bits.
  *  So the common instructions are decoded once, into a flat operation
- *  and the fields it needs, and kept in a small direct-mapped table
- *  indexed by the PC. Each entry's tag is the instruction's own bits:
- *  the decode depends on nothing else, so an entry is right for any VM
- *  and any PC whose instruction has those bits, and code that changes
- *  (a VM loaded where another was) just misses. Nothing to invalidate.
+ *  and the fields it needs, and kept.
+ *
+ *  They're kept by basic block: a run of instructions from one PC to
+ *  the first branch, jump, or instruction the table leaves to
+ *  execute_one (or 32 instructions, or the code region's end). Its
+ *  operations sit in a row, so the interpreter goes from one to the
+ *  next with no fetch, no lookup and no budget check: those happen
+ *  once a block. A block is found by its PC through a two-way
+ *  set-associative index; an operation's destination register x0 is decoded as 32
+ *  (VmCpu's regs[32]), so x0 needs no zeroing after every instruction.
+ *
+ *  Blocks come only from the code region, which the guest can't write,
+ *  so they can't go stale while a VM runs. Code that changes under one
+ *  is the host's doing (a program loaded where another was):
+ *  vm_code_changed() throws them all away, and vm_init, vm_reset and
+ *  the loader call it. The key is the code region's base and the PC,
+ *  and each entry checks its first instruction's first halfword too,
+ *  as a cheap net under that. Code anywhere else (the slow path's
+ *  fetch reads any region) runs through execute_one, an instruction at
+ *  a time, as does whatever's left of a budget too short for a block.
  *
  *  What the table doesn't speed up (CSRs, FENCE, ECALL, EBREAK, and
  *  anything illegal) decodes to DOP_SLOW, which runs execute_one as
  *  before: one implementation of those, and of every trap's details.
  *
- *  One table for every VM, so the cooperative scheduler only: under
- *  the preemptive one, VMs step on threads of their own, and an entry
- *  half-written when one was preempted would run the wrong
- *  instruction. VM_DECODE_CACHE_BITS 0 turns it off.
+ *  One cache for every VM, so the cooperative scheduler only: under
+ *  the preemptive one, VMs step on threads of their own, and a block
+ *  half-built when one was preempted would run the wrong instructions.
+ *  VM_DECODE_CACHE_BITS 0 turns it off.
  * ============================================================ */
 
 #ifndef VM_DECODE_CACHE_BITS
-#  if GARBAGE_SCHED_MODE == GARBAGE_SCHED_COOPERATIVE
-#    define VM_DECODE_CACHE_BITS 10      /* 1024 entries, 12 KB */
+#  if GARBAGE_SCHED_MODE == GARBAGE_SCHED_COOPERATIVE && GARBAGE_HOSTED
+#    define VM_DECODE_CACHE_BITS 13      /* a PC: 8192 operations, CoreMark's all */
+#  elif GARBAGE_SCHED_MODE == GARBAGE_SCHED_COOPERATIVE
+#    define VM_DECODE_CACHE_BITS 10      /* 1024 operations and 512 blocks' index: 20 KB */
 #  else
 #    define VM_DECODE_CACHE_BITS 0
 #  endif
@@ -1498,6 +1517,7 @@ enum {
     DOP_SB, DOP_SH, DOP_SW,
     DOP_BEQ, DOP_BNE, DOP_BLT, DOP_BGE, DOP_BLTU, DOP_BGEU,
     DOP_JAL, DOP_JALR,
+    DOP_END,                                             /* a block's end: on to the next */
     DOP_FLW, DOP_FLD, DOP_FSW, DOP_FSD,
     DOP_FADD_S, DOP_FSUB_S, DOP_FMUL_S, DOP_FDIV_S,      /* FOP_ADD.. order; imm: the rm field */
     DOP_FADD_D, DOP_FSUB_D, DOP_FMUL_D, DOP_FDIV_D,
@@ -1511,13 +1531,36 @@ enum {
 };
 
 typedef struct {
-    uint32_t raw;                        /* the tag: the instruction's bits (16 of them if compressed) */
-    int32_t  imm;                        /* the immediate, or the shift amount */
-    uint8_t  op, rd, rs1, rs2;
+    int32_t  imm;                        /* the immediate or shift amount; DOP_SLOW's: the instruction's bits */
+    uint8_t  op, rd, rs1, rs2;           /* rd: 32 where an integer op writes x0 */
+    uint8_t  len;                        /* the instruction's size: 2 or 4 */
 } Decoded;
 
-#define DCACHE_SIZE (1u << VM_DECODE_CACHE_BITS)
-static Decoded g_dcache[DCACHE_SIZE];
+typedef struct {
+    const uint8_t *code;                 /* the key: the code region's base, and the PC */
+    uint32_t pc;
+    uint16_t lo;                         /* the first instruction's first halfword */
+    uint16_t start;                      /* its operations: g_vmblk_ops[start..], then a DOP_END */
+    uint16_t n;                          /* how many: one an instruction */
+} Block;
+
+#define VMBLK_OPS      (1u << VM_DECODE_CACHE_BITS)
+#define VMBLK_MAX      32u               /* instructions a block, at most */
+#define VMBLK_SET_BITS (VM_DECODE_CACHE_BITS - 2)
+#define VMBLK_IDX      (2u << VMBLK_SET_BITS)    /* two ways a set */
+#define VMBLK_SET(pc)  (&g_vmblk_index[2u * ((((pc) >> 1) * 0x9E3779B1u) >> (32 - VMBLK_SET_BITS))])
+#if VM_DECODE_CACHE_BITS < 7 || VM_DECODE_CACHE_BITS > 16
+#  error "VM_DECODE_CACHE_BITS: 0 (off), or 7 to 16"
+#endif
+/* Bumped whenever some VM's code may have changed; the block cache
+ * (run_cached) starts over when it sees a new value. */
+static uint32_t g_code_gen;
+
+void vm_code_changed(void) { g_code_gen++; }
+
+static Decoded  g_vmblk_ops[VMBLK_OPS];  /* the blocks' operations, in the order they were decoded */
+static Block    g_vmblk_index[VMBLK_IDX];
+static uint32_t g_vmblk_used, g_vmblk_gen;
 
 /* Fills *d from raw: the same reading of the bits as execute_one, which
  * any form it doesn't list (or rejects) is left to. */
@@ -1531,8 +1574,10 @@ static void decode(Decoded *d, uint32_t raw, uint32_t size) {
     static const uint8_t k_branch[8] = { DOP_BEQ, DOP_BNE, 0, 0, DOP_BLT, DOP_BGE, DOP_BLTU, DOP_BGEU };
 
     uint32_t insn = raw;
-    d->raw = raw;
     d->op  = DOP_SLOW;
+    d->imm = (int32_t)raw;
+    d->len = (uint8_t)size;
+    d->rd  = d->rs1 = d->rs2 = 0;
     if (size == 2) {
         insn = expand_compressed((uint16_t)raw);
         if (insn == 0) return;
@@ -1604,8 +1649,9 @@ static void decode(Decoded *d, uint32_t raw, uint32_t size) {
     default: break;
     }
     d->op  = op;
-    d->imm = imm;
+    d->imm = op == DOP_SLOW ? (int32_t)raw : imm;
     d->rd  = (uint8_t)rd_of(insn);
+    if (d->rd == 0 && op != DOP_SLOW && op < DOP_FLW) d->rd = 32;   /* x0's writes go to regs[32] */
     d->rs1 = (uint8_t)rs1_of(insn);
     d->rs2 = (uint8_t)rs2_of(insn);
 }
@@ -1630,10 +1676,12 @@ static int fp_dop_(VmCpu *cpu, const Decoded *d, uint32_t a);
 #if defined(__GNUC__)
 __attribute__((noinline))
 #endif
-static bool fp_dop(VmCpu *cpu, const Decoded *d, uint32_t insn, uint32_t size) {
+static bool fp_dop(VmCpu *cpu, const Decoded *d) {
     int r = fp_dop_(cpu, d, cpu->regs[d->rs1]);
-    if (r > 0) { cpu->pc += size; return true; }
+    if (r > 0) { cpu->pc += d->len; return true; }
     if (r == 0) return false;
+    uint32_t insn, size;                       /* rare: fetched again, for execute_one */
+    if (!fetch_instruction(cpu, &insn, &size)) return false;
     return execute_one(cpu, insn, size);
 }
 
@@ -1782,7 +1830,7 @@ static int fp_dop_(VmCpu *cpu, const Decoded *d, uint32_t a) {
 }
 #endif
 
-/* vm_step's loop with the decode cache: execute_one's semantics, traps
+/* vm_step's loop with the block cache: execute_one's semantics, traps
  * included, for the decoded instructions, and execute_one itself for
  * the rest. Runs up to budget instructions; *out_steps says how many
  * retired. True if the budget ran out, false at a trap (ECALL
@@ -1806,6 +1854,55 @@ static int fp_dop_(VmCpu *cpu, const Decoded *d, uint32_t a) {
 #  define VM_THREADED 0
 #endif
 
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void vmblk_flush(void) {
+    memset(g_vmblk_index, 0, sizeof g_vmblk_index);
+    g_vmblk_used = 0;
+}
+
+/* Decodes the block at pc into its index set's first way, the first
+ * way's block moving to the second (so two blocks whose PCs share a set
+ * both stay), and returns it. pc is fetchable (in the code region, with
+ * room for a whole instruction: the caller checked), and lo is its first
+ * halfword. When the operations' pool is too full for another block, it
+ * starts over. */
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static Block *vmblk_build(Block *set, const uint8_t *code, uint32_t fetch_max,
+                          uint32_t pc, uint16_t lo) {
+    if (g_vmblk_used > VMBLK_OPS - (VMBLK_MAX + 1u)) vmblk_flush();
+    set[1] = set[0];
+    Block *const bk = &set[0];
+    Decoded *const ops = &g_vmblk_ops[g_vmblk_used];
+    uint32_t n = 0, p = pc;
+    do {
+        uint16_t h;
+        memcpy(&h, code + p, 2);
+        uint32_t raw = h, size = 2;
+        if ((h & 0x3u) == 0x3u) {
+            memcpy(&h, code + p + 2, 2);
+            raw |= (uint32_t)h << 16;
+            size = 4;
+        }
+        Decoded *d = &ops[n++];
+        decode(d, raw, size);
+        p += size;
+        if (d->op == DOP_SLOW || (d->op >= DOP_BEQ && d->op <= DOP_JALR)) break;
+    } while (n < VMBLK_MAX && !(p & 0xC0000001u) && p <= fetch_max);
+    memset(&ops[n], 0, sizeof ops[n]);
+    ops[n].op = DOP_END;
+    bk->code  = code;
+    bk->pc    = pc;
+    bk->lo    = lo;
+    bk->start = (uint16_t)g_vmblk_used;
+    bk->n     = (uint16_t)n;
+    g_vmblk_used += n + 1u;
+    return bk;
+}
+
 static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
     uint32_t *const x = cpu->regs;
     const uint8_t *const code = cpu->regions[VM_REGION_CODE].base;
@@ -1813,39 +1910,23 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
     const bool     fetch_ok   = code && code_len >= 4;
     const uint32_t fetch_max  = fetch_ok ? code_len - 4 : 0;
     const uint64_t retired0   = cpu->instructions_retired;
-    uint32_t pc = cpu->pc, steps = 0;
+    uint32_t pc = cpu->pc, steps = 0;   /* steps: retired before this block */
     uint32_t insn, size, rd, imm, a, b;
-    const Decoded *d;
+    const Decoded *d = NULL, *b0 = NULL; /* the operation, and its block's first */
     bool expired = true;
+
+    if (g_vmblk_gen != g_code_gen) {
+        vmblk_flush();
+        g_vmblk_gen = g_code_gen;
+    }
 
 #define SYNC()  (cpu->pc = pc)
 #define TRAP()  do { expired = false; goto out; } while (0)
-#define FAULT() do { cpu->trap_count++; TRAP(); } while (0)
-
-    /* Fetches and decodes the instruction at pc into insn, size, d, rd,
-     * imm, a and b; on a fetch fault, leaves. */
-#define FETCH_DECODE()                                                      \
+    /* A trap at the operation d: those before it in the block retired. */
+#define FAULT() do { steps += (uint32_t)(d - b0); cpu->trap_count++; TRAP(); } while (0)
+#define LOAD_OP()                                                           \
     do {                                                                    \
-        if (fetch_ok && !(pc & 0xC0000001u) && pc <= fetch_max) {           \
-            uint16_t lo_;                                                   \
-            memcpy(&lo_, code + pc, 2);                                     \
-            if ((lo_ & 0x3u) == 0x3u) {                                     \
-                uint16_t hi_;                                               \
-                memcpy(&hi_, code + pc + 2, 2);                             \
-                insn = ((uint32_t)hi_ << 16) | lo_;                         \
-                size = 4;                                                   \
-            } else {                                                        \
-                insn = lo_;                                                 \
-                size = 2;                                                   \
-            }                                                               \
-        } else {                                                            \
-            SYNC();                                                         \
-            if (!fetch_instruction(cpu, &insn, &size)) FAULT();             \
-        }                                                                   \
-        Decoded *e_ = &g_dcache[(pc >> 1) & (DCACHE_SIZE - 1u)];            \
-        if (e_->raw != insn) decode(e_, insn, size);                        \
-        d = e_;                                                             \
-        rd = d->rd; imm = (uint32_t)d->imm;                                 \
+        rd = d->rd; imm = (uint32_t)d->imm; size = d->len;                  \
         a = x[d->rs1]; b = x[d->rs2];                                       \
     } while (0)
 
@@ -1867,32 +1948,66 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
         [DOP_SB] = &&L_SB, [DOP_SH] = &&L_SH, [DOP_SW] = &&L_SW,
         [DOP_BEQ] = &&L_BEQ, [DOP_BNE] = &&L_BNE, [DOP_BLT] = &&L_BLT,
         [DOP_BGE] = &&L_BGE, [DOP_BLTU] = &&L_BLTU, [DOP_BGEU] = &&L_BGEU,
-        [DOP_JAL] = &&L_JAL, [DOP_JALR] = &&L_JALR,
+        [DOP_JAL] = &&L_JAL, [DOP_JALR] = &&L_JALR, [DOP_END] = &&L_END,
 #if VM_FPU_FAST_PATH
         [DOP_FLW ... DOP_FMV_W_X] = &&L_SLOW,        /* the slow path's handler sends them to fp_dop */
 #endif
     };
-    /* One handler done, pc already moved: count it, and on to the next. */
-#  define NEXT_AT()                                                         \
-    do {                                                                    \
-        x[0] = 0;                              /* x0 is hardwired to zero */\
-        if (++steps >= budget) goto out;                                    \
-        FETCH_DECODE();                                                     \
-        goto *k_label[d->op];                                               \
-    } while (0)
-#  define CASE(op) L_##op:
-    if (!budget) goto out;
-    FETCH_DECODE();
-    goto *k_label[d->op];
+#  define DISPATCH()    goto *k_label[d->op]
+#  define CASE(op)      L_##op:
+#  define DEFAULT_CASE
 #else
-#  define NEXT_AT() goto retired
-#  define CASE(op) case DOP_##op:
-    while (steps < budget) {
-        FETCH_DECODE();
-        switch (d->op >= DOP_FLW ? (int)DOP_SLOW : (int)d->op) {
-        default:
+#  define DISPATCH()    goto dispatch
+#  define CASE(op)      case DOP_##op:
+#  define DEFAULT_CASE  default:
 #endif
-#define NEXT() do { pc += size; NEXT_AT(); } while (0)
+    /* On to the block's next operation, pc past this one's instruction. */
+#define NEXT()    do { pc += size; d++; LOAD_OP(); DISPATCH(); } while (0)
+    /* A block's last instruction retired, pc already set: the next block. */
+#define NEXT_AT() do { steps += (uint32_t)(d - b0) + 1u; goto lookup; } while (0)
+
+lookup:
+    if (steps >= budget) goto out;
+    if (!fetch_ok || (pc & 0xC0000001u) || pc > fetch_max) goto single;
+    {
+        uint16_t lo;
+        memcpy(&lo, code + pc, 2);
+        Block *const set = VMBLK_SET(pc);
+        Block *bk = set;
+        if (bk->pc != pc || bk->code != code || bk->lo != lo) {
+            bk = set + 1;
+            if (bk->pc != pc || bk->code != code || bk->lo != lo)
+                bk = vmblk_build(set, code, fetch_max, pc, lo);
+        }
+        if (budget - steps < bk->n) goto single;    /* the budget's end comes inside it */
+        b0 = d = &g_vmblk_ops[bk->start];
+    }
+    LOAD_OP();
+    DISPATCH();
+
+    /* One instruction through execute_one: code outside the code
+     * region (or in its last two bytes), a fetch fault, or a budget too
+     * short for the block. */
+single:
+    SYNC();
+    if (!fetch_instruction(cpu, &insn, &size)) { cpu->trap_count++; TRAP(); }
+    cpu->instructions_retired = retired0 + steps;    /* the CSRs read them */
+    {
+        bool ok = execute_one(cpu, insn, size);
+        pc = cpu->pc;
+        x[0] = 0;
+        if (!ok) {
+            if (cpu->trap_cause != TRAP_ECALL) cpu->trap_count++;
+            TRAP();
+        }
+    }
+    steps++;
+    goto lookup;
+
+#if !VM_THREADED
+dispatch:
+    switch (d->op >= DOP_FLW ? (int)DOP_SLOW : (int)d->op) {
+#endif
 
     CASE(ADDI)  x[rd] = a + imm;                        NEXT();
     CASE(SLTI)  x[rd] = (int32_t)a < (int32_t)imm;      NEXT();
@@ -2022,29 +2137,35 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
         NEXT_AT();
 
 
+    CASE(END) steps += (uint32_t)(d - b0); goto lookup;     /* pc is already past the block */
+
+    DEFAULT_CASE
     CASE(SLOW) {
         SYNC();
-        cpu->instructions_retired = retired0 + steps;    /* the CSRs read them */
-        /* The F and D ops in the table come here too: their handlers in this
-         * loop slowed the integer ones (fp_dop says why). */
+        cpu->instructions_retired = retired0 + steps + (uint32_t)(d - b0);   /* the CSRs read them */
+        bool ok;
 #if VM_FPU_FAST_PATH
-        bool ok = d->op >= DOP_FLW ? fp_dop(cpu, d, insn, size) : execute_one(cpu, insn, size);
-#else
-        bool ok = execute_one(cpu, insn, size);
-#endif
-        pc = cpu->pc;
-        if (!ok) {
-            if (cpu->trap_cause != TRAP_ECALL) cpu->trap_count++;
-            TRAP();
+        /* The F and D ops in the table come here too: their handlers in
+         * this loop slowed the integer ones (fp_dop says why). They don't
+         * end a block. */
+        if (d->op >= DOP_FLW) {
+            ok = fp_dop(cpu, d);
+            x[0] = 0;                          /* an FCMP, FCVT.W or FMV.X.W to x0 */
+            if (ok) { pc = cpu->pc; d++; LOAD_OP(); DISPATCH(); }
+            goto slow_trap;
         }
-        NEXT_AT();
+#endif
+        ok = execute_one(cpu, (uint32_t)d->imm, size);
+        pc = cpu->pc;
+        x[0] = 0;
+        if (ok) NEXT_AT();
+    slow_trap:
+        steps += (uint32_t)(d - b0);
+        if (cpu->trap_cause != TRAP_ECALL) cpu->trap_count++;
+        TRAP();
     }
 
 #if !VM_THREADED
-        }
-    retired:
-        x[0] = 0;                              /* x0 is hardwired to zero */
-        steps++;
     }
 #endif
 
@@ -2056,10 +2177,12 @@ out:
 #undef SYNC
 #undef TRAP
 #undef FAULT
-#undef FETCH_DECODE
-#undef NEXT_AT
-#undef NEXT
+#undef LOAD_OP
+#undef DISPATCH
 #undef CASE
+#undef DEFAULT_CASE
+#undef NEXT
+#undef NEXT_AT
 }
 
 #if VM_THREADED
@@ -2067,6 +2190,8 @@ out:
 #endif
 
 #else /* VM_DECODE_CACHE_BITS == 0: execute_one for every instruction */
+
+void vm_code_changed(void) {}             /* nothing kept */
 
 /* The fetch's usual case: the PC in the code region, with room for a
  * whole instruction. Anything else (a fault, the region's last two

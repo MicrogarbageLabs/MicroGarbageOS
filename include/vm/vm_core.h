@@ -423,7 +423,9 @@ typedef struct {
 typedef struct VmCpu {
     /* === Architectural state — read freely, write only via core fns === */
 
-    uint32_t regs[VM_GP_REGS];   /* x0..x31. x0 should always read 0. */
+    uint32_t regs[VM_GP_REGS + 1]; /* x0..x31. x0 always reads 0. regs[32] is
+                                  * where the interpreter's writes to x0 go
+                                  * (its decoder points them there), never read. */
     uint32_t pc;                 /* program counter                    */
 
     /* The F and D extensions' registers, f0..f31, 64 bits each. A
@@ -648,6 +650,13 @@ void vm_init(VmCpu *cpu, uint16_t vm_id);
  * without touching region descriptors. Useful for "restart this
  * VM with the same loaded program." */
 void vm_reset(VmCpu *cpu);
+
+/* Tells the interpreter that some VM's code changed: it decodes code
+ * into blocks once and keeps them (src/vm/vm_core.c), and this throws
+ * them all away. vm_init, vm_reset and the loader call it. Call it
+ * after anything else writes to memory a code region points at, as
+ * the guest itself can't (the code region is read-only to it). */
+void vm_code_changed(void);
 
 /* ============================================================
  *  Execution

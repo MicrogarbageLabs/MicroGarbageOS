@@ -60,13 +60,13 @@ SECTIONS
     _sidata = LOADADDR(.data);
 
     /* The library's bss that the VMs touch at every instruction: the
-     * interpreter's decode cache (vm_core.c), in DTCM, which isn't
+     * interpreter's block cache (vm_core.c), in DTCM, which isn't
      * cached, so it doesn't push the guests' memory out of the 16 KB
      * data cache. Zeroed at reset. Before .axibss, for the same reason. */
     .dtcmbss (NOLOAD) : {
         . = ALIGN(4);
         _sdtcmbss = .;
-        *libmicrogarbage-cm7.a:vm_core.c.o(.bss.g_dcache)
+        *libmicrogarbage-cm7.a:vm_core.c.o(.bss.g_vmblk_*)
         . = ALIGN(4);
         _edtcmbss = .;
     } > DTCM

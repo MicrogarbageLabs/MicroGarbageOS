@@ -146,7 +146,7 @@ Or open the project in the hxide window and pick a target there.
 | `linux-presched` | the kernel with the preemptive scheduler, and its tests |
 | `linux-audio-small` | a tiny audio pool and arbiter, so their tests reach the limits |
 | `linux-exfat` | hxFAT with exFAT and 4 KB sectors compiled in, and its tests |
-| `linux-fpu-soft` | the F and D instruction tests with no host FPU and no decode cache: the software IEEE 754 engine alone |
+| `linux-fpu-soft` | the F and D instruction tests with no host FPU and no block cache: the software IEEE 754 engine alone |
 | `windows`, `windows-presched`, `windows-audio-small`, `windows-exfat` | the same for Windows |
 | `cm7`, `cm4` | the library for the STM32H745's two cores, with hxide's clang and Cortex-M newlib (no tests: they run on the host) |
 

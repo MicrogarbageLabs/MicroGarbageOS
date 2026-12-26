@@ -9,7 +9,7 @@
 
 #define HXTESTS_IMPLEMENTATION
 #if defined(VM_FPU_SOFT_ONLY)
-#  define HXTESTS_SUITE "vm_core_f_soft"     /* the linux-fpu-soft target: no host FPU, no decode cache */
+#  define HXTESTS_SUITE "vm_core_f_soft"     /* the linux-fpu-soft target: no host FPU, no block cache */
 #else
 #  define HXTESTS_SUITE "vm_core_f"
 #endif

@@ -425,6 +425,7 @@ VmLoadResult vm_load(VmCpu *cpu,
     /* ===== Entry point and stack pointer ===== */
 
     cpu->pc = e_entry;
+    vm_code_changed();          /* new code, maybe where some VM's was: the interpreter's blocks are stale */
 
     /* sp = top of region 2, 8-byte aligned, growing down. */
     uint32_t sp_top = 0x80000000u + cfg->region_data_size;
