@@ -17,7 +17,8 @@
 
 #include <stdint.h>
 
-/* The buffer the translations go in, and its size; NULL turns it off.
+/* The buffer the translations go in, and its size (of which it uses 128 KB
+ * at most); NULL turns it off.
  * Throws away what's there (and the blocks that used it). */
 void vm_jit_set_code_buffer(void *buf, uint32_t size);
 

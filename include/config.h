@@ -53,11 +53,11 @@
  *  The interpreter's block cache
  *
  *  VM_DECODE_CACHE_BITS: the log2 of how many decoded instructions it
- *  holds, 12 bytes each, in basic blocks (src/vm/vm_core.c), with an
- *  index of half as many blocks (16 bytes each on a 32-bit host, 24 on
- *  a 64-bit one): 20 bytes an instruction on a microcontroller. Shared
- *  by every VM. Under the cooperative scheduler, 10 by default without
- *  GARBAGE_HOSTED (1024 instructions, 20 KB) and 13 with it (8192, for
+ *  holds, 8 bytes each, in basic blocks (src/vm/vm_core.c), with a hash
+ *  table of a quarter as many blocks (16 bytes each on a 32-bit host, 20
+ *  with the translator, 24 on a 64-bit one): 12 or 13 bytes an
+ *  instruction on a microcontroller. Shared by every VM. Under the cooperative scheduler, 10 by default without
+ *  GARBAGE_HOSTED (1024 instructions, 12 KB) and 13 with it (8192, for
  *  a PC: enough for all of CoreMark's). A program whose busy code
  *  outgrows it has blocks decoded again, which costs little on a
  *  Cortex-M7 (CoreMark there: 49.6 at 10, 51.8 at 12) and more on a PC.

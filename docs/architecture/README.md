@@ -98,7 +98,7 @@ An optional L2 PSRAM half sits at `0xE000_0000`.
 
 How `vm_step` runs instructions:
 - **Blocks:** it decodes straight-line code into blocks once, and keeps
-  them in a two-way set-associative cache.
+  them in a cache, found through a hash table.
 - **Interpreting:** a block runs one handler per instruction, with no fetch
   or lookup between instructions.
 - **Translating:** with the translator (`VM_JIT`, on the M7 build), a block

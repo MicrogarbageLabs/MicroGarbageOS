@@ -76,10 +76,10 @@ as on Linux and Windows.
 
 | Benchmark | This board, in a VM | This board, native | A desktop PC, in a VM (x86-64, Linux) |
 |---|---|---|---|
-| CoreMark (integer) | 435 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (4x) | 795 CoreMark/s |
+| CoreMark (integer) | 443 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (4x) | 795 CoreMark/s |
 | LINPACK n=32, double | 11.9 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (4x) | 20 MFLOPS |
 | LINPACK n=32, single | 12.6 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (7x) | 20 MFLOPS |
-| Whetstone | 55.7 MWIPS (11.3 interpreted) | 353 MWIPS (6x) | 210 MWIPS |
+| Whetstone | 60.8 MWIPS (11.3 interpreted) | 353 MWIPS (6x) | 210 MWIPS |
 | fputest | hash cc41f685, the same | (RISC-V only) | cc41f685 |
 
 **Native:** the board's command line runs the same benchmarks compiled
@@ -126,11 +126,12 @@ What got it there from 1.9 million (measured with fire.elf):
 | Its loads and stores checked inline against the data region, the rest by shared checks | 25.3 million |
 | When its code fills the ITCM, only the oldest quarter goes | 26.0 million |
 | Its code a third smaller: a shared entry, exits a BL and a word, 16-bit forms, one compare a check | 26.2 million |
+| Its rarely run code described in data instead, and constants' addresses checked inline | 27.1 million |
 
 The blocks took CoreMark from 36.1 to 49.6, Linpack from 1.04 to 1.21
 MFLOPS and Whetstone from 9.3 to 11.1 MWIPS. Their cache holds 1024
-decoded instructions in 20 KB, less than CoreMark's busy code, whose
-blocks are decoded again as they're pushed out; at 4096 (80 KB,
+decoded instructions in 12 KB, less than CoreMark's busy code, whose
+blocks are decoded again as they're pushed out; at 4096 (52 KB with the translator,
 `VM_DECODE_CACHE_BITS=12`) it scores 51.8, so the small cache costs
 little here.
 
@@ -175,8 +176,14 @@ the interpreter's. What blocks share is in one place: the entry the
 interpreter calls, which saves registers and loads the run's, and the
 ways back, each a BL with the guest PC in the word after it (linking
 an exit writes a B.W over its BL); and the code uses 16-bit forms
-where the registers allow, so a CoreMark block is about 130 bytes, not
-190. Its code fills the ITCM's 63 KB in four chunks, in
+where the registers allow. An instruction that has to stop has no code
+of its own to put things back: a few bytes say what to (its PC, the
+instructions and flops not run, the registers to store), and C reads
+them (`vm_jit_stopped`). An address known when it's translated (a
+constant in RODATA) needs only its region's length checked, inline. So a
+CoreMark block, 190 bytes at first, is about 120, and all of its busy
+code is 36 KB, for 4 KB of RISC-V: it fits, and stays. The translations
+fill the ITCM's 63 KB in four chunks, in
 turn: when the next block won't fit, only the oldest chunk's
 translations go (the exits elsewhere linked into it put back, the jump
 table's entries into it forgotten), so what's hot now, soon translated
@@ -185,10 +192,10 @@ again, stays in the newer three. A VM's turn (`cm7/vmhost.c`) is
 (`vm_step_slice`): ended partway, the next turn began at a PC that
 starts no block, so each turn built a new one, filling the block cache,
 whose flush took every translation with it (CoreMark 337 to 409; the
-longer turn, 409 to 435). In a VM: CoreMark 56.7 to 435, a quarter of
+longer turn, 409 to 435). In a VM: CoreMark 56.7 to 443, a quarter of
 native; Linpack 1.24 to 11.9 MFLOPS in double precision and 1.23 to
-12.6 in single; Whetstone 11.3 to 55.7 MWIPS; fputest 6.8 s to 6.4. The M7's library turns it on (`VM_JIT=1`,
-with a block cache of 4096 instructions, 80 KB of DTCM), and every hash
+12.6 in single; Whetstone 11.3 to 60.8 MWIPS; fputest 6.8 s to 6.6. The M7's library turns it on (`VM_JIT=1`,
+with a block cache of 4096 instructions, 52 KB of DTCM), and every hash
 is the same.
 
 Putting the interpreter in ITCM, or the old decode cache in DTCM, made
@@ -217,8 +224,8 @@ cache is in DTCM anyway (`.dtcmbss`), out of the data cache's way.
   (and says why) if the supply was already set otherwise since power-on,
   or if any step's ready bit never comes.
 - **Memory:** code in flash bank 1, data and the stack in DTCM, and the
-  interpreter's 20 KB block cache. In AXI
-  SRAM, the library's bss and the VMs' slabs (176 KB), together 271 KB,
+  interpreter's 52 KB block cache. In AXI
+  SRAM, the library's bss and the VMs' slabs (176 KB), together 281 KB,
   then the heap. D2's SRAM (288 KB) holds the two RAM disks
   (`cm7/h745_cm7.ld`); its clocks are off after reset.
 - **The platform layer:** SysTick counts milliseconds, at the core's clock, for

@@ -124,4 +124,53 @@ HXTEST(a_reset_forgets_the_links_and_the_table) {
     HXREQUIRE_EQ_INT(1, (int)vm_jit_targets()[(0x100 >> 1) & 255].pc);
 }
 
+/* The last BL of a block's code, which ends at the next one's start (or
+ * a halfword before, for its alignment): the return address it leaves */
+static uintptr_t last_bl(VmJitBlockFn next) {
+    const uint16_t *h = (const uint16_t *)((uintptr_t)next & ~(uintptr_t)1) - 2;
+    if (!((h[0] & 0xF800u) == 0xF000u && (h[1] & 0xD000u) == 0xD000u)) h--;
+    return (uintptr_t)(h + 2) | 1u;
+}
+
+HXTEST(a_stop_puts_back_the_registers_the_count_and_the_flops) {
+    if (!setup()) return;
+    /* x10 and x11, used twice, live in host registers; the multiply can
+     * stop (a subnormal), after x10 is written and before x11 is */
+    const Decoded blk[] = {
+        OP(DOP_ADDI, 10, 10, 0, 1), OP(DOP_FADD_D, 1, 2, 3, 0), OP(DOP_ADDI, 10, 10, 0, 1),
+        OP(DOP_FMUL_D, 4, 5, 6, 0), OP(DOP_ADDI, 11, 11, 0, 1), OP(DOP_FADD_D, 1, 2, 3, 0),
+        OP(DOP_JAL, 32, 0, 0, 8),
+    };
+    int full;
+    HXREQUIRE(vm_jit_translate(blk, 7, 0x12340, &full) != NULL);
+    VmJitBlockFn next = vm_jit_translate(blk, 7, 0x300, &full);
+    HXREQUIRE(next != NULL);
+    uint32_t x[33];
+    for (uint32_t i = 0; i < 33; i++) x[i] = 1000 + i;
+    VmJitCtx ctx;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.left  = 50;
+    ctx.flops = 3;                                    /* the block's, all counted as it started */
+    for (uint32_t i = 0; i < 6; i++) ctx.host[i] = 77;
+    HXREQUIRE_EQ_INT(0x1234C, (int)vm_jit_stopped(last_bl(next), VM_JIT_STEP, x, &ctx));
+    HXREQUIRE_EQ_INT(54, ctx.left);                   /* the multiply and the three after it */
+    HXREQUIRE_EQ_INT(1, (int)ctx.flops);              /* the first add's */
+    for (int i = 0; i < 33; i++) HXREQUIRE_EQ_INT(i == 10 ? 77 : 1000 + i, (int)x[i]);
+}
+
+HXTEST(out_of_time_goes_on_at_the_blocks_start) {
+    if (!setup()) return;
+    const Decoded blk[] = { OP(DOP_ADDI, 10, 10, 0, 1), OP(DOP_JAL, 32, 0, 0, -4) };   /* no stops: it ends with that */
+    int full;
+    HXREQUIRE(vm_jit_translate(blk, 2, 0x12340, &full) != NULL);
+    VmJitBlockFn next = vm_jit_translate(blk, 2, 0x300, &full);
+    HXREQUIRE(next != NULL);
+    uint32_t x[33] = { 0 };
+    VmJitCtx ctx;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.left = 1;
+    HXREQUIRE_EQ_INT(0x12340, (int)vm_jit_stopped(last_bl(next), VM_JIT_NEXT, x, &ctx));
+    HXREQUIRE_EQ_INT(1, ctx.left);
+}
+
 HXTESTS_MAIN()

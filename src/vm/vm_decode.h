@@ -37,8 +37,9 @@ enum {
 
 typedef struct {
     int32_t  imm;                        /* the immediate or shift amount; DOP_SLOW's: the instruction's bits */
-    uint8_t  op, rd, rs1, rs2;           /* rd: 32 where an integer op writes x0 */
-    uint8_t  len;                        /* the instruction's size: 2 or 4 */
+    uint8_t  op, rd, rs1;                /* rd: 32 where an integer op writes x0 */
+    uint8_t  rs2 : 5, len : 3;           /* len: the instruction's size, 2 or 4 */
 } Decoded;
+_Static_assert(sizeof(Decoded) == 8, "Decoded: the block cache holds thousands");
 
 #endif /* VM_DECODE_H */

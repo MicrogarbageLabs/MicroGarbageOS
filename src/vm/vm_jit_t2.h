@@ -41,6 +41,7 @@ typedef struct {
     VmJitRegion  r[4];
     int32_t      left;
     uint32_t     flops;                  /* floating-point operations done, for VmCpu's flops_retired */
+    uint32_t     host[6];                /* r4-r9 at a stop, for vm_jit_stopped */
 } VmJitCtx;
 
 /* A translated block's code: run it, and any it chains to, with
@@ -59,6 +60,12 @@ enum { VM_JIT_NEXT = 0, VM_JIT_STEP = 1, VM_JIT_STOP = 3, VM_JIT_JUMP = 5 };
  * put it in the table (vm_jit_target). */
 
 uint64_t     vm_jit_run(VmJitBlockFn block, uint32_t *x, VmJitCtx *ctx);
+/* The rest of a stop (what: VM_JIT_STEP) or of running out of time
+ * (VM_JIT_NEXT), for vm_jit_run: lr, the return address of the BL that
+ * came back, finds its description. The guest registers the block had in
+ * the M7's into x, the count and flops not done taken back in ctx; the
+ * PC to go on at. */
+uint32_t     vm_jit_stopped(uintptr_t lr, uint32_t what, uint32_t *x, VmJitCtx *ctx);
 uint32_t     vm_jit_room(void);          /* left in the current chunk; 0 without a buffer */
 int          vm_jit_enabled(void);       /* a buffer, so translations */
 void         vm_jit_reset(void);         /* forget every translation */

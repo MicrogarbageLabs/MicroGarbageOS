@@ -1472,8 +1472,8 @@ illegal:
  *  execute_one (or 32 instructions, or the code region's end). Its
  *  operations sit in a row, so the interpreter goes from one to the
  *  next with no fetch, no lookup and no budget check: those happen
- *  once a block. A block is found by its PC through a two-way
- *  set-associative index; an operation's destination register x0 is decoded as 32
+ *  once a block. A block is found by its PC through a hash table;
+ *  an operation's destination register x0 is decoded as 32
  *  (VmCpu's regs[32]), so x0 needs no zeroing after every instruction.
  *
  *  Blocks come only from the code region, which the guest can't write,
@@ -1500,7 +1500,7 @@ illegal:
 #  if GARBAGE_SCHED_MODE == GARBAGE_SCHED_COOPERATIVE && GARBAGE_HOSTED
 #    define VM_DECODE_CACHE_BITS 13      /* a PC: 8192 operations, CoreMark's all */
 #  elif GARBAGE_SCHED_MODE == GARBAGE_SCHED_COOPERATIVE
-#    define VM_DECODE_CACHE_BITS 10      /* 1024 operations and 512 blocks' index: 20 KB */
+#    define VM_DECODE_CACHE_BITS 10      /* 1024 operations and 192 blocks: 12 KB */
 #  else
 #    define VM_DECODE_CACHE_BITS 0
 #  endif
@@ -1531,9 +1531,10 @@ typedef struct {
 
 #define VMBLK_OPS      (1u << VM_DECODE_CACHE_BITS)
 #define VMBLK_MAX      32u               /* instructions a block, at most */
-#define VMBLK_SET_BITS (VM_DECODE_CACHE_BITS - 2)
-#define VMBLK_IDX      (2u << VMBLK_SET_BITS)    /* two ways a set */
-#define VMBLK_SET(pc)  (&g_vmblk_index[2u * ((((pc) >> 1) * 0x9E3779B1u) >> (32 - VMBLK_SET_BITS))])
+#define VMBLK_IDX_BITS (VM_DECODE_CACHE_BITS - 2)
+#define VMBLK_IDX      (1u << VMBLK_IDX_BITS)
+#define VMBLK_FULL     (VMBLK_IDX - VMBLK_IDX / 4u)     /* blocks at most: a search soon finds an empty entry */
+#define VMBLK_HOME(pc) (&g_vmblk_index[(((pc) >> 1) * 0x9E3779B1u) >> (32 - VMBLK_IDX_BITS)])
 #if VM_DECODE_CACHE_BITS < 7 || VM_DECODE_CACHE_BITS > 16
 #  error "VM_DECODE_CACHE_BITS: 0 (off), or 7 to 16"
 #endif
@@ -1544,8 +1545,11 @@ static uint32_t g_code_gen;
 void vm_code_changed(void) { g_code_gen++; }
 
 static Decoded  g_vmblk_ops[VMBLK_OPS];  /* the blocks' operations, in the order they were decoded */
+/* Each block at the first entry free (code NULL) from its PC's home on,
+ * when it was built: none ever goes but all at once, so a search from
+ * there finds it, or an empty entry, and no block pushes out another. */
 static Block    g_vmblk_index[VMBLK_IDX];
-static uint32_t g_vmblk_used, g_vmblk_gen;
+static uint32_t g_vmblk_used, g_vmblk_blocks, g_vmblk_gen;
 
 /* Fills *d from raw: the same reading of the bits as execute_one, which
  * any form it doesn't list (or rejects) is left to. */
@@ -1869,26 +1873,26 @@ __attribute__((noinline))
 #endif
 static void vmblk_flush(void) {
     memset(g_vmblk_index, 0, sizeof g_vmblk_index);
-    g_vmblk_used = 0;
+    g_vmblk_used = g_vmblk_blocks = 0;
 #if VM_JIT
     vm_jit_reset();                      /* the translations went with the blocks */
 #endif
 }
 
-/* Decodes the block at pc into its index set's first way, the first
- * way's block moving to the second (so two blocks whose PCs share a set
- * both stay), and returns it. pc is fetchable (in the code region, with
+/* Decodes the block at pc into bk, the empty index entry its search
+ * ended at, and returns it. pc is fetchable (in the code region, with
  * room for a whole instruction: the caller checked), and lo is its first
- * halfword. When the operations' pool is too full for another block, it
- * starts over. */
+ * halfword. When the operations' pool or the index is too full for
+ * another block, it starts over. */
 #if defined(__GNUC__)
 __attribute__((noinline))
 #endif
-static Block *vmblk_build(Block *set, const uint8_t *code, uint32_t fetch_max,
+static Block *vmblk_build(Block *bk, const uint8_t *code, uint32_t fetch_max,
                           uint32_t pc, uint16_t lo) {
-    if (g_vmblk_used > VMBLK_OPS - (VMBLK_MAX + 1u)) vmblk_flush();
-    set[1] = set[0];
-    Block *const bk = &set[0];
+    if (g_vmblk_used > VMBLK_OPS - (VMBLK_MAX + 1u) || g_vmblk_blocks >= VMBLK_FULL) {
+        vmblk_flush();
+        bk = VMBLK_HOME(pc);
+    }
     Decoded *const ops = &g_vmblk_ops[g_vmblk_used];
     uint32_t n = 0, p = pc;
     do {
@@ -1917,6 +1921,7 @@ static Block *vmblk_build(Block *set, const uint8_t *code, uint32_t fetch_max,
     bk->native = NULL;
 #endif
     g_vmblk_used += n + 1u;
+    g_vmblk_blocks++;
     return bk;
 }
 
@@ -2024,12 +2029,10 @@ lookup:
     {
         uint16_t lo;
         memcpy(&lo, code + pc, 2);
-        Block *const set = VMBLK_SET(pc);
-        Block *bk = set;
-        if (bk->pc != pc || bk->code != code || bk->lo != lo) {
-            bk = set + 1;
-            if (bk->pc != pc || bk->code != code || bk->lo != lo)
-                bk = vmblk_build(set, code, fetch_max, pc, lo);
+        Block *bk = VMBLK_HOME(pc);
+        while (bk->pc != pc || bk->code != code || bk->lo != lo) {
+            if (!bk->code) { bk = vmblk_build(bk, code, fetch_max, pc, lo); break; }
+            if (++bk == g_vmblk_index + VMBLK_IDX) bk = g_vmblk_index;
         }
 #if VM_JIT
         if (link) {                      /* the exit that came here goes straight here next time */
