@@ -26,10 +26,21 @@ typedef struct {
 /* What the translated code reads and counts: the regions, and the
  * instructions it may still retire (each block takes its own count off
  * as it starts, and stops, untouched, if that would go below 0). */
+/* Where an indirect jump (JALR) finds its target's translation: a
+ * guest PC and its block's code (past its PUSH, Thumb bit set), at
+ * (pc >> 1) & 255. Cleared whenever the translations or the VM's code
+ * change; the interpreter fills it. */
 typedef struct {
-    VmJitRegion r[4];
-    int32_t     left;
-    uint32_t    flops;                   /* floating-point operations done, for VmCpu's flops_retired */
+    uint32_t  pc;
+    uintptr_t code;
+} VmJitTarget;
+#define VM_JIT_TARGETS 256u
+
+typedef struct {
+    VmJitRegion  r[4];
+    int32_t      left;
+    uint32_t     flops;                  /* floating-point operations done, for VmCpu's flops_retired */
+    VmJitTarget *targets;                /* vm_jit_targets() */
 } VmJitCtx;
 
 /* A translated block, and any it chains to: x, the guest's registers
@@ -42,11 +53,13 @@ typedef struct {
  * An exit to a known PC returns the address of its exit instead (even,
  * 0x100 and up): vm_jit_link points it straight at that PC's block. */
 typedef uint64_t (*VmJitBlockFn)(uint32_t *x, VmJitCtx *ctx);
-enum { VM_JIT_NEXT = 0, VM_JIT_STEP = 1, VM_JIT_STOP = 3 };
+enum { VM_JIT_NEXT = 0, VM_JIT_STEP = 1, VM_JIT_STOP = 3, VM_JIT_JUMP = 5 };
+/* VM_JIT_JUMP: an indirect jump its table didn't know: look it up, and
+ * put it in the table (vm_jit_target). */
 
 /* The most code one block can need: room for it, or vm_jit_translate
  * says no. */
-#define VM_JIT_BLOCK_MAX 5120u
+#define VM_JIT_BLOCK_MAX 6144u
 
 uint32_t     vm_jit_room(void);          /* 0 without a buffer */
 void         vm_jit_reset(void);         /* forget every translation */
@@ -54,5 +67,10 @@ uint32_t     vm_jit_epoch(void);         /* changes at each reset */
 VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc);
 /* Points the exit at `exit` (a VM_JIT_NEXT link) at `to`, its PC's block. */
 void         vm_jit_link(uint32_t exit, VmJitBlockFn to);
+/* The indirect jumps' table; an entry for pc; all of it forgotten (as
+ * vm_jit_reset does too, and the interpreter when another VM's code runs) */
+VmJitTarget *vm_jit_targets(void);
+void         vm_jit_target(uint32_t pc, VmJitBlockFn to);
+void         vm_jit_targets_clear(void);
 
 #endif /* VM_JIT_T2_H */

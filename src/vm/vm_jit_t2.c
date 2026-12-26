@@ -5,7 +5,8 @@
  *  (VmCpu's regs: r0 points at them) and no register allocation:
  *
  *    r0  the guest's registers         r1  the regions and the count (VmJitCtx)
- *    r2, r3, r12, r4  scratch          (r4 saved: push {r4, lr} on entry)
+ *    r2, r3, r12, r4  scratch          r5-r11, lr  the block's register map
+ *    (r4-r11 and lr saved by the block the interpreter called: PUSH.W)
  *
  *  Blocks chain: one takes its instruction count off ctx->left as it
  *  starts (and returns, untouched, if that would go below 0), so an exit
@@ -46,16 +47,31 @@
 
 static uint8_t *g_buf;
 static uint32_t g_size, g_used, g_epoch;
+static VmJitTarget g_targets[VM_JIT_TARGETS];
+
+VmJitTarget *vm_jit_targets(void) { return g_targets; }
+void vm_jit_targets_clear(void) {              /* PC 1: no JALR's target (it clears bit 0), so no match */
+    for (uint32_t i = 0; i < VM_JIT_TARGETS; i++) { g_targets[i].pc = 1; g_targets[i].code = 0; }
+}
+void vm_jit_target(uint32_t pc, VmJitBlockFn to) {
+    VmJitTarget *t = &g_targets[(pc >> 1) & (VM_JIT_TARGETS - 1u)];
+    t->pc   = pc;
+    t->code = ((uintptr_t)to & ~(uintptr_t)1) + 4u + 1u;   /* past the PUSH.W, Thumb */
+}
+
+static void emit_ret(void);
 
 void vm_jit_set_code_buffer(void *buf, uint32_t size) {
     g_buf  = (uint8_t *)buf;
     g_size = buf ? size & ~3u : 0;
     g_used = 0;
+    if (g_buf) emit_ret();
+    vm_jit_targets_clear();
     vm_code_changed();                         /* the blocks pointing at the old code go too */
 }
 
 uint32_t vm_jit_room(void) { return g_buf ? g_size - g_used : 0; }
-void     vm_jit_reset(void) { g_used = 0; g_epoch++; }
+void     vm_jit_reset(void) { if (g_buf) emit_ret(); g_epoch++; vm_jit_targets_clear(); }
 uint32_t vm_jit_epoch(void) { return g_epoch; }
 
 /* ---- The emitter: halfwords into the buffer ---- */
@@ -208,34 +224,95 @@ static void mov32_fixed(Em *e, int rd, uint32_t v) {
     mov16(e, 0xF240u, rd, v & 0xFFFFu);
     mov16(e, 0xF2C0u, rd, v >> 16);
 }
-/* Returns to the interpreter: r0 the PC, r1 what to do (VM_JIT_*). */
-static void ret(Em *e, uint32_t what) {
-    h16(e, 0x2100u | what);                    /* MOVS r1, #what */
-    h16(e, 0xBD10u);                           /* POP {r4, pc} */
+/* B.W (T4) at `at`, to dst */
+static void bw_encode(uint16_t *at, uintptr_t dst) {
+    int32_t  off = (int32_t)(dst - ((uintptr_t)at + 4u));
+    uint32_t u = (uint32_t)off, sgn = (u >> 31) & 1u;
+    uint32_t j1 = (~((u >> 23) & 1u) ^ sgn) & 1u, j2 = (~((u >> 22) & 1u) ^ sgn) & 1u;
+    at[0] = (uint16_t)(0xF000u | (sgn << 10) | ((u >> 12) & 0x3FFu));
+    at[1] = (uint16_t)(0x9000u | (j1 << 13) | (j2 << 11) | ((u >> 1) & 0x7FFu));
 }
-static void exit_to(Em *e, uint32_t pc, uint32_t what) { mov32(e, R0, pc); ret(e, what); }
-/* An exit to a known PC, linkable: returns it and its own address,
- * until vm_jit_link writes a B.W over its first four bytes. */
-static void exit_link(Em *e, uint32_t pc) {
-    uint32_t self = (uint32_t)(uintptr_t)e->p;
-    mov32_fixed(e, R0, pc);
-    mov32_fixed(e, R1, self);
-    h16(e, 0xBD10u);                           /* POP {r4, pc} */
+
+/* Every exit ends at the return, at the buffer's start: r0 the PC, r1
+ * what to do (VM_JIT_*), from r2 and r3, and the registers the block's
+ * PUSH saved back. */
+static uint16_t *g_ret;
+static void emit_ret(void) {
+    uint16_t *h = (uint16_t *)g_buf;
+    h[0] = 0x4610u;                            /* MOV r0, r2 */
+    h[1] = 0x4619u;                            /* MOV r1, r3 */
+    h[2] = 0xE8BDu; h[3] = 0x8FF0u;            /* POP.W {r4-r11, pc} */
+    g_ret  = h;
+    g_used = 8;
+}
+static void b_ret(Em *e) {
+    uint16_t *at = e->p;
+    h32(e, 0, 0);
+    if (e->ok) bw_encode(at, (uintptr_t)g_ret);
 }
 #define LEFT ((uint32_t)offsetof(VmJitCtx, left))
 
 void vm_jit_link(uint32_t exit, VmJitBlockFn to) {
-    uintptr_t at = (uintptr_t)exit, dst = ((uintptr_t)to & ~(uintptr_t)1) + 2u;   /* past the PUSH */
+    uintptr_t at = (uintptr_t)exit, dst = ((uintptr_t)to & ~(uintptr_t)1) + 4u;   /* past the PUSH.W */
     if (!g_buf || at < (uintptr_t)g_buf || at + 4u > (uintptr_t)(g_buf + g_used) || (at & 1u)) return;
-    int32_t  off = (int32_t)(dst - (at + 4u));
-    uint32_t u = (uint32_t)off, sgn = (u >> 31) & 1u;
-    uint32_t j1 = (~((u >> 23) & 1u) ^ sgn) & 1u, j2 = (~((u >> 22) & 1u) ^ sgn) & 1u;
-    uint16_t *h = (uint16_t *)at;
-    h[0] = (uint16_t)(0xF000u | (sgn << 10) | ((u >> 12) & 0x3FFu));                 /* B.W (T4) */
-    h[1] = (uint16_t)(0x9000u | (j1 << 13) | (j2 << 11) | ((u >> 1) & 0x7FFu));
+    bw_encode((uint16_t *)at, dst);
 #if defined(__thumb2__)
     __asm__ volatile("dsb\n\tisb" ::: "memory");
 #endif
+}
+
+/* ---- The register map: each block's own ----
+ * The guest registers a block uses most (twice or more), up to eight,
+ * live in r5-r11 and lr while it runs. It loads those it reads before
+ * writing, as it starts; each exit stores those it wrote before it. So
+ * nothing stays in a register across blocks or outside the translated
+ * code: VmCpu's regs are the guest's state there, as for the interpreter. */
+
+static const uint8_t k_hosts[8] = { 5, 6, 7, 8, 9, 10, 11, 14 };
+
+typedef struct {
+    int8_t   host[33];                         /* the host register a guest one is in, or -1 */
+    uint32_t written;                          /* the mapped ones written so far */
+} Map;
+
+static void flush(Em *e, const Map *m, uint32_t mask) {
+    for (int g = 1; g < 32; g++)
+        if ((mask >> g) & 1u) str_imm(e, m->host[g], XB, XOFF(g));
+}
+/* A guest register's value: its host register, or loaded into scratch */
+static int rsrc(Em *e, const Map *m, int g, int scratch) {
+    if (g == 0) { movi8(e, scratch, 0); return scratch; }
+    if (m->host[g] >= 0) return m->host[g];
+    ldr_imm(e, scratch, XB, XOFF(g));
+    return scratch;
+}
+/* Where to compute a guest register's new value; rwb stores it if it's
+ * not mapped (32, x0's, goes nowhere) */
+static int rdst(const Map *m, int g, int scratch) {
+    return (g > 0 && g < 32 && m->host[g] >= 0) ? m->host[g] : scratch;
+}
+static void rwb(Em *e, Map *m, int g, int h) {
+    if (g <= 0 || g >= 32) return;
+    if (m->host[g] >= 0) m->written |= 1u << g;
+    else str_imm(e, h, XB, XOFF(g));
+}
+
+/* Returns to the interpreter with the mapped registers it wrote stored */
+static void exit_to(Em *e, const Map *m, uint32_t mask, uint32_t pc, uint32_t what) {
+    flush(e, m, mask);
+    mov32(e, R2, pc);
+    h16(e, 0x2300u | what);                    /* MOVS r3, #what */
+    b_ret(e);
+}
+/* An exit to a known PC, linkable: until vm_jit_link writes a B.W over
+ * its first four bytes (past the stores), it returns the PC and its own
+ * address. */
+static void exit_link(Em *e, const Map *m, uint32_t mask, uint32_t pc) {
+    flush(e, m, mask);
+    uint32_t self = (uint32_t)(uintptr_t)e->p;
+    mov32_fixed(e, R2, pc);
+    mov32_fixed(e, R3, self);
+    b_ret(e);
 }
 
 /* ---- The translator ---- */
@@ -271,12 +348,41 @@ static int translatable(const Decoded *d) {
     }
 }
 
+/* The integer registers an operation reads (a mask) and the one it
+ * writes (0 for none): what the register map is chosen from. */
+static uint32_t int_reads(const Decoded *d) {
+    const uint32_t r1 = 1u << d->rs1, r2 = 1u << d->rs2;
+    switch (d->op) {
+    case DOP_LUI: case DOP_AUIPC: case DOP_JAL:
+        return 0;
+    case DOP_ADD: case DOP_SUB: case DOP_SLL: case DOP_SLT: case DOP_SLTU: case DOP_XOR:
+    case DOP_SRL: case DOP_SRA: case DOP_OR: case DOP_AND: case DOP_MUL: case DOP_MULH: case DOP_MULHU:
+    case DOP_SB: case DOP_SH: case DOP_SW:
+    case DOP_BEQ: case DOP_BNE: case DOP_BLT: case DOP_BGE: case DOP_BLTU: case DOP_BGEU:
+        return (r1 | r2) & ~1u;
+    case DOP_FLD: case DOP_FSD: case DOP_FLW: case DOP_FSW:
+    case DOP_FCVT_D_W: case DOP_FCVT_S_W: case DOP_FMV_W_X:
+        return r1 & ~1u;
+    default:
+        return d->op < DOP_END ? r1 & ~1u : 0u;
+    }
+}
+static int int_write(const Decoded *d) {
+    if (d->op < DOP_END) {
+        if ((d->op >= DOP_SB && d->op <= DOP_BGEU)) return 0;
+        return d->rd < 32 ? d->rd : 0;        /* 32: x0's */
+    }
+    if (d->op == DOP_FCMP_S || d->op == DOP_FCMP_D || d->op == DOP_FMV_X_W) return d->rd;   /* not remapped: 0 is x0 */
+    return 0;
+}
+
 typedef struct {
     uint16_t *br;                              /* the branch to it */
     int       cond;
 } Stop;
 
-#define FLOPS ((uint32_t)offsetof(VmJitCtx, flops))
+#define FLOPS   ((uint32_t)offsetof(VmJitCtx, flops))
+#define TARGETS ((uint32_t)offsetof(VmJitCtx, targets))
 
 /* A single in a float register must be NaN-boxed (its high word all
  * ones), or it reads as the canonical NaN: that rare case stops. */
@@ -286,23 +392,24 @@ static int unboxed_stop(Em *e, int fr, Stop *stops, int ns) {
     stops[ns].br = bcond_later(e); stops[ns++].cond = C_NE;
     return ns;
 }
-/* A single into a float register, boxed: its low word from S4, or from r2 */
+/* A single into a float register, boxed: its low word from S4, or from a register */
 static void box_s4(Em *e, int fr) {
     vstr_p(e, P_S, 2, XB, FOFF(fr));
     ones(e, R2);
     str_imm(e, R2, XB, FOFF(fr) + 4u);
 }
-static void box_r2(Em *e, int fr) {
-    str_imm(e, R2, XB, FOFF(fr));
+static void box_reg(Em *e, int fr, int r) {
+    str_imm(e, r, XB, FOFF(fr));
     ones(e, R2);
     str_imm(e, R2, XB, FOFF(fr) + 4u);
 }
 
 /* A load's or store's address into r3 (the region's base) and r12 (the
- * offset), the two checks branching to stops[] (pc's operation k). */
-static int mem_check(Em *e, const Decoded *d, uint32_t n, uint32_t align, int store, Stop *stops, int ns) {
-    ldr_imm(e, R2, XB, XOFF(d->rs1));
-    add_imm(e, R2, R2, d->imm);
+ * offset), the two checks branching to stops[]. */
+static int mem_check(Em *e, const Map *m, const Decoded *d, uint32_t n, uint32_t align, int store,
+                     Stop *stops, int ns) {
+    int b = rsrc(e, m, d->rs1, R2);
+    add_imm(e, R2, b, d->imm);
     if (align > 1) {
         tst_imm8(e, R2, align - 1u);                       /* misaligned: the interpreter traps */
         stops[ns].br = bcond_later(e); stops[ns++].cond = C_NE;
@@ -328,11 +435,31 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
     if (n == 1 && !translatable(&ops[0])) return NULL;
     if (vm_jit_room() < VM_JIT_BLOCK_MAX) return NULL;
 
-    uint32_t flops = 0;                        /* the translated operations' */
-    int      frm_used = 0;                     /* any of them round as frm says */
+    /* What the translated operations use: flops, frm, and the integer
+     * registers (how often, and whether read before written). */
+    uint32_t flops = 0, seen = 0, live_in = 0;
+    int      frm_used = 0;
+    uint8_t  uses[32] = { 0 };
     for (uint32_t k = 0; k < n && translatable(&ops[k]); k++) {
-        flops += flops_of(ops[k].op);
-        frm_used |= dyn(&ops[k]);
+        const Decoded *d = &ops[k];
+        flops += flops_of(d->op);
+        frm_used |= dyn(d);
+        uint32_t rd_mask = int_reads(d);
+        live_in |= rd_mask & ~seen;
+        seen |= rd_mask;
+        for (int g = 1; g < 32; g++) if ((rd_mask >> g) & 1u) uses[g]++;
+        int w = int_write(d);
+        if (w) { uses[w]++; seen |= 1u << w; }
+    }
+    Map map;
+    memset(map.host, -1, sizeof map.host);
+    map.written = 0;
+    for (int i = 0; i < 8; i++) {              /* the most used, twice or more */
+        int best = 0;
+        for (int g = 1; g < 32; g++)
+            if (map.host[g] < 0 && uses[g] >= 2 && (!best || uses[g] > uses[best])) best = g;
+        if (!best) break;
+        map.host[best] = (int8_t)k_hosts[i];
     }
 
     uint16_t *const start = (uint16_t *)(g_buf + g_used);
@@ -340,11 +467,11 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
     enum { MAX_STOPS = 5 * 32 + 1 };           /* five an operation at most (a single's FMA), and frm's */
     Stop     stops[MAX_STOPS];
     uint8_t  stop_k[MAX_STOPS];
-    uint32_t stop_pc[MAX_STOPS], stop_flops[MAX_STOPS];   /* where, and the flops to take back */
+    uint32_t stop_pc[MAX_STOPS], stop_flops[MAX_STOPS], stop_mask[MAX_STOPS];
     int      ns = 0, ended = 0;
     uint32_t pc = pc0, flops_done = 0;
 
-    h16(&e, 0xB510u);                          /* PUSH {r4, lr}; a chained block comes in after it */
+    h32(&e, 0xE92Du, 0x4FF0u);                 /* PUSH.W {r4-r11, lr}; a chained block comes in after it */
     ldr_imm(&e, R2, R1, LEFT);                 /* its instructions off the count, */
     h32(&e, 0xF1B0u | R2, (R2 << 8) | n);      /* SUBS.W r2, r2, #n */
     uint16_t *const no_time = bcond_later(&e); /* or back, if there's not that much left */
@@ -353,17 +480,20 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
         ldr_imm(&e, R2, XB, XFCSR);
         tst_imm8(&e, R2, 0xE0);
         stops[ns].br = bcond_later(&e); stops[ns].cond = C_NE;
-        stop_k[ns] = 0; stop_pc[ns] = pc0; stop_flops[ns] = 0; ns++;
+        stop_k[ns] = 0; stop_pc[ns] = pc0; stop_flops[ns] = 0; stop_mask[ns] = 0; ns++;
     }
     if (flops) {                               /* the block's flops: a stop takes back those not done */
         ldr_imm(&e, R2, R1, FLOPS);
         addsubw(&e, 0xF200u, R2, R2, flops);
         str_imm(&e, R2, R1, FLOPS);
     }
+    for (int g = 1; g < 32; g++)               /* the mapped registers it reads before writing */
+        if (map.host[g] >= 0 && ((live_in >> g) & 1u)) ldr_imm(&e, map.host[g], XB, XOFF(g));
 
     for (uint32_t k = 0; k < n && !ended; k++) {
         const Decoded *d = &ops[k];
         const int ns0 = ns;
+        const uint32_t mask0 = map.written;    /* what a stop before this operation stores */
         if (!translatable(d)) {                /* the interpreter, from here */
             ldr_imm(&e, R2, R1, LEFT);
             addsubw(&e, 0xF200u, R2, R2, n - k);   /* the count back for those not run */
@@ -373,118 +503,146 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
                 addsubw(&e, 0xF2A0u, R2, R2, flops - flops_done);
                 str_imm(&e, R2, R1, FLOPS);
             }
-            exit_to(&e, pc, VM_JIT_STOP);
+            exit_to(&e, &map, map.written, pc, VM_JIT_STOP);
             ended = 1;
             break;
         }
-        const uint32_t rd = XOFF(d->rd), rs1 = XOFF(d->rs1), rs2 = XOFF(d->rs2);
         const uint32_t imm = (uint32_t)d->imm;
+        int a, b, r;
         switch (d->op) {
         case DOP_ADDI:
-            if (d->rs1 == 0) mov32(&e, R2, imm);
-            else { ldr_imm(&e, R2, XB, rs1); add_imm(&e, R2, R2, d->imm); }
-            str_imm(&e, R2, XB, rd);
+            r = rdst(&map, d->rd, R2);
+            if (d->rs1 == 0) mov32(&e, r, imm);
+            else { a = rsrc(&e, &map, d->rs1, R2); add_imm(&e, r, a, d->imm); }
+            rwb(&e, &map, d->rd, r);
             break;
         case DOP_SLTI: case DOP_SLTIU:
-            ldr_imm(&e, R2, XB, rs1);
+            a = rsrc(&e, &map, d->rs1, R2);
             mov32(&e, R3, imm);
-            cmp_reg(&e, R2, R3);
-            movi8(&e, R2, 0);
+            cmp_reg(&e, a, R3);
+            r = rdst(&map, d->rd, R2);
+            movi8(&e, r, 0);
             it1(&e, d->op == DOP_SLTI ? C_LT : C_LO);
-            movi8(&e, R2, 1);
-            str_imm(&e, R2, XB, rd);
+            movi8(&e, r, 1);
+            rwb(&e, &map, d->rd, r);
             break;
         case DOP_XORI: case DOP_ORI: case DOP_ANDI:
-            ldr_imm(&e, R2, XB, rs1);
+            a = rsrc(&e, &map, d->rs1, R2);
             mov32(&e, R3, imm);
-            dp_reg(&e, d->op == DOP_XORI ? DP_EOR : d->op == DOP_ORI ? DP_ORR : DP_AND, R2, R2, R3, SH_LSL, 0);
-            str_imm(&e, R2, XB, rd);
+            r = rdst(&map, d->rd, R2);
+            dp_reg(&e, d->op == DOP_XORI ? DP_EOR : d->op == DOP_ORI ? DP_ORR : DP_AND, r, a, R3, SH_LSL, 0);
+            rwb(&e, &map, d->rd, r);
             break;
         case DOP_SLLI: case DOP_SRLI: case DOP_SRAI:
-            ldr_imm(&e, R2, XB, rs1);
+            a = rsrc(&e, &map, d->rs1, R2);
+            r = rdst(&map, d->rd, R2);
             if (imm & 31u)
-                shift_imm(&e, R2, R2, d->op == DOP_SLLI ? SH_LSL : d->op == DOP_SRLI ? SH_LSR : SH_ASR, imm & 31u);
-            str_imm(&e, R2, XB, rd);
+                shift_imm(&e, r, a, d->op == DOP_SLLI ? SH_LSL : d->op == DOP_SRLI ? SH_LSR : SH_ASR, imm & 31u);
+            else if (r != a)
+                mov_reg(&e, r, a);
+            rwb(&e, &map, d->rd, r);
             break;
         case DOP_ADD: case DOP_SUB: case DOP_XOR: case DOP_OR: case DOP_AND:
         case DOP_SLL: case DOP_SRL: case DOP_SRA: case DOP_SLT: case DOP_SLTU:
         case DOP_MUL: case DOP_MULH: case DOP_MULHU:
-            ldr_imm(&e, R2, XB, rs1);
-            ldr_imm(&e, R3, XB, rs2);
+            a = rsrc(&e, &map, d->rs1, R2);
+            b = rsrc(&e, &map, d->rs2, R3);
+            r = rdst(&map, d->rd, R2);
             switch (d->op) {
-            case DOP_ADD: dp_reg(&e, DP_ADD, R2, R2, R3, SH_LSL, 0); break;
-            case DOP_SUB: dp_reg(&e, DP_SUB, R2, R2, R3, SH_LSL, 0); break;
-            case DOP_XOR: dp_reg(&e, DP_EOR, R2, R2, R3, SH_LSL, 0); break;
-            case DOP_OR:  dp_reg(&e, DP_ORR, R2, R2, R3, SH_LSL, 0); break;
-            case DOP_AND: dp_reg(&e, DP_AND, R2, R2, R3, SH_LSL, 0); break;
+            case DOP_ADD: dp_reg(&e, DP_ADD, r, a, b, SH_LSL, 0); break;
+            case DOP_SUB: dp_reg(&e, DP_SUB, r, a, b, SH_LSL, 0); break;
+            case DOP_XOR: dp_reg(&e, DP_EOR, r, a, b, SH_LSL, 0); break;
+            case DOP_OR:  dp_reg(&e, DP_ORR, r, a, b, SH_LSL, 0); break;
+            case DOP_AND: dp_reg(&e, DP_AND, r, a, b, SH_LSL, 0); break;
             case DOP_SLL: case DOP_SRL: case DOP_SRA:          /* RISC-V shifts by the low 5 bits */
-                and_imm8(&e, R3, R3, 31);
-                shift_reg(&e, d->op == DOP_SLL ? SH_LSL : d->op == DOP_SRL ? SH_LSR : SH_ASR, R2, R2, R3);
+                and_imm8(&e, R3, b, 31);
+                shift_reg(&e, d->op == DOP_SLL ? SH_LSL : d->op == DOP_SRL ? SH_LSR : SH_ASR, r, a, R3);
                 break;
             case DOP_SLT: case DOP_SLTU:
-                cmp_reg(&e, R2, R3);
-                movi8(&e, R2, 0);
+                cmp_reg(&e, a, b);
+                movi8(&e, r, 0);
                 it1(&e, d->op == DOP_SLT ? C_LT : C_LO);
-                movi8(&e, R2, 1);
+                movi8(&e, r, 1);
                 break;
-            case DOP_MUL:   mul(&e, R2, R2, R3); break;
-            case DOP_MULH:  mull(&e, 0xFB80u, R12, R2, R2, R3); break;   /* SMULL r12, r2, r2, r3 */
-            default:        mull(&e, 0xFBA0u, R12, R2, R2, R3); break;   /* UMULL */
+            case DOP_MUL:   mul(&e, r, a, b); break;
+            case DOP_MULH:  mull(&e, 0xFB80u, R12, r, a, b); break;    /* SMULL r12, rd, rs1, rs2 */
+            default:        mull(&e, 0xFBA0u, R12, r, a, b); break;    /* UMULL */
             }
-            str_imm(&e, R2, XB, rd);
+            rwb(&e, &map, d->rd, r);
             break;
-        case DOP_LUI:
-            mov32(&e, R2, imm);
-            str_imm(&e, R2, XB, rd);
-            break;
-        case DOP_AUIPC:
-            mov32(&e, R2, pc + imm);
-            str_imm(&e, R2, XB, rd);
+        case DOP_LUI: case DOP_AUIPC:
+            r = rdst(&map, d->rd, R2);
+            mov32(&e, r, d->op == DOP_LUI ? imm : pc + imm);
+            rwb(&e, &map, d->rd, r);
             break;
         case DOP_LB: case DOP_LBU: case DOP_LH: case DOP_LHU: case DOP_LW: {
             const uint32_t sz = d->op == DOP_LW ? 4u : (d->op == DOP_LH || d->op == DOP_LHU) ? 2u : 1u;
-            ns = mem_check(&e, d, sz, sz, 0, stops, ns);
+            ns = mem_check(&e, &map, d, sz, sz, 0, stops, ns);
+            r = rdst(&map, d->rd, R2);
             mem_reg(&e, d->op == DOP_LW ? M_LDR : d->op == DOP_LH ? M_LDRSH : d->op == DOP_LHU ? M_LDRH
-                        : d->op == DOP_LB ? M_LDRSB : M_LDRB, R2, R3, R12);
-            str_imm(&e, R2, XB, rd);
+                        : d->op == DOP_LB ? M_LDRSB : M_LDRB, r, R3, R12);
+            rwb(&e, &map, d->rd, r);
             break;
         }
         case DOP_SB: case DOP_SH: case DOP_SW: {
             const uint32_t sz = d->op == DOP_SW ? 4u : d->op == DOP_SH ? 2u : 1u;
-            ns = mem_check(&e, d, sz, sz, 1, stops, ns);
-            ldr_imm(&e, R2, XB, rs2);
-            mem_reg(&e, d->op == DOP_SW ? M_STR : d->op == DOP_SH ? M_STRH : M_STRB, R2, R3, R12);
+            ns = mem_check(&e, &map, d, sz, sz, 1, stops, ns);
+            b = rsrc(&e, &map, d->rs2, R2);
+            mem_reg(&e, d->op == DOP_SW ? M_STR : d->op == DOP_SH ? M_STRH : M_STRB, b, R3, R12);
             break;
         }
         case DOP_BEQ: case DOP_BNE: case DOP_BLT: case DOP_BGE: case DOP_BLTU: case DOP_BGEU: {
             static const uint8_t k_cond[] = { C_EQ, C_NE, C_LT, C_GE, C_LO, C_HS };
             const uint32_t to = pc + imm;
-            ldr_imm(&e, R2, XB, rs1);
-            ldr_imm(&e, R3, XB, rs2);
-            cmp_reg(&e, R2, R3);
+            a = rsrc(&e, &map, d->rs1, R2);
+            b = rsrc(&e, &map, d->rs2, R3);
+            cmp_reg(&e, a, b);
             uint16_t *taken = bcond_later(&e);
-            exit_link(&e, pc + d->len);                        /* not taken */
+            exit_link(&e, &map, map.written, pc + d->len);     /* not taken */
             bcond_patch(taken, k_cond[d->op - DOP_BEQ], e.p);
-            exit_link(&e, to);                                 /* taken */
+            exit_link(&e, &map, map.written, to);              /* taken */
             ended = 1;
             break;
         }
         case DOP_JAL:
-            if (d->rd != 32) { mov32(&e, R2, pc + d->len); str_imm(&e, R2, XB, rd); }
-            exit_link(&e, pc + imm);
+            if (d->rd != 32) {
+                r = rdst(&map, d->rd, R2);
+                mov32(&e, r, pc + d->len);
+                rwb(&e, &map, d->rd, r);
+            }
+            exit_link(&e, &map, map.written, pc + imm);
             ended = 1;
             break;
         case DOP_JALR:
-            ldr_imm(&e, R2, XB, rs1);                          /* rs1 before rd is written */
-            add_imm(&e, R2, R2, d->imm);
+            a = rsrc(&e, &map, d->rs1, R2);                    /* rs1 before rd is written */
+            add_imm(&e, R2, a, d->imm);
             bic_imm8(&e, R2, R2, 1);
-            if (d->rd != 32) { mov32(&e, R3, pc + d->len); str_imm(&e, R3, XB, rd); }
-            mov_reg(&e, R0, R2);
-            ret(&e, VM_JIT_NEXT);
+            if (d->rd != 32) {
+                r = rdst(&map, d->rd, R3);
+                mov32(&e, r, pc + d->len);
+                rwb(&e, &map, d->rd, r);
+            }
+            flush(&e, &map, map.written);
+            /* The target's translation from the table, if it's there:
+             * straight to it (its own count check first, as a chained
+             * block's); if not, to the interpreter, which puts it there. */
+            ubfx(&e, R3, R2, 1, 8);                            /* (pc >> 1) & 255 */
+            ldr_imm(&e, R12, R1, TARGETS);
+            dp_reg(&e, DP_ADD, R3, R12, R3, SH_LSL, 3);
+            ldr_imm(&e, R12, R3, offsetof(VmJitTarget, pc));
+            cmp_reg(&e, R12, R2);
+            {
+                uint16_t *miss = bcond_later(&e);
+                ldr_imm(&e, R3, R3, offsetof(VmJitTarget, code));
+                h16(&e, 0x4718u);                              /* BX r3 */
+                bcond_patch(miss, C_NE, e.p);
+            }
+            h16(&e, 0x2300u | VM_JIT_JUMP);                    /* MOVS r3, #VM_JIT_JUMP; the PC in r2 */
+            b_ret(&e);
             ended = 1;
             break;
         case DOP_FLD: case DOP_FSD:                            /* 8 bytes, 4-aligned */
-            ns = mem_check(&e, d, 8, 4, d->op == DOP_FSD, stops, ns);
+            ns = mem_check(&e, &map, d, 8, 4, d->op == DOP_FSD, stops, ns);
             dp_reg(&e, DP_ADD, R3, R3, R12, SH_LSL, 0);
             if (d->op == DOP_FLD) { ldrd(&e, R2, R4, R3, 0); strd(&e, R2, R4, XB, FOFF(d->rd)); }
             else                  { ldrd(&e, R2, R4, XB, FOFF(d->rs2)); strd(&e, R2, R4, R3, 0); }
@@ -532,35 +690,41 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
             else          bfi_sign(&e, R3, R12);
             strd(&e, R2, R3, XB, FOFF(d->rd));
             break;
-        case DOP_FCMP_D: {                                     /* fle, flt, feq */
+        case DOP_FCMP_D: case DOP_FCMP_S: {                    /* fle, flt, feq */
             static const uint8_t k_cond[] = { C_LS, C_MI, C_EQ };
-            vldr(&e, 0, XB, FOFF(d->rs1));
-            vldr(&e, 1, XB, FOFF(d->rs2));
-            vcmp(&e, 0, 1, imm != 2);                          /* fle and flt signal on any NaN */
+            const uint32_t p = d->op == DOP_FCMP_S ? P_S : P_D;
+            if (p == P_S) {
+                ns = unboxed_stop(&e, d->rs1, stops, ns);
+                ns = unboxed_stop(&e, d->rs2, stops, ns);
+            }
+            vldr_p(&e, p, 0, XB, FOFF(d->rs1));
+            vldr_p(&e, p, 1, XB, FOFF(d->rs2));
+            vcmp_p(&e, p, 0, 1, imm != 2);                     /* fle and flt signal on any NaN */
             stops[ns].br = bcond_later(&e); stops[ns++].cond = C_VS;   /* a NaN: the interpreter's */
             if (d->rd != 0) {
-                movi8(&e, R2, 0);
+                r = rdst(&map, d->rd, R2);
+                movi8(&e, r, 0);
                 it1(&e, k_cond[imm & 3u]);
-                movi8(&e, R2, 1);
-                str_imm(&e, R2, XB, XOFF(d->rd));
+                movi8(&e, r, 1);
+                rwb(&e, &map, d->rd, r);
             }
             break;
         }
         case DOP_FCVT_D_W:                                     /* exact */
-            ldr_imm(&e, R2, XB, rs1);
-            vmov_s0(&e, R2);
+            a = rsrc(&e, &map, d->rs1, R2);
+            vmov_s0(&e, a);
             vcvt_from_s0(&e, 1, !(imm >> 8));
             vstr(&e, 1, XB, FOFF(d->rd));
             break;
         /* Single precision: the same, in s0, s2 and s4, each operand's
          * box checked and each result boxed. */
         case DOP_FLW:
-            ns = mem_check(&e, d, 4, 4, 0, stops, ns);
+            ns = mem_check(&e, &map, d, 4, 4, 0, stops, ns);
             mem_reg(&e, M_LDR, R2, R3, R12);
-            box_r2(&e, d->rd);
+            box_reg(&e, d->rd, R2);
             break;
         case DOP_FSW:                                          /* the register's low word, boxed or not */
-            ns = mem_check(&e, d, 4, 4, 1, stops, ns);
+            ns = mem_check(&e, &map, d, 4, 4, 1, stops, ns);
             ldr_imm(&e, R2, XB, FOFF(d->rs2));
             mem_reg(&e, M_STR, R2, R3, R12);
             break;
@@ -604,65 +768,53 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
         case DOP_FSGNJ_S:                                      /* fmv.s, fneg.s, fabs.s */
             ns = unboxed_stop(&e, d->rs1, stops, ns);
             ns = unboxed_stop(&e, d->rs2, stops, ns);
-            ldr_imm(&e, R2, XB, FOFF(d->rs1));
+            ldr_imm(&e, R3, XB, FOFF(d->rs1));
             ldr_imm(&e, R4, XB, FOFF(d->rs2));
             if (imm == 1) mvn(&e, R4, R4);
             shift_imm(&e, R12, R4, SH_LSR, 31);
-            if (imm == 2) dp_reg(&e, DP_EOR, R2, R2, R12, SH_LSL, 31);
-            else          bfi_sign(&e, R2, R12);
-            box_r2(&e, d->rd);
+            if (imm == 2) dp_reg(&e, DP_EOR, R3, R3, R12, SH_LSL, 31);
+            else          bfi_sign(&e, R3, R12);
+            box_reg(&e, d->rd, R3);
             break;
-        case DOP_FCMP_S: {
-            static const uint8_t k_cond[] = { C_LS, C_MI, C_EQ };
-            ns = unboxed_stop(&e, d->rs1, stops, ns);
-            ns = unboxed_stop(&e, d->rs2, stops, ns);
-            vldr_p(&e, P_S, 0, XB, FOFF(d->rs1));
-            vldr_p(&e, P_S, 1, XB, FOFF(d->rs2));
-            vcmp_p(&e, P_S, 0, 1, imm != 2);
-            stops[ns].br = bcond_later(&e); stops[ns++].cond = C_VS;
-            if (d->rd != 0) {
-                movi8(&e, R2, 0);
-                it1(&e, k_cond[imm & 3u]);
-                movi8(&e, R2, 1);
-                str_imm(&e, R2, XB, XOFF(d->rd));
-            }
-            break;
-        }
         case DOP_FCVT_S_W:                                     /* rounds to nearest even above 2^24 */
-            ldr_imm(&e, R2, XB, rs1);
-            vmov_s0(&e, R2);
+            a = rsrc(&e, &map, d->rs1, R2);
+            vmov_s0(&e, a);
             vcvt_from_s0_p(&e, P_S, 2, !(imm >> 8));
             box_s4(&e, d->rd);
             break;
         case DOP_FMV_X_W:                                      /* the raw low word */
             if (d->rd != 0) {
-                ldr_imm(&e, R2, XB, FOFF(d->rs1));
-                str_imm(&e, R2, XB, XOFF(d->rd));
+                r = rdst(&map, d->rd, R2);
+                ldr_imm(&e, r, XB, FOFF(d->rs1));
+                rwb(&e, &map, d->rd, r);
             }
             break;
         case DOP_FMV_W_X:
-            ldr_imm(&e, R2, XB, rs1);
-            box_r2(&e, d->rd);
+            a = rsrc(&e, &map, d->rs1, R3);
+            box_reg(&e, d->rd, a);
             break;
         default:                                               /* not reached: translatable() */
-            exit_to(&e, pc, VM_JIT_STOP);
+            exit_to(&e, &map, map.written, pc, VM_JIT_STOP);
             ended = 1;
             break;
         }
-        for (int i = ns0; i < ns; i++) { stop_k[i] = (uint8_t)k; stop_pc[i] = pc; stop_flops[i] = flops - flops_done; }
+        for (int i = ns0; i < ns; i++) {
+            stop_k[i] = (uint8_t)k; stop_pc[i] = pc; stop_flops[i] = flops - flops_done; stop_mask[i] = mask0;
+        }
         flops_done += flops_of(d->op);
         pc += d->len;
     }
-    if (!ended) exit_link(&e, pc);             /* a block cut short: on to the next */
+    if (!ended) exit_link(&e, &map, map.written, pc);   /* a block cut short: on to the next */
 
-    if (e.ok) {                                /* out of time: back, the count untouched */
+    if (e.ok) {                                /* out of time: back, nothing loaded or done */
         bcond_patch(no_time, C_MI, e.p);
-        exit_to(&e, pc0, VM_JIT_NEXT);
+        exit_to(&e, &map, 0, pc0, VM_JIT_NEXT);
     }
     const uint16_t *stub = NULL;               /* the stops: that instruction in the interpreter */
     for (int i = 0; i < ns; i++) {
         if (!e.ok) break;
-        if (stub && stop_k[i] == stop_k[i - 1] && stop_flops[i] == stop_flops[i - 1]) {
+        if (stub && stop_k[i] == stop_k[i - 1] && stop_flops[i] == stop_flops[i - 1] &&
+            stop_mask[i] == stop_mask[i - 1]) {
             bcond_patch(stops[i].br, stops[i].cond, stub);     /* the same instruction's: one stub */
             continue;
         }
@@ -676,7 +828,7 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
             addsubw(&e, 0xF2A0u, R2, R2, stop_flops[i]);
             str_imm(&e, R2, R1, FLOPS);
         }
-        exit_to(&e, stop_pc[i], VM_JIT_STEP);
+        exit_to(&e, &map, stop_mask[i], stop_pc[i], VM_JIT_STEP);
     }
     if (!e.ok) return NULL;
 

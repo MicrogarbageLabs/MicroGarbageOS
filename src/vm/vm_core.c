@@ -39,6 +39,7 @@
 #if VM_JIT
 _Static_assert(sizeof(VmJitRegion) == 16, "VmJitRegion: the translated code indexes it by 16");
 _Static_assert(offsetof(VmJitCtx, r) == 0, "VmJitCtx: its regions first");
+_Static_assert(sizeof(VmJitTarget) == 8, "VmJitTarget: the translated code indexes it by 8");
 #endif
 #include "vm/vm_core.h"
 #include <stddef.h>
@@ -1938,8 +1939,14 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
 #if VM_JIT
     VmJitCtx jc;                         /* the same, for the translated blocks, and their count */
     for (unsigned i = 0; i < 4; i++) jc.r[i] = (VmJitRegion){ rbase[i], rlen[i], wlen[i], 0 };
-    jc.flops = 0;
+    jc.flops   = 0;
+    jc.targets = vm_jit_targets();
+    {                                    /* the indirect jumps' table is one VM's code's at a time */
+        static const uint8_t *table_code;
+        if (table_code != code) { vm_jit_targets_clear(); table_code = code; }
+    }
     uint32_t link = 0, link_epoch = 0;   /* an exit to link to the block at pc, once it's found */
+    bool     jump = false;               /* an indirect jump to put in the table, once pc's block is found */
     /* FPSCR.DN while it runs: a translated block's NaN results are then
      * RISC-V's canonical NaN, as the interpreter makes its own anyway. */
     uint32_t fpscr0;
@@ -2007,6 +2014,7 @@ lookup:
     if (!fetch_ok || (pc & 0xC0000001u) || pc > fetch_max) {
 #if VM_JIT
         link = 0;
+        jump = false;
 #endif
         goto single;
     }
@@ -2025,6 +2033,10 @@ lookup:
             if (bk->native && link_epoch == vm_jit_epoch()) vm_jit_link(link, bk->native);
             link = 0;
         }
+        if (jump) {                      /* and the indirect jump that did, through the table */
+            if (bk->native) vm_jit_target(pc, bk->native);
+            jump = false;
+        }
 #endif
         if (budget - steps < bk->n) goto single;    /* the budget's end comes inside it */
         b0 = d = &g_vmblk_ops[bk->start];
@@ -2040,7 +2052,8 @@ lookup:
             cpu->flops_retired += jc.flops;
             jc.flops = 0;
             if (what == VM_JIT_STEP) goto single;
-            if (what >= 0x100u) { link = what; link_epoch = vm_jit_epoch(); }
+            if (what == VM_JIT_JUMP) jump = true;
+            else if (what >= 0x100u) { link = what; link_epoch = vm_jit_epoch(); }
             goto lookup;
         }
 #endif

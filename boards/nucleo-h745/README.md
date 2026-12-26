@@ -76,10 +76,10 @@ as on Linux and Windows.
 
 | Benchmark | This board, in a VM | This board, native | A desktop PC, in a VM (x86-64, Linux) |
 |---|---|---|---|
-| CoreMark (integer) | 210 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (9x) | 795 CoreMark/s |
-| LINPACK n=32, double | 8.45 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (5x) | 20 MFLOPS |
-| LINPACK n=32, single | 8.85 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (10x) | 20 MFLOPS |
-| Whetstone | 37.5 MWIPS (11.3 interpreted) | 353 MWIPS (9x) | 210 MWIPS |
+| CoreMark (integer) | 238 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (8x) | 795 CoreMark/s |
+| LINPACK n=32, double | 9.12 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (5x) | 20 MFLOPS |
+| LINPACK n=32, single | 9.52 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (9x) | 20 MFLOPS |
+| Whetstone | 37.6 MWIPS (11.3 interpreted) | 353 MWIPS (9x) | 210 MWIPS |
 | fputest | hash cc41f685, the same | (RISC-V only) | cc41f685 |
 
 **Native:** the board's command line runs the same benchmarks compiled
@@ -122,6 +122,7 @@ What got it there from 1.9 million (measured with fire.elf):
 | Loads and stores: the regions' bases and lengths in locals, one compare a check | 10.9 million |
 | A dispatch jump in each handler again (`-mllvm -tail-dup-size`, `microgarbage.hxproj`) | 11.9 million |
 | The translator, a prototype: hot blocks as Thumb-2 in the ITCM, chained | 21.4 million |
+| Its blocks keep their busiest guest registers in M7 registers; indirect jumps through a table | 23.0 million |
 
 The blocks took CoreMark from 36.1 to 49.6, Linpack from 1.04 to 1.21
 MFLOPS and Whetstone from 9.3 to 11.1 MWIPS. Their cache holds 1024
@@ -145,7 +146,12 @@ function in the ITCM (`cm7/vmhost.c` gives it the 63 KB), the guest's
 registers in memory and each load and store checked as the
 interpreter's fast path checks it. Blocks branch straight to each
 other, each taking its instruction count off a shared one as it
-starts. Integer instructions, and the F and D extensions' common ones
+starts, and an indirect jump (a return, a function pointer) finds its
+target's block in a table of 256, cleared when the translations or the
+VM's code change. Each block keeps the guest registers it uses most, up
+to eight, in r5-r11 and lr, loading those it reads first and storing at
+each exit those it wrote: outside the translated code VmCpu's registers
+are the guest's, so a task switch costs nothing more. Integer instructions, and the F and D extensions' common ones
 on the VFP (loads and stores, arithmetic, fused multiply-adds, sign
 injection, compares, conversions from integers, and single precision's
 moves), round to nearest even as the interpreter's host path computes
@@ -156,9 +162,10 @@ NaN, an operand not boxed) the block stops and the interpreter does
 that instruction again. Anything else (an access its check turns down,
 a division, another rounding mode, a system call) goes on in the
 interpreter from that instruction, so every result, flag and trap is
-the interpreter's. In a VM: CoreMark 56.7 to 210, a ninth of native;
-Linpack 1.24 to 8.45 MFLOPS in double precision and 1.23 to 8.85 in
-single; Whetstone 11.3 to 37.5 MWIPS; fputest 6.8 s to 6.3. The M7's library turns it on (`VM_JIT=1`,
+the interpreter's. In a VM: CoreMark 56.7 to 238, an eighth of native;
+Linpack 1.24 to 9.12 MFLOPS in double precision and 1.23 to 9.52 in
+single; Whetstone 11.3 to 37.6 MWIPS; fputest 6.8 s to 6.7. Each load
+and store's check (its region, its bounds) is now most of what's left. The M7's library turns it on (`VM_JIT=1`,
 with a block cache of 4096 instructions, 80 KB of DTCM), and every hash
 is the same.
 
