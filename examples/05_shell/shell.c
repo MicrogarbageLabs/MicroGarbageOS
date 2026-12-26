@@ -1243,7 +1243,7 @@ static int tokenize(char *line, char **argv, int max_argv) {
 
 static void cmd_help(void) {
     putln("commands:");
-    putln("  ls [path]            list directory");
+    putln("  ls [-R] [path]       list directory");
     putln("  cd <path>            change directory");
     putln("  pwd                  print working directory");
     putln("  mkdir <path>         make directory");
@@ -1405,13 +1405,8 @@ static void cmd_pwd(void) {
     putln(g_cwd);
 }
 
-static void cmd_ls(int argc, char **argv) {
-    char path[PATH_CAP];
-    const char *target = (argc >= 2) ? argv[1] : ".";
-    if (resolve_path(target, path) != 0) {
-        putln("ls: path too long");
-        return;
-    }
+/* Print the entries of directory path, as ls does. 0 or -errno. */
+static int ls_print_dir(const char *path) {
     /* /builtin/ is a synthetic directory served from the in-process
      * builtin table. It doesn't exist on the host filesystem. */
     if (is_builtin_dir(path)) {
@@ -1420,17 +1415,17 @@ static void cmd_ls(int argc, char **argv) {
             puts_(g_builtins[i]);
             puts_("\n");
         }
-        return;
+        return 0;
     }
     int fd = sys_openat(AT_FDCWD, path, O_RDONLY | O_DIRECTORY, 0);
-    if (fd < 0) { perror_("ls", fd); return; }
+    if (fd < 0) return fd;
 
     Dirent de;
-    int count = 0;
+    int count = 0, err = 0;
     for (;;) {
         int r = sys_readdir(fd, &de);
         if (r == 1) break;            /* end of directory */
-        if (r < 0) { perror_("ls", r); break; }
+        if (r < 0) { err = r; break; }
         if (de.type == DT_DIR) {
             puts_("  ");
             puts_(de.name);
@@ -1456,7 +1451,31 @@ static void cmd_ls(int argc, char **argv) {
         puts_("  builtin/\n");
         count++;
     }
-    if (count == 0) putln("  (empty)");
+    if (count == 0 && err == 0) putln("  (empty)");
+    return err;
+}
+
+static void ls_recursive(const char *path);   /* with cp -r, below */
+
+/* ls [-R] [path]
+ *
+ * Lists a directory; with -R, then every directory under it in turn,
+ * each headed by its path, as Unix ls -R does. */
+static void cmd_ls(int argc, char **argv) {
+    int recursive = 0;
+    if (argc >= 2 && (scmp(argv[1], "-R") == 0 || scmp(argv[1], "-r") == 0)) {
+        recursive = 1;
+        argv++; argc--;
+    }
+    char path[PATH_CAP];
+    const char *target = (argc >= 2) ? argv[1] : ".";
+    if (resolve_path(target, path) != 0) {
+        putln("ls: path too long");
+        return;
+    }
+    if (recursive) { ls_recursive(path); return; }
+    int r = ls_print_dir(path);
+    if (r < 0) perror_("ls", r);
 }
 
 static void cmd_cd(int argc, char **argv) {
@@ -1754,6 +1773,40 @@ static int remove_tree(unsigned depth) {
 
 /* dst is src or somewhere inside it. */
 static int path_within(const char *dst, const char *src);
+
+/* ls -R: g_tsrc's listing, then each subdirectory's in turn. */
+static void ls_tree(unsigned depth) {
+    if (depth > 0) putln("");
+    puts_(g_tsrc);
+    putln(":");
+    int r = ls_print_dir(g_tsrc);
+    if (r < 0) { puts_("ls: "); perror_(g_tsrc, r); return; }
+    if (depth + 1 >= TREE_DEPTH_MAX) return;
+    if (is_builtin_dir(g_tsrc)) return;
+    Dirent de;
+    for (unsigned i = 0; ; i++) {
+        r = nth_entry(g_tsrc, i, &de);
+        if (r != 0) {
+            if (r < 0) { puts_("ls: "); perror_(g_tsrc, r); }
+            return;
+        }
+        if (de.type != DT_DIR) continue;
+        int l = path_push(g_tsrc, de.name);
+        if (l < 0) { puts_("ls: path too long under "); putln(g_tsrc); continue; }
+        ls_tree(depth + 1);
+        g_tsrc[l] = '\0';
+    }
+}
+
+static void ls_recursive(const char *path) {
+    if (!is_dir_path(path) && !is_builtin_dir(path)) {
+        int r = ls_print_dir(path);       /* for its error */
+        if (r < 0) perror_("ls", r);
+        return;
+    }
+    scpy(g_tsrc, path, PATH_CAP);
+    ls_tree(0);
+}
 
 /* rm -r: remove directory path as a tree; says what failed. */
 static int remove_tree_report(const char *path) {
