@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="650" height="528" viewBox="20.00 20.00 649.82 528.00" font-family="DejaVu Sans, DejaVu Sans, Segoe UI, Arial, Helvetica, sans-serif">
+<title>A VM's states in the scheduler</title>
+<rect x="20.00" y="20.00" width="649.82" height="528.00" fill="#FFFFFF"/>
+<polyline points="183.20,114.97 188.65,126.00 194.20,115.03" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.95,62.00 188.65,126.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="191.00,241.00 196.50,252.00 202.00,241.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="196.50,188.00 196.50,252.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="186.00,199.00 180.50,188.00 175.00,199.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="180.50,252.00 180.50,188.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="183.00,367.00 188.50,378.00 194.00,367.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.50,314.00 188.50,378.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="194.00,199.00 188.50,188.00 183.00,199.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.50,378.00 188.50,188.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="414.12,379.03 426.38,378.00 418.20,368.81" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="266.12,314.00 426.38,378.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="286.00,274.50 275.00,280.00 286.00,285.50" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="247.00,252.00 247.00,226.00 301.00,226.00 301.00,280.00 275.00,280.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="498.50,493.00 504.00,504.00 509.50,493.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="504.00,440.00 504.00,504.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="189.00" cy="51.00" rx="11.00" ry="11.00" fill="#1C2530" stroke="none"/>
+<rect x="113.00" y="126.00" width="151.00" height="62.00" rx="12.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="168.32" y="147.41" font-size="13.0" fill="#1C2530" xml:space="preserve">Ready</text>
+<polyline points="113.00,157.55 264.00,157.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="125.00" y="172.01" font-size="12.0" fill="#1C2530" xml:space="preserve">in the ready bitmap</text>
+<rect x="102.00" y="252.00" width="173.00" height="62.00" rx="12.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="161.87" y="273.42" font-size="13.0" fill="#1C2530" xml:space="preserve">Running</text>
+<polyline points="102.00,283.55 275.00,283.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="114.00" y="298.01" font-size="12.0" fill="#1C2530" xml:space="preserve">vm_step for a quantum</text>
+<rect x="40.00" y="378.00" width="297.00" height="62.00" rx="12.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="163.03" y="399.42" font-size="13.0" fill="#1C2530" xml:space="preserve">Blocked</text>
+<polyline points="40.00,409.55 337.00,409.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="52.00" y="424.01" font-size="12.0" fill="#1C2530" xml:space="preserve">YIELDED, SLEEP, MAILBOX_RECV, ON_CHILD</text>
+<rect x="381.00" y="378.00" width="246.00" height="62.00" rx="12.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="482.65" y="399.42" font-size="13.0" fill="#1C2530" xml:space="preserve">Halted</text>
+<polyline points="381.00,409.55 627.00,409.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="393.00" y="424.01" font-size="12.0" fill="#1C2530" xml:space="preserve">SYS_EXIT, a trap, or critical overrun</text>
+<ellipse cx="504.00" cy="516.00" rx="12.00" ry="12.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.50" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="504.00" cy="516.00" rx="7.00" ry="7.00" fill="#1C2530" stroke="none"/>
+<rect x="123.49" y="85.90" width="130.61" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="126.49" y="96.36" font-size="12.0" fill="#1C2530" xml:space="preserve">vm_system_load_vm</text>
+<rect x="173.96" y="211.90" width="45.07" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="176.96" y="222.36" font-size="12.0" fill="#1C2530" xml:space="preserve">picked</text>
+<rect x="131.72" y="211.90" width="97.56" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="134.72" y="222.36" font-size="12.0" fill="#1C2530" xml:space="preserve">quantum spent</text>
+<rect x="135.00" y="337.90" width="107.00" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="138.00" y="348.36" font-size="12.0" fill="#1C2530" xml:space="preserve">ECALL that waits</text>
+<rect x="94.66" y="274.90" width="187.68" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="97.66" y="285.36" font-size="12.0" fill="#1C2530" xml:space="preserve">deadline, message, child exits</text>
+<rect x="275.87" y="337.90" width="140.76" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="278.87" y="348.36" font-size="12.0" fill="#1C2530" xml:space="preserve">exit / trap: TERMINATE</text>
+<rect x="256.64" y="217.90" width="88.72" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="259.64" y="228.36" font-size="12.0" fill="#1C2530" xml:space="preserve">trap: RESUME</text>
+<rect x="431.09" y="463.90" width="145.82" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="434.09" y="474.36" font-size="12.0" fill="#1C2530" xml:space="preserve">vm_system_unload_vm</text>
+</svg>

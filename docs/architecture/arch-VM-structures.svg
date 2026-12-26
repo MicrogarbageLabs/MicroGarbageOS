@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1027" height="1349" viewBox="20.00 20.00 1027.00 1349.00" font-family="DejaVu Sans, DejaVu Sans, Segoe UI, Arial, Helvetica, sans-serif">
+<title>The VM layer's main structures</title>
+<rect x="20.00" y="20.00" width="1027.00" height="1349.00" fill="#FFFFFF"/>
+<polygon points="188.93,258.00 195.42,269.00 188.91,280.00 182.42,269.00" fill="#2E3A48" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.91,280.00 188.56,826.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="291.20,258.00 303.47,261.58 306.25,274.05 293.98,270.47" fill="#2E3A48" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="306.25,274.05 357.77,329.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="228.65,258.00 238.52,266.12 236.17,278.67 226.30,270.56" fill="#2E3A48" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="236.17,278.67 441.08,842.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="189.00,258.00 195.50,269.00 189.00,280.00 182.50,269.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="189.00,280.00 189.00,322.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="188.90,258.00 195.39,269.01 188.88,280.00 182.39,268.99" fill="#2E3A48" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.88,280.00 188.56,625.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="188.50,995.00 195.00,1006.00 188.50,1017.00 182.00,1006.00" fill="#2E3A48" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.50,1017.00 188.50,1073.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="189.00,441.00 197.00,456.00 181.00,456.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="189.00,505.00 189.00,499.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="189.00,495.00 189.00,489.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="189.00,485.00 189.00,479.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="189.00,475.00 189.00,469.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="189.00,465.00 189.00,459.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="300.00,431.03 316.96,429.84 310.44,444.45" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="465.75,505.00 460.27,502.55" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="456.62,500.92 451.14,498.48" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="447.49,496.85 442.01,494.40" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="438.36,492.77 432.88,490.33" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="429.23,488.70 423.75,486.25" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="420.09,484.62 414.61,482.18" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="410.96,480.55 405.48,478.10" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="401.83,476.47 396.35,474.03" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="392.70,472.40 387.22,469.95" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="383.57,468.32 378.09,465.88" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="374.43,464.25 368.95,461.80" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="365.30,460.17 359.82,457.73" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="356.17,456.10 350.69,453.65" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="347.04,452.02 341.56,449.58" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="337.91,447.95 332.43,445.50" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="328.77,443.87 323.29,441.43" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="319.64,439.80 314.16,437.35" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="183.25,613.98 188.71,625.00 194.25,614.02" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.91,561.00 188.89,567.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.88,571.00 188.86,577.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.85,581.00 188.83,587.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.82,591.00 188.80,597.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.79,601.00 188.77,607.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.76,611.00 188.74,617.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.73,621.00 188.71,625.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="183.00,815.00 188.50,826.00 194.00,815.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.50,762.00 188.50,768.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.50,772.00 188.50,778.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.50,782.00 188.50,788.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.50,792.00 188.50,798.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.50,802.00 188.50,808.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.50,812.00 188.50,818.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="188.50,822.00 188.50,826.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="366.35,839.56 378.40,842.00 373.12,830.89" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="276.10,762.00 280.82,765.70" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="283.98,768.16 288.70,771.86" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="291.85,774.32 296.58,778.02" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="299.73,780.48 304.46,784.18" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="307.61,786.64 312.33,790.34" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="315.49,792.80 320.21,796.50" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="323.36,798.96 328.09,802.66" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="331.24,805.12 335.97,808.82" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="339.12,811.28 343.84,814.98" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="346.99,817.44 351.72,821.14" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="354.87,823.60 359.60,827.30" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="362.75,829.76 367.48,833.46" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="370.63,835.92 375.35,839.62" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="687.78,869.65 699.97,868.00 691.33,859.24" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="337.00,744.16 342.68,746.10" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="346.46,747.39 352.14,749.33" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="355.93,750.62 361.61,752.56" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="365.39,753.85 371.07,755.79" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="374.86,757.08 380.54,759.02" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="384.32,760.31 390.00,762.25" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="393.79,763.54 399.46,765.48" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="403.25,766.77 408.93,768.71" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="412.71,770.00 418.39,771.93" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="422.18,773.23 427.86,775.16" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="431.64,776.45 437.32,778.39" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="441.11,779.68 446.79,781.62" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="450.57,782.91 456.25,784.85" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="460.04,786.14 465.71,788.08" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="469.50,789.37 475.18,791.31" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="478.96,792.60 484.64,794.54" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="488.43,795.83 494.11,797.77" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="497.89,799.06 503.57,801.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="507.36,802.29 513.04,804.22" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="516.82,805.52 522.50,807.45" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="526.29,808.74 531.97,810.68" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="535.75,811.97 541.43,813.91" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="545.22,815.20 550.89,817.14" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="554.68,818.43 560.36,820.37" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="564.14,821.66 569.82,823.60" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="573.61,824.89 579.29,826.83" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="583.07,828.12 588.75,830.06" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="592.54,831.35 598.22,833.29" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="602.00,834.58 607.68,836.51" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="611.47,837.81 617.14,839.74" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="620.93,841.03 626.61,842.97" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="630.39,844.26 636.07,846.20" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="639.86,847.49 645.54,849.43" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="649.32,850.72 655.00,852.66" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="658.79,853.95 664.47,855.89" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="668.25,857.18 673.93,859.12" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="677.72,860.41 683.39,862.35" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="687.18,863.64 692.86,865.58" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="696.64,866.87 699.97,868.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="335.16,1055.49 346.95,1059.00 342.68,1047.46" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="278.66,995.00 283.04,999.10" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="285.96,1001.84 290.33,1005.94" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="293.25,1008.68 297.63,1012.78" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="300.55,1015.51 304.93,1019.62" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="307.85,1022.35 312.22,1026.46" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="315.14,1029.19 319.52,1033.29" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="322.44,1036.03 326.82,1040.13" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="329.74,1042.87 334.11,1046.97" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="337.03,1049.71 341.41,1053.81" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="344.33,1056.54 346.95,1059.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="406.32,1233.02 411.85,1244.00 417.32,1232.98" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="411.67,1180.00 411.69,1186.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="411.70,1190.00 411.72,1196.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="411.73,1200.00 411.74,1206.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="411.76,1210.00 411.77,1216.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="411.78,1220.00 411.80,1226.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="411.81,1230.00 411.83,1236.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="411.84,1240.00 411.85,1244.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="47.00" y="40.00" width="284.00" height="218.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="150.12" y="59.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">VmSystem</text>
+<polyline points="47.00,71.55 331.00,71.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="57.00" y="88.01" font-size="12.0" fill="#1C2530" xml:space="preserve">- sched: VmSched</text>
+<text x="57.00" y="104.21" font-size="12.0" fill="#1C2530" xml:space="preserve">- ecall_router: VmEcallRouter</text>
+<text x="57.00" y="120.41" font-size="12.0" fill="#1C2530" xml:space="preserve">- shared_slab, local_slab: SlabStack</text>
+<text x="57.00" y="136.61" font-size="12.0" fill="#1C2530" xml:space="preserve">- vms[64]: VmCpu*</text>
+<text x="57.00" y="152.81" font-size="12.0" fill="#1C2530" xml:space="preserve">- mailboxes[64]: VmMailbox</text>
+<text x="57.00" y="169.01" font-size="12.0" fill="#1C2530" xml:space="preserve">- alloc_tracking[64]</text>
+<polyline points="47.00,180.75 331.00,180.75" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="57.00" y="197.21" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vm_system_init(cfg)</text>
+<text x="57.00" y="213.41" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vm_system_load_vm(img, data, backing)</text>
+<text x="57.00" y="229.61" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vm_system_unload_vm(id)</text>
+<text x="57.00" y="245.81" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vm_system_step() / run()</text>
+<rect x="70.00" y="826.00" width="237.00" height="169.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="162.65" y="845.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">VmCpu</text>
+<polyline points="70.00,857.55 307.00,857.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="80.00" y="874.01" font-size="12.0" fill="#1C2530" xml:space="preserve">+ regs[33], pc: uint32</text>
+<text x="80.00" y="890.21" font-size="12.0" fill="#1C2530" xml:space="preserve">+ fregs[32]: uint64, fcsr</text>
+<text x="80.00" y="906.41" font-size="12.0" fill="#1C2530" xml:space="preserve">+ regions[4], l2_shared: VmRegion</text>
+<text x="80.00" y="922.61" font-size="12.0" fill="#1C2530" xml:space="preserve">+ trap_cause, trap_pc, trap_addr</text>
+<text x="80.00" y="938.81" font-size="12.0" fill="#1C2530" xml:space="preserve">+ block_reason, block_deadline</text>
+<text x="80.00" y="955.01" font-size="12.0" fill="#1C2530" xml:space="preserve">+ instructions_retired, flops_retired</text>
+<polyline points="70.00,966.75 307.00,966.75" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="80.00" y="983.21" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vm_step(budget): VmStepResult</text>
+<rect x="127.00" y="1073.00" width="123.00" height="93.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="151.31" y="1092.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">VmRegion</text>
+<polyline points="127.00,1104.55 250.00,1104.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="137.00" y="1121.01" font-size="12.0" fill="#1C2530" xml:space="preserve">+ base: uint8*</text>
+<text x="137.00" y="1137.21" font-size="12.0" fill="#1C2530" xml:space="preserve">+ length: uint32</text>
+<text x="137.00" y="1153.41" font-size="12.0" fill="#1C2530" xml:space="preserve">+ writable: bool</text>
+<rect x="40.00" y="625.00" width="297.00" height="137.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="154.47" y="644.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">VmSched</text>
+<polyline points="40.00,656.55 337.00,656.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="50.00" y="673.01" font-size="12.0" fill="#1C2530" xml:space="preserve">- vms[64], debt[64]</text>
+<text x="50.00" y="689.21" font-size="12.0" fill="#1C2530" xml:space="preserve">- ready, blocked: bitmap</text>
+<text x="50.00" y="705.41" font-size="12.0" fill="#1C2530" xml:space="preserve">- cursor</text>
+<polyline points="40.00,717.15 337.00,717.15" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="50.00" y="733.61" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vm_sched_step(): RAN / IDLE / ALL_HALTED</text>
+<text x="50.00" y="749.81" font-size="12.0" fill="#1C2530" xml:space="preserve">+ wake_mailbox(), wake_child()</text>
+<rect x="78.00" y="322.00" width="222.00" height="119.00" rx="2.00" fill="#EAF5EA" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="159.16" y="339.03" font-size="10.5" fill="#1C2530" xml:space="preserve">«interface»</text>
+<text x="140.93" y="355.59" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">VmSchedOps</text>
+<polyline points="78.00,367.72 300.00,367.72" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="78.00,379.72 300.00,379.72" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="88.00" y="396.18" font-size="12.0" fill="#1C2530" xml:space="preserve">+ run(), step()</text>
+<text x="88.00" y="412.38" font-size="12.0" fill="#1C2530" xml:space="preserve">+ register_vm(), unregister_vm()</text>
+<text x="88.00" y="428.58" font-size="12.0" fill="#1C2530" xml:space="preserve">+ wake_mailbox(), wake_child()</text>
+<rect x="46.00" y="505.00" width="286.00" height="56.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="58.46" y="524.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">cooperative (vm_sched_ops_coop.c)</text>
+<polyline points="46.00,536.55 332.00,536.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="46.00,548.55 332.00,548.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="376.00" y="505.00" width="305.00" height="56.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="388.36" y="524.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">preemptive (presched, a thread a VM)</text>
+<polyline points="376.00,536.55 681.00,536.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="376.00,548.55 681.00,548.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="351.00" y="842.00" width="230.00" height="137.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="412.24" y="861.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">VmEcallRouter</text>
+<polyline points="351.00,873.55 581.00,873.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="361.00" y="890.01" font-size="12.0" fill="#1C2530" xml:space="preserve">- linux_slots[256]: 0..255</text>
+<text x="361.00" y="906.21" font-size="12.0" fill="#1C2530" xml:space="preserve">- vm_slots[256]: 1024..1279</text>
+<text x="361.00" y="922.41" font-size="12.0" fill="#1C2530" xml:space="preserve">- fallback</text>
+<polyline points="351.00,934.15 581.00,934.15" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="361.00" y="950.61" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vm_ecall_register(n, handler)</text>
+<text x="361.00" y="966.81" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vm_ecall_dispatch(cpu, system)</text>
+<rect x="344.00" y="329.00" width="126.00" height="105.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="366.57" y="348.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">VmMailbox</text>
+<polyline points="344.00,360.55 470.00,360.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="354.00" y="377.01" font-size="12.0" fill="#1C2530" xml:space="preserve">- _fifo: FifoQueue</text>
+<text x="354.00" y="393.21" font-size="12.0" fill="#1C2530" xml:space="preserve">- whitelist: 64-bit</text>
+<polyline points="344.00,404.95 470.00,404.95" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="354.00" y="421.41" font-size="12.0" fill="#1C2530" xml:space="preserve">+ send(), recv()</text>
+<rect x="294.00" y="1059.00" width="235.00" height="121.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="323.87" y="1078.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">block cache (vm_core.c)</text>
+<polyline points="294.00,1090.55 529.00,1090.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="304.00" y="1107.01" font-size="12.0" fill="#1C2530" xml:space="preserve">- g_vmblk_ops: Decoded[]</text>
+<text x="304.00" y="1123.21" font-size="12.0" fill="#1C2530" xml:space="preserve">- g_vmblk_index: Block[] (two-way)</text>
+<polyline points="294.00,1134.95 529.00,1134.95" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="304.00" y="1151.41" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vmblk_build(pc)</text>
+<text x="304.00" y="1167.61" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vm_code_changed()</text>
+<rect x="311.00" y="1244.00" width="202.00" height="105.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="328.18" y="1263.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">translator (vm_jit_t2.c)</text>
+<polyline points="311.00,1275.55 513.00,1275.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="321.00" y="1292.01" font-size="12.0" fill="#1C2530" xml:space="preserve">- code buffer (ITCM)</text>
+<polyline points="311.00,1303.75 513.00,1303.75" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="321.00" y="1320.21" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vm_jit_translate(ops, n, pc)</text>
+<text x="321.00" y="1336.41" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vm_jit_link(exit, block)</text>
+<rect x="625.00" y="868.00" width="402.00" height="86.00" rx="2.00" fill="#EAF5EA" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="796.16" y="885.03" font-size="10.5" fill="#1C2530" xml:space="preserve">«interface»</text>
+<text x="769.28" y="901.59" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">VmTrapHandler</text>
+<polyline points="625.00,913.72 1027.00,913.72" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="625.00,925.72 1027.00,925.72" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="635.00" y="942.18" font-size="12.0" fill="#1C2530" xml:space="preserve">+ (cpu, system): TERMINATE / RESUME / LOG_AND_TERMINATE</text>
+<text x="198.92" y="275.95" font-size="10.5" fill="#1C2530" xml:space="preserve">1</text>
+<text x="151.85" y="811.93" font-size="10.5" fill="#1C2530" xml:space="preserve">0..64</text>
+<text x="309.44" y="264.77" font-size="10.5" fill="#1C2530" xml:space="preserve">1</text>
+<text x="354.13" y="312.43" font-size="10.5" fill="#1C2530" xml:space="preserve">0..64</text>
+<rect x="175.39" y="281.90" width="27.21" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="178.39" y="292.36" font-size="12.0" fill="#1C2530" xml:space="preserve">ops</text>
+<text x="198.50" y="1012.94" font-size="10.5" fill="#1C2530" xml:space="preserve">1</text>
+<text x="198.50" y="1058.94" font-size="10.5" fill="#1C2530" xml:space="preserve">4 + L2</text>
+<rect x="160.13" y="785.90" width="56.75" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="163.13" y="796.36" font-size="12.0" fill="#1C2530" xml:space="preserve">vm_step</text>
+<rect x="298.71" y="793.90" width="57.08" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="301.71" y="804.36" font-size="12.0" fill="#1C2530" xml:space="preserve">dispatch</text>
+<rect x="488.21" y="797.98" width="60.54" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="491.21" y="808.44" font-size="12.0" fill="#1C2530" xml:space="preserve">on a trap</text>
+<rect x="271.12" y="1018.90" width="83.36" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="274.12" y="1029.36" font-size="12.0" fill="#1C2530" xml:space="preserve">runs through</text>
+<rect x="377.98" y="1203.90" width="67.56" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="380.98" y="1214.36" font-size="12.0" fill="#1C2530" xml:space="preserve">hot blocks</text>
+</svg>

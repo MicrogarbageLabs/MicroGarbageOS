@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="681" height="1180" viewBox="20.00 20.00 681.00 1180.00" font-family="DejaVu Sans, DejaVu Sans, Segoe UI, Arial, Helvetica, sans-serif">
+<title>vm_step: run_cached, the block cache and the translator</title>
+<rect x="20.00" y="20.00" width="681.00" height="1180.00" fill="#FFFFFF"/>
+<polyline points="207.50,115.00 213.00,126.00 218.50,115.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.00,62.00 213.00,126.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="207.50,219.00 213.00,230.00 218.50,219.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.00,166.00 213.00,230.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="207.50,321.00 213.00,332.00 218.50,321.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.00,268.00 213.00,332.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="207.50,425.00 213.00,436.00 218.50,425.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.00,268.00 213.00,436.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="207.50,425.00 213.00,436.00 218.50,425.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.00,372.00 213.00,436.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="207.97,939.01 213.48,950.00 218.97,938.99" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.02,473.98 213.48,950.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="207.50,527.00 213.00,538.00 218.50,527.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.00,474.00 213.00,538.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="207.85,629.03 213.40,640.00 218.85,628.97" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.09,575.91 213.40,640.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="207.50,733.00 213.00,744.00 218.50,733.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.00,576.00 213.00,744.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="470.42,642.02 482.55,640.00 473.65,631.51" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="227.53,561.47 482.55,640.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="207.65,732.97 213.10,744.00 218.65,733.03" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.40,680.00 213.10,744.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="207.50,837.00 213.00,848.00 218.50,837.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.00,784.00 213.00,848.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="207.85,939.03 213.40,950.00 218.85,938.97" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.09,885.91 213.40,950.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="218.50,177.00 213.00,166.00 207.50,177.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="213.00,848.00 213.00,166.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="331.07,1048.38 330.67,1060.67 340.74,1053.62" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="536.68,680.00 330.67,1060.67" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="302.37,1060.36 314.17,1063.83 309.87,1052.31" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="234.96,990.00 314.17,1063.83" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="222.16,176.27 215.39,166.00 211.24,177.58" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="321.97,1056.03 215.39,166.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="318.50,1145.00 324.00,1156.00 329.50,1145.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="324.00,1092.00 324.00,1156.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="213.00" cy="51.00" rx="11.00" ry="11.00" fill="#1C2530" stroke="none"/>
+<rect x="66.00" y="126.00" width="294.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="84.31" y="148.64" font-size="13.0" fill="#1C2530" xml:space="preserve">look up the block at pc (two-way index)</text>
+<polygon points="213.00,230.00 232.00,249.00 213.00,268.00 194.00,249.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40.00" y="332.00" width="346.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="58.15" y="354.64" font-size="13.0" fill="#1C2530" xml:space="preserve">decode a block: up to a branch, a slow op or 32</text>
+<polygon points="213.00,436.00 232.00,455.00 213.00,474.00 194.00,455.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="101.00" y="950.00" width="225.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="119.29" y="972.64" font-size="13.0" fill="#1C2530" xml:space="preserve">one instruction: execute_one</text>
+<polygon points="213.00,538.00 232.00,557.00 213.00,576.00 194.00,557.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="57.00" y="640.00" width="313.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="75.26" y="662.64" font-size="13.0" fill="#1C2530" xml:space="preserve">translate it (8th run): Thumb-2 in the ITCM</text>
+<rect x="60.00" y="744.00" width="306.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="78.42" y="766.64" font-size="13.0" fill="#1C2530" xml:space="preserve">run the translation; chained blocks follow</text>
+<polygon points="213.00,848.00 232.00,867.00 213.00,886.00 194.00,867.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="414.00" y="640.00" width="267.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="432.46" y="662.64" font-size="13.0" fill="#1C2530" xml:space="preserve">interpret: one handler an operation</text>
+<polygon points="324.00,1054.00 343.00,1073.00 324.00,1092.00 305.00,1073.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="324.00" cy="1168.00" rx="12.00" ry="12.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.50" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="324.00" cy="1168.00" rx="7.00" ry="7.00" fill="#1C2530" stroke="none"/>
+<rect x="191.55" y="291.90" width="42.89" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="194.55" y="302.36" font-size="12.0" fill="#1C2530" xml:space="preserve">[miss]</text>
+<rect x="197.50" y="343.90" width="31.01" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="200.50" y="354.36" font-size="12.0" fill="#1C2530" xml:space="preserve">[hit]</text>
+<rect x="142.36" y="703.89" width="141.77" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="145.36" y="714.35" font-size="12.0" fill="#1C2530" xml:space="preserve">[budget ends inside it]</text>
+<rect x="189.80" y="497.90" width="46.41" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="192.80" y="508.36" font-size="12.0" fill="#1C2530" xml:space="preserve">[room]</text>
+<rect x="183.61" y="599.85" width="59.27" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="186.61" y="610.31" font-size="12.0" fill="#1C2530" xml:space="preserve">[8th run]</text>
+<rect x="174.70" y="651.90" width="76.61" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="177.70" y="662.36" font-size="12.0" fill="#1C2530" xml:space="preserve">[translated]</text>
+<rect x="305.00" y="592.64" width="100.07" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="308.00" y="603.10" font-size="12.0" fill="#1C2530" xml:space="preserve">[not translated]</text>
+<rect x="145.52" y="909.85" width="135.45" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="148.52" y="920.31" font-size="12.0" fill="#1C2530" xml:space="preserve">[access turned down]</text>
+<rect x="143.65" y="498.90" width="138.69" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="146.65" y="509.36" font-size="12.0" fill="#1C2530" xml:space="preserve">[next pc; link the exit]</text>
+<rect x="228.10" y="602.92" width="81.16" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="231.10" y="613.38" font-size="12.0" fill="#1C2530" xml:space="preserve">[budget left]</text>
+<rect x="231.52" y="1115.90" width="184.97" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="234.52" y="1126.36" font-size="12.0" fill="#1C2530" xml:space="preserve">[budget spent, ECALL or trap]</text>
+</svg>

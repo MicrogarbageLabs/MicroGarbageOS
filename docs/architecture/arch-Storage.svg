@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="2052" height="498" viewBox="20.00 20.00 2052.00 498.00" font-family="DejaVu Sans, DejaVu Sans, Segoe UI, Arial, Helvetica, sans-serif">
+<title>Files: the mount table and its filesystems</title>
+<rect x="20.00" y="20.00" width="2052.00" height="498.00" fill="#FFFFFF"/>
+<polyline points="417.00,73.50 428.00,68.00 417.00,62.50" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="360.00,68.00 428.00,68.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="739.00,73.50 750.00,68.00 739.00,62.50" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="672.00,68.00 750.00,68.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="797.13,142.36 809.20,140.00 800.07,131.76" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="650.80,96.00 809.20,140.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="846.88,239.46 859.17,240.00 852.23,229.85" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="600.33,96.00 859.17,240.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1136.00,173.50 1147.00,168.00 1136.00,162.50" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1060.00,168.00 1147.00,168.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1133.00,273.50 1144.00,268.00 1133.00,262.50" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1080.00,268.00 1144.00,268.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1498.00,273.50 1509.00,268.00 1498.00,262.50" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1445.00,268.00 1509.00,268.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1732.00,268.00 1747.00,260.00 1747.00,276.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1829.00,268.00 1823.00,268.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1819.00,268.00 1813.00,268.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1809.00,268.00 1803.00,268.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1799.00,268.00 1793.00,268.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1789.00,268.00 1783.00,268.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1779.00,268.00 1773.00,268.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1769.00,268.00 1763.00,268.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1759.00,268.00 1753.00,268.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1749.00,268.00 1747.00,268.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1726.72,303.00 1743.48,300.10 1738.47,315.29" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1839.02,340.00 1833.32,338.12" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1829.52,336.87 1823.82,334.99" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1820.02,333.74 1814.33,331.86" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1810.53,330.61 1804.83,328.73" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1801.03,327.48 1795.33,325.60" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1791.53,324.35 1785.83,322.48" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1782.03,321.22 1776.33,319.35" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1772.54,318.09 1766.84,316.22" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1763.04,314.96 1757.34,313.09" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1753.54,311.84 1747.84,309.96" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1744.04,308.71 1740.97,307.69" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1673.44,303.00 1690.36,304.60 1681.54,317.95" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1880.64,440.00 1875.63,436.69" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1872.30,434.48 1867.29,431.18" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1863.96,428.97 1858.95,425.66" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1855.61,423.45 1850.61,420.14" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1847.27,417.94 1842.27,414.63" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1838.93,412.42 1833.93,409.11" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1830.59,406.91 1825.59,403.60" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1822.25,401.39 1817.24,398.08" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1813.91,395.88 1808.90,392.57" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1805.57,390.36 1800.56,387.05" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1797.22,384.85 1792.22,381.54" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1788.88,379.33 1783.88,376.02" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1780.54,373.82 1775.54,370.51" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1772.20,368.30 1767.19,364.99" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1763.86,362.79 1758.85,359.48" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1755.52,357.27 1750.51,353.96" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1747.17,351.76 1742.17,348.45" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1738.83,346.24 1733.83,342.93" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1730.49,340.72 1725.49,337.42" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1722.15,335.21 1717.14,331.90" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1713.81,329.69 1708.80,326.38" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1705.47,324.18 1700.46,320.87" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1697.13,318.66 1692.12,315.35" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1688.78,313.15 1685.95,311.27" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40.00" y="40.00" width="320.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="338.00" y="48.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="334.00" y="51.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="334.00" y="59.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="63.28" y="70.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">guest: openat, read, write, readdir</text>
+<rect x="428.00" y="40.00" width="244.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="650.00" y="48.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="646.00" y="51.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="646.00" y="59.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="451.22" y="70.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">vm_host_fs: mount table</text>
+<rect x="750.00" y="40.00" width="319.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1047.00" y="48.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1043.00" y="51.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1043.00" y="59.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="773.05" y="70.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">/host: a host folder (PC), read-only</text>
+<rect x="760.00" y="140.00" width="300.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1038.00" y="148.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1034.00" y="151.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1034.00" y="159.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="783.03" y="170.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">/td0, /host on the board: trashfs</text>
+<rect x="739.00" y="240.00" width="341.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1058.00" y="248.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1054.00" y="251.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1054.00" y="259.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="762.31" y="270.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">/sd0: hxFAT (PC tests; board planned)</text>
+<rect x="1147.00" y="140.00" width="296.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1421.00" y="148.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1417.00" y="151.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1417.00" y="159.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1170.23" y="170.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">trashfs: RAM disk, 128 B blocks</text>
+<rect x="1144.00" y="240.00" width="301.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1423.00" y="248.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1419.00" y="251.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1419.00" y="259.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1167.40" y="270.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">hxFAT: FAT12/16/32, exFAT, mkfs</text>
+<rect x="1509.00" y="233.00" width="223.00" height="70.00" rx="2.00" fill="#EAF5EA" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1590.66" y="250.03" font-size="10.5" fill="#1C2530" xml:space="preserve">«interface»</text>
+<text x="1521.16" y="266.59" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">blockdev: read, write, sync</text>
+<polyline points="1509.00,278.73 1732.00,278.73" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1509.00,290.73 1732.00,290.73" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1829.00" y="240.00" width="190.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1997.00" y="248.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1993.00" y="251.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1993.00" y="259.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1852.36" y="270.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">trashdrive (RAM)</text>
+<rect x="1796.00" y="340.00" width="256.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="2030.00" y="348.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="2026.00" y="351.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="2026.00" y="359.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1819.25" y="370.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">blockdev_file (disk image)</text>
+<rect x="1835.00" y="440.00" width="179.00" height="58.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1992.00" y="448.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1988.00" y="451.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1988.00" y="459.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1858.15" y="462.17" font-size="10.5" fill="#1C2530" xml:space="preserve">«planned, on the M4»</text>
+<text x="1862.86" y="478.73" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">SD card driver</text>
+<rect x="372.23" y="59.90" width="43.54" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="375.23" y="70.36" font-size="12.0" fill="#1C2530" xml:space="preserve">ECALL</text>
+</svg>

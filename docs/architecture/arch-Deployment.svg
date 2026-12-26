@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1176" height="920" viewBox="20.00 20.00 1176.00 920.00" font-family="DejaVu Sans, DejaVu Sans, Segoe UI, Arial, Helvetica, sans-serif">
+<title>Where it runs</title>
+<rect x="20.00" y="20.00" width="1176.00" height="920.00" fill="#FFFFFF"/>
+<polygon points="383.00,50.00 393.00,40.00 1123.00,40.00 1113.00,50.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1113.00,50.00 1123.00,40.00 1123.00,168.00 1113.00,178.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="383.00" y="50.00" width="730.00" height="128.00" fill="#F2F4F7" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="393.00" y="66.03" font-size="10.5" fill="#1C2530" xml:space="preserve">«device»</text>
+<text x="393.00" y="82.59" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">PC (Linux or Windows)</text>
+<polygon points="330.00,292.00 340.00,282.00 1176.00,282.00 1166.00,292.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1166.00,292.00 1176.00,282.00 1176.00,910.00 1166.00,920.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="330.00" y="292.00" width="836.00" height="628.00" fill="#F2F4F7" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="340.00" y="308.03" font-size="10.5" fill="#1C2530" xml:space="preserve">«device»</text>
+<text x="340.00" y="324.59" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">Nucleo-H745ZI-Q</text>
+<polygon points="350.00,348.00 360.00,338.00 1146.00,338.00 1136.00,348.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1136.00,348.00 1146.00,338.00 1146.00,770.00 1136.00,780.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="350.00" y="348.00" width="786.00" height="432.00" fill="#F2F4F7" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="360.00" y="366.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">Cortex-M7, 400 MHz</text>
+<polyline points="391.86,127.17 403.00,121.97 392.15,116.17" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="201.14,111.04 190.00,116.24 200.85,122.03" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="190.00,116.24 403.00,121.97" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="669.00,132.50 680.00,127.00 669.00,121.50" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="616.00,127.00 680.00,127.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="931.00,132.50 942.00,127.00 931.00,121.50" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="878.00,127.00 942.00,127.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="558.00,416.50 569.00,411.00 558.00,405.50" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="505.00,411.00 569.00,411.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="874.00,416.50 885.00,411.00 874.00,405.50" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="803.00,411.00 885.00,411.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="890.32,487.60 902.51,486.00 893.92,477.20" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="766.83,439.00 902.51,486.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="934.65,590.25 946.83,592.00 940.93,581.21" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="726.35,439.00 946.83,592.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="950.13,693.88 961.72,698.00 958.06,686.26" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="712.90,439.00 961.72,698.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="377.30,442.41 385.21,433.00 372.93,432.32" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="207.91,503.69 200.00,513.11 212.28,513.79" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="200.00,513.11 385.21,433.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="405.19,444.20 410.26,433.00 398.26,435.66" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="168.78,621.80 163.70,633.00 175.71,630.34" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="163.70,633.00 410.26,433.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="57.00,81.00 67.00,71.00 200.00,71.00 190.00,81.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="190.00,81.00 200.00,71.00 200.00,137.00 190.00,147.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="57.00" y="81.00" width="133.00" height="66.00" fill="#F2F4F7" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="74.00" y="107.17" font-size="10.5" fill="#1C2530" xml:space="preserve">«stdio, pty or TCP»</text>
+<text x="92.54" y="123.73" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">terminal</text>
+<polygon points="47.00,513.00 57.00,503.00 210.00,503.00 200.00,513.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="200.00,513.00 210.00,503.00 210.00,569.00 200.00,579.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="47.00" y="513.00" width="153.00" height="66.00" fill="#F2F4F7" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="95.73" y="539.17" font-size="10.5" fill="#1C2530" xml:space="preserve">«OS shell»</text>
+<text x="64.48" y="555.73" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">CN13 USB serial</text>
+<polygon points="40.00,633.00 50.00,623.00 216.00,623.00 206.00,633.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="206.00,633.00 216.00,623.00 216.00,689.00 206.00,699.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40.00" y="633.00" width="166.00" height="66.00" fill="#F2F4F7" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="63.49" y="659.17" font-size="10.5" fill="#1C2530" xml:space="preserve">«board shell, flashing»</text>
+<text x="57.48" y="675.73" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">ST-LINK CN1 / RTT</text>
+<rect x="403.00" y="105.00" width="213.00" height="44.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="594.00,112.00 603.00,112.00 608.00,117.00 608.00,130.00 594.00,130.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="420.14" y="129.64" font-size="13.0" fill="#1C2530" xml:space="preserve">host (examples/05_shell)</text>
+<rect x="680.00" y="99.00" width="198.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="856.00" y="107.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="852.00" y="110.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="852.00" y="118.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="703.17" y="129.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">libmicrogarbage.a</text>
+<polygon points="942.00,150.00 942.36,150.78 943.45,151.56 945.25,152.32 947.75,153.06 950.91,153.77 954.72,154.44 959.14,155.08 964.11,155.66 969.60,156.18 975.55,156.65 981.91,157.06 988.61,157.39 995.58,157.66 1002.77,157.85 1010.10,157.96 1017.50,158.00 1024.90,157.96 1032.23,157.85 1039.42,157.66 1046.39,157.39 1053.09,157.06 1059.45,156.65 1065.40,156.18 1070.89,155.66 1075.86,155.08 1080.28,154.44 1084.09,153.77 1087.25,153.06 1089.75,152.32 1091.55,151.56 1092.64,150.78 1093.00,150.00 1093.00,104.00 1092.64,103.22 1091.55,102.44 1089.75,101.68 1087.25,100.94 1084.09,100.23 1080.28,99.56 1075.86,98.92 1070.89,98.34 1065.40,97.82 1059.45,97.35 1053.09,96.94 1046.39,96.61 1039.42,96.34 1032.23,96.15 1024.90,96.04 1017.50,96.00 1010.10,96.04 1002.77,96.15 995.58,96.34 988.61,96.61 981.91,96.94 975.55,97.35 969.60,97.82 964.11,98.34 959.14,98.92 954.72,99.56 950.91,100.23 947.75,100.94 945.25,101.68 943.45,102.44 942.36,103.22 942.00,104.00" fill="#FFEFE3" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="1017.50" cy="104.00" rx="75.50" ry="8.00" fill="#FFEFE3" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="957.02" y="137.64" font-size="13.0" fill="#1C2530" xml:space="preserve">host_files/ as /host</text>
+<polygon points="603.00,834.00 613.00,824.00 894.00,824.00 884.00,834.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="884.00,834.00 894.00,824.00 894.00,890.00 884.00,900.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="603.00" y="834.00" width="281.00" height="66.00" fill="#F2F4F7" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="620.37" y="869.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">Cortex-M4, 240 MHz (unused yet)</text>
+<rect x="370.00" y="389.00" width="135.00" height="44.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="483.00,396.00 492.00,396.00 497.00,401.00 497.00,414.00 483.00,414.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="387.33" y="413.64" font-size="13.0" fill="#1C2530" xml:space="preserve">blink-cm7.elf</text>
+<rect x="569.00" y="383.00" width="234.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="781.00" y="391.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="777.00" y="394.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="777.00" y="402.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="592.32" y="413.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">libmicrogarbage-cm7.a</text>
+<polygon points="885.00,434.00 885.52,434.78 887.06,435.56 889.61,436.32 893.14,437.06 897.63,437.77 903.03,438.44 909.29,439.08 916.34,439.66 924.12,440.18 932.55,440.65 941.56,441.06 951.05,441.39 960.94,441.66 971.13,441.85 981.51,441.96 992.00,442.00 1002.49,441.96 1012.87,441.85 1023.06,441.66 1032.95,441.39 1042.44,441.06 1051.45,440.65 1059.88,440.18 1067.66,439.66 1074.71,439.08 1080.97,438.44 1086.37,437.77 1090.86,437.06 1094.39,436.32 1096.94,435.56 1098.48,434.78 1099.00,434.00 1099.00,388.00 1098.48,387.22 1096.94,386.44 1094.39,385.68 1090.86,384.94 1086.37,384.23 1080.97,383.56 1074.71,382.92 1067.66,382.34 1059.88,381.82 1051.45,381.35 1042.44,380.94 1032.95,380.61 1023.06,380.34 1012.87,380.15 1002.49,380.04 992.00,380.00 981.51,380.04 971.13,380.15 960.94,380.34 951.05,380.61 941.56,380.94 932.55,381.35 924.12,381.82 916.34,382.34 909.29,382.92 903.03,383.56 897.63,384.23 893.14,384.94 889.61,385.68 887.06,386.44 885.52,387.22 885.00,388.00" fill="#FFEFE3" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="992.00" cy="388.00" rx="107.00" ry="8.00" fill="#FFEFE3" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="900.05" y="421.64" font-size="13.0" fill="#1C2530" xml:space="preserve">ITCM 64 KB: translated code</text>
+<polygon points="894.00,540.00 894.47,540.78 895.88,541.56 898.22,542.32 901.46,543.06 905.57,543.77 910.52,544.44 916.24,545.08 922.70,545.66 929.83,546.18 937.55,546.65 945.80,547.06 954.50,547.39 963.55,547.66 972.88,547.85 982.39,547.96 992.00,548.00 1001.61,547.96 1011.12,547.85 1020.45,547.66 1029.50,547.39 1038.20,547.06 1046.45,546.65 1054.17,546.18 1061.30,545.66 1067.76,545.08 1073.48,544.44 1078.43,543.77 1082.54,543.06 1085.78,542.32 1088.12,541.56 1089.53,540.78 1090.00,540.00 1090.00,494.00 1089.53,493.22 1088.12,492.44 1085.78,491.68 1082.54,490.94 1078.43,490.23 1073.48,489.56 1067.76,488.92 1061.30,488.34 1054.17,487.82 1046.45,487.35 1038.20,486.94 1029.50,486.61 1020.45,486.34 1011.12,486.15 1001.61,486.04 992.00,486.00 982.39,486.04 972.88,486.15 963.55,486.34 954.50,486.61 945.80,486.94 937.55,487.35 929.83,487.82 922.70,488.34 916.24,488.92 910.52,489.56 905.57,490.23 901.46,490.94 898.22,491.68 895.88,492.44 894.47,493.22 894.00,494.00" fill="#FFEFE3" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="992.00" cy="494.00" rx="98.00" ry="8.00" fill="#FFEFE3" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="909.05" y="527.64" font-size="13.0" fill="#1C2530" xml:space="preserve">DTCM: block cache, stack</text>
+<polygon points="912.00,646.00 912.38,646.78 913.53,647.56 915.42,648.32 918.05,649.06 921.39,649.77 925.40,650.44 930.05,651.08 935.29,651.66 941.07,652.18 947.33,652.65 954.02,653.06 961.08,653.39 968.42,653.66 975.99,653.85 983.71,653.96 991.50,654.00 999.29,653.96 1007.01,653.85 1014.58,653.66 1021.92,653.39 1028.98,653.06 1035.67,652.65 1041.93,652.18 1047.71,651.66 1052.95,651.08 1057.60,650.44 1061.61,649.77 1064.95,649.06 1067.58,648.32 1069.47,647.56 1070.62,646.78 1071.00,646.00 1071.00,600.00 1070.62,599.22 1069.47,598.44 1067.58,597.68 1064.95,596.94 1061.61,596.23 1057.60,595.56 1052.95,594.92 1047.71,594.34 1041.93,593.82 1035.67,593.35 1028.98,592.94 1021.92,592.61 1014.58,592.34 1007.01,592.15 999.29,592.04 991.50,592.00 983.71,592.04 975.99,592.15 968.42,592.34 961.08,592.61 954.02,592.94 947.33,593.35 941.07,593.82 935.29,594.34 930.05,594.92 925.40,595.56 921.39,596.23 918.05,596.94 915.42,597.68 913.53,598.44 912.38,599.22 912.00,600.00" fill="#FFEFE3" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="991.50" cy="600.00" rx="79.50" ry="8.00" fill="#FFEFE3" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="927.12" y="633.64" font-size="13.0" fill="#1C2530" xml:space="preserve">AXI SRAM: VM slabs</text>
+<polygon points="867.00,752.00 867.60,752.78 869.39,753.56 872.36,754.32 876.48,755.06 881.70,755.77 887.98,756.44 895.26,757.08 903.47,757.66 912.52,758.18 922.33,758.65 932.81,759.06 943.86,759.39 955.36,759.66 967.21,759.85 979.30,759.96 991.50,760.00 1003.70,759.96 1015.79,759.85 1027.64,759.66 1039.14,759.39 1050.19,759.06 1060.67,758.65 1070.48,758.18 1079.53,757.66 1087.74,757.08 1095.02,756.44 1101.30,755.77 1106.52,755.06 1110.64,754.32 1113.61,753.56 1115.40,752.78 1116.00,752.00 1116.00,706.00 1115.40,705.22 1113.61,704.44 1110.64,703.68 1106.52,702.94 1101.30,702.23 1095.02,701.56 1087.74,700.92 1079.53,700.34 1070.48,699.82 1060.67,699.35 1050.19,698.94 1039.14,698.61 1027.64,698.34 1015.79,698.15 1003.70,698.04 991.50,698.00 979.30,698.04 967.21,698.15 955.36,698.34 943.86,698.61 932.81,698.94 922.33,699.35 912.52,699.82 903.47,700.34 895.26,700.92 887.98,701.56 881.70,702.23 876.48,702.94 872.36,703.68 869.39,704.44 867.60,705.22 867.00,706.00" fill="#FFEFE3" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="991.50" cy="706.00" rx="124.50" ry="8.00" fill="#FFEFE3" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="882.50" y="739.64" font-size="13.0" fill="#1C2530" xml:space="preserve">D2 SRAM: /td0 and /host (trashfs)</text>
+<rect x="262.38" y="464.95" width="60.45" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="265.38" y="475.41" font-size="12.0" fill="#1C2530" xml:space="preserve">USB CDC</text>
+<rect x="242.18" y="524.90" width="89.61" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="245.18" y="535.36" font-size="12.0" fill="#1C2530" xml:space="preserve">USART3, SWD</text>
+</svg>

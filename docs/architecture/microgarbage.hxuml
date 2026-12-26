@@ -1,0 +1,459 @@
+hxuml 1
+# Microgarbage OS: the architecture so far, one view a sheet.
+# Edit in hxuml (github.com/MicrogarbageLabs/hxuml); export with
+#   hxuml --export docs/architecture/arch.svg docs/architecture/microgarbage.hxuml
+
+sheet "Layers"
+title "Microgarbage OS: the layers"
+diagram architecture
+layout down
+
+node Guests rect "Guest programs (RISC-V RV32IMFDC ELF)"
+node Shell component "shell.elf" in Guests
+node Apps component "apps: fire, snake, coremark..." in Guests
+node GuestRt component "guest runtime: vm_runtime.h, libc, mg_math" in Guests
+
+node Vm rect "VM layer (src/vm)"
+node Core component "vm_core: interpreter, block cache" in Vm
+node Jit component "vm_jit_t2: Thumb-2 translator (VM_JIT)" in Vm
+node Fpu component "vm_fpu: F and D" in Vm
+node Loader component "vm_loader: ELF, XIP or copy" in Vm
+node System component "vm_system: VMs, slabs, mailboxes" in Vm
+node Sched component "scheduler: cooperative or preemptive" in Vm
+node Ecall component "vm_ecall: ECALL router" in Vm
+
+node Services rect "Host services (vm_host_*)"
+node Stdio component "stdio" in Services
+node Fs component "fs + spawn" in Services
+node Tui component "tui" in Services
+node Audio component "audio" in Services
+node Plat component "platform: time, rand, stats" in Services
+
+node Lib rect "Libraries"
+node Storage package "storage: trashfs, hxFAT, blockdev" in Lib
+node AudioLib package "audio: service, mixer, pool, sinks" in Lib
+node Memory package "memory: slab_stack, bump" in Lib
+node Containers package "containers: rings, queues, trees" in Lib
+node MathLib package "math: fixed point, trig" in Lib
+
+node Hal rect "Bring-your-own HAL"
+node HostPlat interface "host_platform.h" in Hal
+node Transport interface "VmHostTransport" in Hal
+node Channel interface "ChannelTransport" in Hal
+
+node Ports rect "Ports"
+node Posix component "platform_posix.c" in Ports
+node Win component "platform_win.c" in Ports
+node Stub component "platform_stub.c (template)" in Ports
+node Nucleo component "boards/nucleo-h745" in Ports
+
+edge Apps -> GuestRt
+edge GuestRt -> Core "ECALL"
+edge Core -> Jit "hot blocks"
+edge Core -> Fpu
+edge System -> Loader
+edge System -> Sched
+edge Sched -> Core "vm_step"
+edge Sched -> Ecall "dispatch"
+edge Ecall -> Stdio
+edge Ecall -> Fs
+edge Ecall -> Tui
+edge Ecall -> Audio
+edge Ecall -> Plat
+edge Fs -> Storage
+edge Audio -> AudioLib
+edge System -> Memory
+edge System -> Containers
+edge Stdio -> Transport
+edge Plat -> HostPlat
+edge AudioLib -> Channel
+edge Posix ..|> HostPlat
+edge Win ..|> HostPlat
+edge Stub ..|> HostPlat
+edge Nucleo ..|> HostPlat
+
+sheet "Deployment"
+title "Where it runs"
+diagram deployment
+layout right
+
+node Pc node "PC (Linux or Windows)" stereo "device"
+node Host artifact "host (examples/05_shell)" in Pc
+node PcLib component "libmicrogarbage.a" in Pc
+node HostDir database "host_files/ as /host" in Pc
+node Term node "terminal" stereo "stdio, pty or TCP"
+
+node Board node "Nucleo-H745ZI-Q" stereo "device"
+node M7 node "Cortex-M7, 400 MHz" in Board
+node Fw artifact "blink-cm7.elf" in M7
+node Cm7Lib component "libmicrogarbage-cm7.a" in M7
+node Itcm database "ITCM 64 KB: translated code" in M7
+node Dtcm database "DTCM: block cache, stack" in M7
+node Axi database "AXI SRAM: VM slabs" in M7
+node D2 database "D2 SRAM: /td0 and /host (trashfs)" in M7
+node M4 node "Cortex-M4, 240 MHz (unused yet)" in Board
+node Cn13 node "CN13 USB serial" stereo "OS shell"
+node Stlink node "ST-LINK CN1 / RTT" stereo "board shell, flashing"
+
+edge Term <-> Host
+edge Host -> PcLib
+edge PcLib -> HostDir
+edge Fw -> Cm7Lib
+edge Cm7Lib -> Itcm
+edge Cm7Lib -> Dtcm
+edge Cm7Lib -> Axi
+edge Cm7Lib -> D2
+edge Cn13 <-> Fw "USB CDC"
+edge Stlink <-> Fw "USART3, SWD"
+
+sheet "VM structures"
+title "The VM layer's main structures"
+diagram class
+
+node VmSystem class
+| - sched: VmSched
+| - ecall_router: VmEcallRouter
+| - shared_slab, local_slab: SlabStack
+| - vms[64]: VmCpu*
+| - mailboxes[64]: VmMailbox
+| - alloc_tracking[64]
+|--
+| + vm_system_init(cfg)
+| + vm_system_load_vm(img, data, backing)
+| + vm_system_unload_vm(id)
+| + vm_system_step() / run()
+
+node VmCpu class
+| + regs[33], pc: uint32
+| + fregs[32]: uint64, fcsr
+| + regions[4], l2_shared: VmRegion
+| + trap_cause, trap_pc, trap_addr
+| + block_reason, block_deadline
+| + instructions_retired, flops_retired
+|--
+| + vm_step(budget): VmStepResult
+
+node VmRegion class
+| + base: uint8*
+| + length: uint32
+| + writable: bool
+
+node VmSched class
+| - vms[64], debt[64]
+| - ready, blocked: bitmap
+| - cursor
+|--
+| + vm_sched_step(): RAN / IDLE / ALL_HALTED
+| + wake_mailbox(), wake_child()
+
+node VmSchedOps interface
+|--
+| + run(), step()
+| + register_vm(), unregister_vm()
+| + wake_mailbox(), wake_child()
+
+node Coop class "cooperative (vm_sched_ops_coop.c)"
+node Pre class "preemptive (presched, a thread a VM)"
+
+node VmEcallRouter class
+| - linux_slots[256]: 0..255
+| - vm_slots[256]: 1024..1279
+| - fallback
+|--
+| + vm_ecall_register(n, handler)
+| + vm_ecall_dispatch(cpu, system)
+
+node VmMailbox class
+| - _fifo: FifoQueue
+| - whitelist: 64-bit
+|--
+| + send(), recv()
+
+node BlockCache class "block cache (vm_core.c)"
+| - g_vmblk_ops: Decoded[]
+| - g_vmblk_index: Block[] (two-way)
+|--
+| + vmblk_build(pc)
+| + vm_code_changed()
+
+node Jit class "translator (vm_jit_t2.c)"
+| - code buffer (ITCM)
+|--
+| + vm_jit_translate(ops, n, pc)
+| + vm_jit_link(exit, block)
+
+node VmTrapHandler interface
+|--
+| + (cpu, system): TERMINATE / RESUME / LOG_AND_TERMINATE
+
+edge VmSystem *-- VmCpu tail "1" head "0..64"
+edge VmSystem *-- VmMailbox tail "1" head "0..64"
+edge VmSystem *-- VmEcallRouter
+edge VmSystem o-- VmSchedOps "ops"
+edge VmSystem *-- VmSched
+edge VmCpu *-- VmRegion tail "1" head "4 + L2"
+edge Coop ..|> VmSchedOps
+edge Pre ..|> VmSchedOps
+edge Coop ..> VmSched
+edge VmSched ..> VmCpu "vm_step"
+edge VmSched ..> VmEcallRouter "dispatch"
+edge VmSched ..> VmTrapHandler "on a trap"
+edge VmCpu ..> BlockCache "runs through"
+edge BlockCache ..> Jit "hot blocks"
+
+sheet "Guest memory"
+title "A guest's address space: the top two bits pick the region"
+diagram architecture
+layout right
+
+node Space rect "32-bit guest address"
+node Code database "0x0000_0000 CODE: read-only, executable" in Space
+node Ro database "0x4000_0000 RODATA: read-only" in Space
+node Data database "0x8000_0000 DATA: data, heap, stack (RW)" in Space
+node Shared database "0xC000_0000 SHARED: SYS_ALLOC, mailboxes (RW, all VMs)" in Space
+node L2 database "0xE000_0000 L2: optional PSRAM, all VMs" in Space
+
+node Elf artifact "guest ELF (guest.ld)"
+node Xip component "XIP: points into the image (flash)"
+node Copy component "COPY_RAM: copied into slab RAM"
+node Slab component "slab RAM"
+node Note1 note "An access outside its region, a store to a read-only one or a misaligned one traps. Only SHARED and L2 are visible to other VMs: an ownership check there is planned."
+
+edge Elf -> Xip ".text, .rodata"
+edge Elf -> Copy ".text, .rodata"
+edge Xip -> Code
+edge Copy -> Code
+edge Elf -> Data ".data, .bss"
+edge Slab -> Data
+edge Note1 .. Shared
+
+sheet "Running a block"
+title "vm_step: run_cached, the block cache and the translator"
+diagram activity
+
+node S start
+node Look action "look up the block at pc (two-way index)"
+node Found choice
+node Build action "decode a block: up to a branch, a slow op or 32"
+node Time choice
+node Single action "one instruction: execute_one"
+node Hot choice
+node Translate action "translate it (8th run): Thumb-2 in the ITCM"
+node Native action "run the translation; chained blocks follow"
+node What choice
+node Interp action "interpret: one handler an operation"
+node Done choice
+node E end
+
+edge S -> Look
+edge Look -> Found
+edge Found -> Build "[miss]"
+edge Found -> Time "[hit]"
+edge Build -> Time
+edge Time -> Single "[budget ends inside it]"
+edge Time -> Hot "[room]"
+edge Hot -> Translate "[8th run]"
+edge Hot -> Native "[translated]"
+edge Hot -> Interp "[not translated]"
+edge Translate -> Native
+edge Native -> What
+edge What -> Single "[access turned down]"
+edge What -> Look "[next pc; link the exit]"
+edge Interp -> Done
+edge Single -> Done
+edge Done -> Look "[budget left]"
+edge Done -> E "[budget spent, ECALL or trap]"
+
+sheet "Scheduling round"
+title "One cooperative round: vm_sched_step"
+diagram activity
+
+node S start
+node Tick action "global_tick from the tick source"
+node Wake action "wake expired: yields, sleeps, mailbox timeouts"
+node Any choice
+node Idle action "IDLE: idle handler sleeps to the next deadline"
+node Halted end
+node Pick action "next ready VM, round-robin from the cursor"
+node Budget action "budget = quantum, less any debt"
+node Step action "vm_step(cpu, budget)"
+node Why choice
+node Crit action "in a critical section: run on, add debt"
+node Disp action "vm_ecall_dispatch: a host service"
+node Block action "blocked: ready to blocked"
+node Trap action "handle_trap: resume or terminate"
+node Stop action "halted: off the bitmaps"
+node Adv action "cursor = vm + 1"
+node E end
+
+edge S -> Tick
+edge Tick -> Wake
+edge Wake -> Any
+edge Any -> Idle "[none ready, some blocked]"
+edge Any -> Halted "[none at all]"
+edge Any -> Pick "[ready]"
+edge Pick -> Budget
+edge Budget -> Step
+edge Step -> Why
+edge Why -> Crit "[quantum spent, critical]"
+edge Crit -> Step
+edge Why -> Disp "[ECALL]"
+edge Disp -> Step "[didn't block: budget left]"
+edge Disp -> Block "[blocked]"
+edge Why -> Trap "[trapped]"
+edge Why -> Stop "[halted]"
+edge Why -> Adv "[quantum spent]"
+edge Block -> Adv
+edge Trap -> Adv
+edge Stop -> Adv
+edge Adv -> E
+
+sheet "VM states"
+title "A VM's states in the scheduler"
+diagram state
+
+node Init start
+node Ready state
+| in the ready bitmap
+node Running state
+| vm_step for a quantum
+node Blocked state
+| YIELDED, SLEEP, MAILBOX_RECV, ON_CHILD
+node Halted state
+| SYS_EXIT, a trap, or critical overrun
+node Gone end
+
+edge Init -> Ready "vm_system_load_vm"
+edge Ready -> Running "picked"
+edge Running -> Ready "quantum spent"
+edge Running -> Blocked "ECALL that waits"
+edge Blocked -> Ready "deadline, message, child exits"
+edge Running -> Halted "exit / trap: TERMINATE"
+edge Running -> Running "trap: RESUME"
+edge Halted -> Gone "vm_system_unload_vm"
+
+sheet "A system call"
+title "An ECALL, from guest to transport: write(1, buf, n)"
+diagram sequence
+
+node Guest lifeline "guest"
+node Cpu lifeline "vm_core"
+node Sch lifeline "scheduler"
+node Rtr lifeline "VmEcallRouter"
+node Svc lifeline "vm_host_stdio"
+node Tx lifeline "VmHostTransport (USB CDC / stdio)"
+
+edge Guest -> Cpu "ecall, a7 = 64" id m1
+edge Cpu ..> Sch "VM_STEP_ECALL" id m2
+edge Sch => Rtr "vm_ecall_dispatch(cpu)" id m3
+edge Rtr => Svc "handler for 64" id m4
+edge Svc => Cpu "vm_copy_from_guest(buf, n)" id m5
+edge Cpu ..> Svc "bytes" id m6
+edge Svc => Tx "write(bytes)" id m7
+edge Tx ..> Svc "n" id m8
+edge Svc ..> Rtr "a0 = n" id m9
+edge Rtr ..> Sch "done" id m10
+edge Sch => Cpu "vm_step(remaining budget)" id m11
+edge Cpu ..> Guest "back after the ecall" id m12
+
+sheet "Spawn and wait"
+title "SYS_SPAWN_AND_WAIT (cooperative)"
+diagram sequence
+
+node Parent lifeline "parent VM (shell)"
+node FsSvc lifeline "vm_host_fs_spawn"
+node Sys lifeline "vm_system"
+node Sch2 lifeline "scheduler"
+node Child lifeline "child VM"
+
+edge Parent -> FsSvc "spawn /host/app.elf" id s1
+edge FsSvc => Sys "read the ELF, vm_system_load_vm" id s2
+edge Sys ..> FsSvc "child vm_id" id s3
+edge FsSvc -> Sch2 "parent: BLOCK_ON_CHILD" id s4
+edge Sch2 -> Child "runs its quanta" id s5
+edge Child -> Sch2 "SYS_EXIT(code)" id s6
+edge Sch2 -> Sys "reap halted children" id s7
+edge Sys -> Sch2 "vm_sched_wake_child(code)" id s8
+edge Sch2 ..> Parent "ready, a0 = exit code" id s9
+
+sheet "BYO HAL"
+title "Bring your own HAL: what a port provides"
+diagram component
+layout right
+
+node Lib rect "libmicrogarbage (portable C)"
+node VmL component "VM, scheduler, services" in Lib
+
+node Seams rect "Seams a port fills"
+node HP interface "host_platform.h" in Seams
+| + monotonic_ms(): uint32
+| + realtime(): seconds, nanos
+| + sleep_ms(ms)
+| + install_stop_handler()
+| + stop_requested(), request_stop()
+node TX interface "VmHostTransport" in Seams
+| + read_nonblock(), write(), flush()
+| + set_raw(), is_terminal(), close()
+node CH interface "ChannelTransport" in Seams
+| + notify(side)
+| + wait(side, timeout)
+node Locks interface "lockers" in Seams
+| + VmMailboxLocker, SlabLocker
+| + lock(), unlock()
+node Hooks interface "hooks" in Seams
+| + VmTrapHandler, VmIdleHandler
+| + vm_jit_set_code_buffer(buf, size)
+| + vm_host_tui_set_output()
+
+node StubP component "platform_stub.c" stereo "weak defaults: copy to start a port"
+node PosixP component "POSIX: platform_posix, channel_thread, stdio/pty/TCP"
+node WinP component "Windows: platform_win, channel_win32"
+node NucP rect "Nucleo-H745 (boards/nucleo-h745/cm7)"
+node BoardC component "board.c: SysTick ms, WFI sleep, USART3" in NucP
+node Cons component "vm_console.c over usb_cdc.c" in NucP
+node VmHost component "vmhost.c: ITCM for the JIT, trashfs disks" in NucP
+node Plan component "planned: HSEM channel to the M4, presched port" stereo "not yet"
+
+edge VmL ..> HP
+edge VmL ..> TX
+edge VmL ..> CH
+edge VmL ..> Locks
+edge VmL ..> Hooks
+edge StubP ..|> HP
+edge PosixP ..|> HP
+edge PosixP ..|> TX
+edge PosixP ..|> CH
+edge WinP ..|> HP
+edge WinP ..|> CH
+edge BoardC ..|> HP
+edge Cons ..|> TX
+edge VmHost ..|> Hooks
+edge Plan ..> CH
+
+sheet "Storage"
+title "Files: the mount table and its filesystems"
+diagram component
+layout right
+
+node GuestF component "guest: openat, read, write, readdir"
+node HostFs component "vm_host_fs: mount table"
+node HostMnt component "/host: a host folder (PC), read-only"
+node Td0 component "/td0, /host on the board: trashfs"
+node Sd0 component "/sd0: hxFAT (PC tests; board planned)"
+node Trash component "trashfs: RAM disk, 128 B blocks"
+node HxFat component "hxFAT: FAT12/16/32, exFAT, mkfs"
+node Bdev interface "blockdev: read, write, sync"
+node Drive component "trashdrive (RAM)"
+node File component "blockdev_file (disk image)"
+node SdPlan component "SD card driver" stereo "planned, on the M4"
+
+edge GuestF -> HostFs "ECALL"
+edge HostFs -> HostMnt
+edge HostFs -> Td0
+edge HostFs -> Sd0
+edge Td0 -> Trash
+edge Sd0 -> HxFat
+edge HxFat -> Bdev
+edge Drive ..|> Bdev
+edge File ..|> Bdev
+edge SdPlan ..|> Bdev
