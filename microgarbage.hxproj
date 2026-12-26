@@ -134,6 +134,7 @@ cflags  = --target=arm-none-eabi -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard
 exclude = src/*/tests/**
 exclude = src/host/platform_posix.c src/vm/channel_thread.c src/vm/presched.c
 defines = GARBAGE_HOSTED=0   # no terminal or directories: the console is a transport, the files trashfs and hxFAT
+defines = VM_JIT=1 VM_DECODE_CACHE_BITS=12   # the translator, a prototype (vm/vm_jit.h), and room for CoreMark's blocks
 exclude = src/storage/blockdev_file.c   # disk images: a host's files
 exclude = !src/host/platform_stub.c
 

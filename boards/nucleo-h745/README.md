@@ -76,10 +76,10 @@ as on Linux and Windows.
 
 | Benchmark | This board, in a VM | This board, native | A desktop PC, in a VM (x86-64, Linux) |
 |---|---|---|---|
-| CoreMark (integer) | 56.7 CoreMark/s | 1867 CoreMark/s (33x) | 795 CoreMark/s |
-| LINPACK n=32, double | 1.24 MFLOPS | 43.7 MFLOPS (35x) | 20 MFLOPS |
-| LINPACK n=32, single | 1.23 MFLOPS | 84.1 MFLOPS (68x) | 20 MFLOPS |
-| Whetstone | 11.3 MWIPS | 353 MWIPS (31x) | 210 MWIPS |
+| CoreMark (integer) | 211 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (9x) | 795 CoreMark/s |
+| LINPACK n=32, double | 1.11 MFLOPS | 43.7 MFLOPS (39x) | 20 MFLOPS |
+| LINPACK n=32, single | 1.09 MFLOPS | 84.1 MFLOPS (77x) | 20 MFLOPS |
+| Whetstone | 11.1 MWIPS | 353 MWIPS (32x) | 210 MWIPS |
 | fputest | hash cc41f685, the same | (RISC-V only) | cc41f685 |
 
 **Native:** the board's command line runs the same benchmarks compiled
@@ -91,7 +91,8 @@ same math library, and print the same hashes: the M7's FPU and the VM's
 floating point agree to the bit. fputest has no native build: it's
 RISC-V assembly.
 
-Interpreted code runs about 33 times slower than native, floating point
+Interpreted code runs about 33 times slower than native (integer code
+in the translator, 9 times), floating point
 in double precision no worse than integer: a native double operation
 takes the M7's FPU several cycles too, where the VM's cost is mostly
 the same per instruction whatever it does. Single precision is the
@@ -120,6 +121,7 @@ What got it there from 1.9 million (measured with fire.elf):
 | Basic blocks: decoded runs of instructions, one lookup and one budget check a block | 10.7 million |
 | Loads and stores: the regions' bases and lengths in locals, one compare a check | 10.9 million |
 | A dispatch jump in each handler again (`-mllvm -tail-dup-size`, `microgarbage.hxproj`) | 11.9 million |
+| The translator, a prototype: hot blocks as Thumb-2 in the ITCM, chained | 21.4 million |
 
 The blocks took CoreMark from 36.1 to 49.6, Linpack from 1.04 to 1.21
 MFLOPS and Whetstone from 9.3 to 11.1 MWIPS. Their cache holds 1024
@@ -136,6 +138,20 @@ copy it back into each handler, which took CoreMark from 50.7 to 56.7.
 Fusing common pairs of instructions into one operation (an ADDI and a
 branch, two ADDs) was tried too, and dropped: with blocks, a dispatch
 costs too little now for it to show.
+
+**The translator** (a prototype, `include/vm/vm_jit.h`,
+`src/vm/vm_jit_t2.c`): a block that has run 8 times becomes a Thumb-2
+function in the ITCM (`cm7/vmhost.c` gives it the 63 KB), the guest's
+registers in memory and each load and store checked as the
+interpreter's fast path checks it. Blocks branch straight to each
+other, each taking its instruction count off a shared one as it
+starts. Its integer instructions only: an access its check turns down,
+a division, a float, a system call goes on in the interpreter from that
+instruction, so every result and trap is the interpreter's. CoreMark in
+a VM: 56.7 to 211, a ninth of native; fputest 6.8 s to 6.3; Linpack
+1.24 to 1.11 MFLOPS (its float loops aren't translated) and Whetstone
+11.1 MWIPS. The M7's library turns it on (`VM_JIT=1`, with a block
+cache of 4096 instructions, 80 KB of DTCM), and every hash is the same.
 
 Putting the interpreter in ITCM, or the old decode cache in DTCM, made
 no difference: with the caches on, flash and AXI SRAM keep up. The block

@@ -15,6 +15,7 @@
 #include "vm/vm_host_stdio.h"
 #include "vm/vm_host_transport.h"
 #include "vm/vm_host_tui.h"
+#include "vm/vm_jit.h"
 #include "vm/vm_system.h"
 
 #include <stdint.h>
@@ -89,7 +90,15 @@ static const char *disks_init(void) {
 
 /* ---- Bring-up ------------------------------------------------------- */
 
+/* The translator's code (vm/vm_jit.h): the ITCM, the M7's zero-wait
+ * instruction RAM at 0, which nothing else uses. Its first KB left out,
+ * so a null pointer's call still lands nowhere useful. Not cached, so
+ * new code needs only a barrier before it runs. */
+#define JIT_CODE      ((void *)0x00000400)
+#define JIT_CODE_SIZE (64u * 1024u - 0x400u)
+
 const char *vmhost_init(void) {
+    vm_jit_set_code_buffer(JIT_CODE, JIT_CODE_SIZE);
     VmSystemConfig cfg = {
         .shared_storage      = g_shared,
         .shared_storage_size = sizeof g_shared,

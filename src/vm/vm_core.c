@@ -31,7 +31,17 @@
 
 #include "config.h"
 #include "vm_fpu.h"
+#include "vm_decode.h"
+#include "vm_jit_t2.h"
+#if VM_JIT && !defined(__thumb2__)
+#  error "VM_JIT: the translator writes Thumb-2, for a Cortex-M3, M4 or M7"
+#endif
+#if VM_JIT
+_Static_assert(sizeof(VmJitRegion) == 16, "VmJitRegion: the translated code indexes it by 16");
+_Static_assert(offsetof(VmJitCtx, r) == 0, "VmJitCtx: its regions first");
+#endif
 #include "vm/vm_core.h"
+#include <stddef.h>
 #include <string.h>
 
 /* ============================================================
@@ -1504,45 +1514,19 @@ illegal:
 #  define VM_FPU_FAST_PATH 1
 #endif
 
-enum {
-    DOP_SLOW = 0,                        /* 0: an empty entry's tag (0x0000) is illegal */
-    DOP_ADDI, DOP_SLTI, DOP_SLTIU, DOP_XORI, DOP_ORI, DOP_ANDI,
-    DOP_SLLI, DOP_SRLI, DOP_SRAI,
-    DOP_ADD, DOP_SUB, DOP_SLL, DOP_SLT, DOP_SLTU, DOP_XOR,
-    DOP_SRL, DOP_SRA, DOP_OR, DOP_AND,
-    DOP_MUL, DOP_MULH, DOP_MULHSU, DOP_MULHU,
-    DOP_DIV, DOP_DIVU, DOP_REM, DOP_REMU,
-    DOP_LUI, DOP_AUIPC,
-    DOP_LB, DOP_LH, DOP_LW, DOP_LBU, DOP_LHU,
-    DOP_SB, DOP_SH, DOP_SW,
-    DOP_BEQ, DOP_BNE, DOP_BLT, DOP_BGE, DOP_BLTU, DOP_BGEU,
-    DOP_JAL, DOP_JALR,
-    DOP_END,                                             /* a block's end: on to the next */
-    DOP_FLW, DOP_FLD, DOP_FSW, DOP_FSD,
-    DOP_FADD_S, DOP_FSUB_S, DOP_FMUL_S, DOP_FDIV_S,      /* FOP_ADD.. order; imm: the rm field */
-    DOP_FADD_D, DOP_FSUB_D, DOP_FMUL_D, DOP_FDIV_D,
-    DOP_FMADD_S, DOP_FMSUB_S, DOP_FNMSUB_S, DOP_FNMADD_S, /* imm: rm, and rs3 << 8 */
-    DOP_FMADD_D, DOP_FMSUB_D, DOP_FNMSUB_D, DOP_FNMADD_D,
-    DOP_FSGNJ_S, DOP_FSGNJ_D,                            /* imm: funct3, 0..2 */
-    DOP_FCMP_S, DOP_FCMP_D,                              /* imm: funct3: 0 fle, 1 flt, 2 feq */
-    DOP_FCVT_W_S, DOP_FCVT_W_D,                          /* to an integer; imm: rm, and 1 << 8 if unsigned */
-    DOP_FCVT_S_W, DOP_FCVT_D_W,                          /* from one; the same */
-    DOP_FMV_X_W, DOP_FMV_W_X,
-};
-
-typedef struct {
-    int32_t  imm;                        /* the immediate or shift amount; DOP_SLOW's: the instruction's bits */
-    uint8_t  op, rd, rs1, rs2;           /* rd: 32 where an integer op writes x0 */
-    uint8_t  len;                        /* the instruction's size: 2 or 4 */
-} Decoded;
-
 typedef struct {
     const uint8_t *code;                 /* the key: the code region's base, and the PC */
     uint32_t pc;
     uint16_t lo;                         /* the first instruction's first halfword */
     uint16_t start;                      /* its operations: g_vmblk_ops[start..], then a DOP_END */
     uint16_t n;                          /* how many: one an instruction */
+#if VM_JIT
+    uint16_t     runs;                   /* how often it ran, untranslated: it's translated at VMBLK_HOT */
+    VmJitBlockFn native;                 /* its translation (vm_jit_t2.c), or NULL */
+#endif
 } Block;
+
+#define VMBLK_HOT 8u
 
 #define VMBLK_OPS      (1u << VM_DECODE_CACHE_BITS)
 #define VMBLK_MAX      32u               /* instructions a block, at most */
@@ -1854,12 +1838,36 @@ static int fp_dop_(VmCpu *cpu, const Decoded *d, uint32_t a) {
 #  define VM_THREADED 0
 #endif
 
+#if VM_JIT
+/* Translates bk, now that it's hot. When the code buffer is full, every
+ * translation goes (the blocks stay, and are translated again as they
+ * heat up): straight-line code that outgrows it then costs translations,
+ * not a block cache decoded again. */
+#  if defined(__GNUC__)
+__attribute__((noinline))
+#  endif
+static void vmblk_translate(Block *bk) {
+    if (vm_jit_room() < VM_JIT_BLOCK_MAX) {
+        for (uint32_t i = 0; i < VMBLK_IDX; i++) {
+            g_vmblk_index[i].native = NULL;
+            g_vmblk_index[i].runs   = 0;
+        }
+        vm_jit_reset();
+    }
+    bk->native = vm_jit_translate(&g_vmblk_ops[bk->start], bk->n, bk->pc);
+    bk->runs   = VMBLK_HOT;              /* tried: not again until a reset */
+}
+#endif
+
 #if defined(__GNUC__)
 __attribute__((noinline))
 #endif
 static void vmblk_flush(void) {
     memset(g_vmblk_index, 0, sizeof g_vmblk_index);
     g_vmblk_used = 0;
+#if VM_JIT
+    vm_jit_reset();                      /* the translations went with the blocks */
+#endif
 }
 
 /* Decodes the block at pc into its index set's first way, the first
@@ -1899,6 +1907,10 @@ static Block *vmblk_build(Block *set, const uint8_t *code, uint32_t fetch_max,
     bk->lo    = lo;
     bk->start = (uint16_t)g_vmblk_used;
     bk->n     = (uint16_t)n;
+#if VM_JIT
+    bk->runs   = 0;
+    bk->native = NULL;
+#endif
     g_vmblk_used += n + 1u;
     return bk;
 }
@@ -1923,6 +1935,11 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
     }
     rbase[3] = NULL;
     rlen[3]  = wlen[3] = 0;
+#if VM_JIT
+    VmJitCtx jc;                         /* the same, for the translated blocks, and their count */
+    for (unsigned i = 0; i < 4; i++) jc.r[i] = (VmJitRegion){ rbase[i], rlen[i], wlen[i], 0 };
+    uint32_t link = 0, link_epoch = 0;   /* an exit to link to the block at pc, once it's found */
+#endif
     uint32_t pc = cpu->pc, steps = 0;   /* steps: retired before this block */
     uint32_t insn, size, rd, imm, a, b;
     const Decoded *d = NULL, *b0 = NULL; /* the operation, and its block's first */
@@ -1981,7 +1998,12 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
 
 lookup:
     if (steps >= budget) goto out;
-    if (!fetch_ok || (pc & 0xC0000001u) || pc > fetch_max) goto single;
+    if (!fetch_ok || (pc & 0xC0000001u) || pc > fetch_max) {
+#if VM_JIT
+        link = 0;
+#endif
+        goto single;
+    }
     {
         uint16_t lo;
         memcpy(&lo, code + pc, 2);
@@ -1992,8 +2014,28 @@ lookup:
             if (bk->pc != pc || bk->code != code || bk->lo != lo)
                 bk = vmblk_build(set, code, fetch_max, pc, lo);
         }
+#if VM_JIT
+        if (link) {                      /* the exit that came here goes straight here next time */
+            if (bk->native && link_epoch == vm_jit_epoch()) vm_jit_link(link, bk->native);
+            link = 0;
+        }
+#endif
         if (budget - steps < bk->n) goto single;    /* the budget's end comes inside it */
         b0 = d = &g_vmblk_ops[bk->start];
+#if VM_JIT
+        if (!bk->native && bk->runs < VMBLK_HOT && ++bk->runs == VMBLK_HOT && vm_jit_room())
+            vmblk_translate(bk);
+        if (bk->native) {                /* translated: it, and the blocks it chains to */
+            jc.left = (int32_t)(budget - steps);
+            uint64_t r = bk->native(x, &jc);
+            uint32_t what = (uint32_t)(r >> 32);
+            pc = (uint32_t)r;
+            steps = budget - (uint32_t)jc.left;
+            if (what == VM_JIT_STEP) goto single;
+            if (what >= 0x100u) { link = what; link_epoch = vm_jit_epoch(); }
+            goto lookup;
+        }
+#endif
     }
     LOAD_OP();
     DISPATCH();
