@@ -220,6 +220,8 @@ trashfs_lseek(h, off, whence) -> pos
 trashfs_close(h)
 trashfs_readdir(dirhandle, &entry) -> 1/0/err
 trashfs_unlink(vol, path)                     free blocks + inode, clear dir slot
+trashfs_rename(vol, from, to)                 move the dir slot (same dir: rename
+                                              in place; existing target replaced)
 trashfs_mkdir(vol, path)                      (deferred until subdirs exist)
 ```
 

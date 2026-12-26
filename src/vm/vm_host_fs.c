@@ -944,10 +944,10 @@ static void handle_unlinkat(VmCpu *cpu, void *system) {
  *   a2 = newdirfd (must be VM_AT_FDCWD)
  *   a3 = new path
  *   → a0 = 0, or -errno: -EXDEV when the paths are on different
- *     mounts (callers copy instead, as Linux's mv does), -ENOSYS on
- *     a trashfs mount (no rename there yet), -EROFS on a read-only
- *     one, -EBUSY for a file a guest has open on an hxFAT volume.
- *     An existing file at the new path is replaced.
+ *     mounts (callers copy instead, as Linux's mv does), -EROFS on
+ *     a read-only one, -EBUSY for a file a guest has open on an hxFAT
+ *     volume, -EINVAL for a directory moved into itself. An existing
+ *     file, or empty directory, at the new path is replaced.
  */
 static void handle_renameat(VmCpu *cpu, void *system) {
     (void)system;
@@ -993,7 +993,21 @@ static void handle_renameat(VmCpu *cpu, void *system) {
         cpu->regs[VM_REG_A0] = (uint32_t)e;
         return;
     }
-    /* trashfs has no rename yet: callers copy and unlink instead. */
+    if (fb == PATH_BACKEND_TRASHFS) {
+        TrashfsVolume *vol = fm ? fm->trashfs_vol : NULL;
+        if (!vol) { cpu->regs[VM_REG_A0] = (uint32_t)-VM_EIO; return; }
+        TrashfsResult r = trashfs_rename(vol, from, to);
+        int e = (r == TRASHFS_OK)              ? 0
+              : (r == TRASHFS_ERR_NOT_FOUND)   ? -VM_ENOENT
+              : (r == TRASHFS_ERR_NOT_DIR)     ? -VM_ENOTDIR
+              : (r == TRASHFS_ERR_IS_DIR)      ? -VM_EISDIR
+              : (r == TRASHFS_ERR_NOT_EMPTY)   ? -VM_ENOTEMPTY
+              : (r == TRASHFS_ERR_NO_SPACE)    ? -VM_ENOSPC
+              : (r == TRASHFS_ERR_INVALID_ARG) ? -VM_EINVAL
+              : -VM_EIO;
+        cpu->regs[VM_REG_A0] = (uint32_t)e;
+        return;
+    }
     cpu->regs[VM_REG_A0] = (uint32_t)-VM_ENOSYS;
 }
 

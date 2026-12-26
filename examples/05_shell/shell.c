@@ -1637,9 +1637,9 @@ static void cmd_cp(int argc, char **argv) {
 /* mv src dst
  *
  * Moves (renames) a file or a directory. Within one mount that
- * supports it (/sd0, a writable /host) it's SYS_RENAMEAT: in place,
- * nothing copied, and directories move too. Across mounts (-EXDEV)
- * or on trashfs (-ENOSYS) it falls back to copying a file to dst and
+ * supports it (/td0, /sd0, a writable /host) it's SYS_RENAMEAT: in
+ * place, nothing copied, and directories move too. Across mounts
+ * (-EXDEV), or where a host has no rename (-ENOSYS), it falls back to copying a file to dst and
  * then unlinking src; if that unlink fails the file ends up
  * duplicated rather than moved, and we say so. */
 static void cmd_mv(int argc, char **argv) {

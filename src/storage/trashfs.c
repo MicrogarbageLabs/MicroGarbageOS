@@ -629,7 +629,8 @@ static bool dir_clear_entry_in(TrashfsVolume *vol, uint32_t dir_ino,
 static TrashfsResult path_step(TrashfsVolume *vol,
                                const char *const *cs, const uint32_t *cl,
                                uint32_t count, bool allow_last_nondir,
-                               uint32_t *out_inode, uint8_t *out_type) {
+                               uint32_t *out_inode, uint8_t *out_type,
+                               uint32_t avoid, bool *out_hit) {
     uint32_t stack[TRASHFS_PATH_DEPTH];
     uint32_t sp = 0;
     stack[0] = TRASHFS_ROOT_INODE;
@@ -661,6 +662,11 @@ static TrashfsResult path_step(TrashfsVolume *vol,
         cur_type = type;
     }
 
+    if (out_hit) {                 /* is `avoid` on the final ancestry? */
+        *out_hit = false;
+        for (uint32_t i = 0; i <= sp; i++)
+            if (stack[i] == avoid) *out_hit = true;
+    }
     if (out_inode) *out_inode = cur;
     if (out_type)  *out_type  = cur_type;
     return TRASHFS_OK;
@@ -695,15 +701,16 @@ static TrashfsResult resolve_full(TrashfsVolume *vol, const char *path,
     uint32_t n = 0;
     TrashfsResult r = path_tokenize(path, cs, cl, &n);
     if (r != TRASHFS_OK) return r;
-    return path_step(vol, cs, cl, n, true, out_inode, out_type);
+    return path_step(vol, cs, cl, n, true, out_inode, out_type, 0, NULL);
 }
 
 /* Resolve all but the final component to a parent directory inode, and
  * return the final component as the leaf name. The leaf must be a real
  * name (not "", "." or ".."). */
-static TrashfsResult resolve_parent(TrashfsVolume *vol, const char *path,
-                                    uint32_t *out_parent,
-                                    const char **out_leaf, uint32_t *out_leaf_len) {
+static TrashfsResult resolve_parent_ex(TrashfsVolume *vol, const char *path,
+                                       uint32_t *out_parent,
+                                       const char **out_leaf, uint32_t *out_leaf_len,
+                                       uint32_t avoid, bool *out_hit) {
     if (!path) return TRASHFS_ERR_INVALID_ARG;
     const char *cs[TRASHFS_MAX_PATH_COMPS]; uint32_t cl[TRASHFS_MAX_PATH_COMPS];
     uint32_t n = 0;
@@ -718,10 +725,16 @@ static TrashfsResult resolve_parent(TrashfsVolume *vol, const char *path,
         return TRASHFS_ERR_INVALID_ARG;                  /* not a nameable leaf */
 
     uint8_t ptype;
-    r = path_step(vol, cs, cl, n - 1u, false, out_parent, &ptype);
+    r = path_step(vol, cs, cl, n - 1u, false, out_parent, &ptype, avoid, out_hit);
     if (r != TRASHFS_OK) return r;
     *out_leaf = leaf; *out_leaf_len = llen;
     return TRASHFS_OK;
+}
+
+static TrashfsResult resolve_parent(TrashfsVolume *vol, const char *path,
+                                    uint32_t *out_parent,
+                                    const char **out_leaf, uint32_t *out_leaf_len) {
+    return resolve_parent_ex(vol, path, out_parent, out_leaf, out_leaf_len, 0, NULL);
 }
 
 TrashfsResult trashfs_read(TrashfsFile *f, void *buf, uint32_t n,
@@ -1144,5 +1157,88 @@ TrashfsResult trashfs_rmdir(TrashfsVolume *vol, const char *path) {
     free_all_blocks(vol, in);            /* the dir's (empty) data blocks */
     memset(in, 0, TRASHFS_INODE_SIZE);
     vol->free_inodes++;
+    return TRASHFS_OK;
+}
+
+/* Fill a directory slot: inode, type, name, zeroed padding. */
+static void dirent_fill(uint8_t *slot, uint32_t ino, uint8_t type,
+                        const char *nm, uint32_t len) {
+    wr32(slot + 0, ino);
+    slot[4] = type;
+    slot[5] = (uint8_t)len;
+    memcpy(slot + 6, nm, len);
+    memset(slot + 6 + len, 0, TRASHFS_DIRENT_SIZE - 6u - len);
+}
+
+/* Find the live slot named (name,len) in `dir_ino`, or NULL. */
+static uint8_t *dir_slot_in(TrashfsVolume *vol, uint32_t dir_ino,
+                            const char *name, uint32_t len) {
+    const uint8_t *dn = inode_ptr(vol, dir_ino);
+    uint32_t dsize = rd32(dn + 4u);
+    for (uint32_t off = 0; off + TRASHFS_DIRENT_SIZE <= dsize; ) {
+        off = dirent_align(off);
+        if (off + TRASHFS_DIRENT_SIZE > dsize) break;
+        uint32_t blk = map_lbn(vol, dn, off / TRASHFS_BLOCK_SIZE);
+        if (blk != TRASHFS_BLOCK_NONE) {
+            uint8_t *e = block_ptr(vol->region, blk) + (off % TRASHFS_BLOCK_SIZE);
+            if (rd32(e + 0) != 0u && e[5] == len && memcmp(e + 6, name, len) == 0)
+                return e;
+        }
+        off += TRASHFS_DIRENT_SIZE;
+    }
+    return NULL;
+}
+
+TrashfsResult trashfs_rename(TrashfsVolume *vol, const char *from, const char *to) {
+    if (!vol || !vol->mounted || !from || !to) return TRASHFS_ERR_INVALID_ARG;
+
+    uint32_t sp = 0; const char *sn = NULL; uint32_t sl = 0;
+    TrashfsResult r = resolve_parent(vol, from, &sp, &sn, &sl);
+    if (r != TRASHFS_OK) return r;
+    uint32_t ino; uint8_t type;
+    if (!dir_find_in(vol, sp, sn, sl, &ino, &type)) return TRASHFS_ERR_NOT_FOUND;
+
+    /* The new parent must not be the directory itself or inside it:
+     * that would cut the subtree off from the root. */
+    uint32_t dp = 0; const char *dn = NULL; uint32_t dl = 0;
+    bool inside = false;
+    r = resolve_parent_ex(vol, to, &dp, &dn, &dl, ino, &inside);
+    if (r != TRASHFS_OK) return r;
+    if (type == TRASHFS_TYPE_DIR && inside) return TRASHFS_ERR_INVALID_ARG;
+
+    uint32_t old; uint8_t otype;
+    if (dir_find_in(vol, dp, dn, dl, &old, &otype)) {
+        if (old == ino) return TRASHFS_OK;            /* the same entry */
+        if (type == TRASHFS_TYPE_DIR && otype != TRASHFS_TYPE_DIR)
+            return TRASHFS_ERR_NOT_DIR;
+        if (type != TRASHFS_TYPE_DIR && otype == TRASHFS_TYPE_DIR)
+            return TRASHFS_ERR_IS_DIR;
+        if (otype == TRASHFS_TYPE_DIR && !dir_is_empty(vol, old))
+            return TRASHFS_ERR_NOT_EMPTY;
+
+        /* Replace: repoint the target's slot (no allocation, so it
+         * can't fail half way), drop the source's, free the old one. */
+        dirent_fill(dir_slot_in(vol, dp, dn, dl), ino, type, dn, dl);
+        (void)dir_clear_entry_in(vol, sp, sn, sl, NULL, NULL);
+        uint8_t *in = inode_ptr(vol, old);
+        free_all_blocks(vol, in);
+        memset(in, 0, TRASHFS_INODE_SIZE);
+        vol->free_inodes++;
+        return TRASHFS_OK;
+    }
+
+    /* Same directory: rewrite the name in place. */
+    if (dp == sp) {
+        dirent_fill(dir_slot_in(vol, sp, sn, sl), ino, type, dn, dl);
+        return TRASHFS_OK;
+    }
+
+    /* Another directory: link the new entry first (the one step that
+     * can fail, on ENOSPC), then drop the old. */
+    bool grew = false;
+    uint8_t *slot = dir_alloc_dirent_in(vol, dp, &grew);
+    if (!slot) return TRASHFS_ERR_NO_SPACE;
+    dirent_fill(slot, ino, type, dn, dl);
+    (void)dir_clear_entry_in(vol, sp, sn, sl, NULL, NULL);
     return TRASHFS_OK;
 }

@@ -718,12 +718,24 @@ HXTEST(renameat_host_trashfs_and_across) {
     uint32_t td = put_string("/td0/b.txt", 0);
     HXCHECK_EQ_INT(-VM_EXDEV, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, b, VM_AT_FDCWD, td));
 
-    /* trashfs can't rename yet. */
+    /* trashfs renames in place, files and directories. */
     fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, td, VM_O_WRONLY | VM_O_CREAT, 0);
     HXREQUIRE(fd >= 3);
     invoke_syscall(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
     uint32_t td2 = put_string("/td0/c.txt", 256);
-    HXCHECK_EQ_INT(-VM_ENOSYS, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, td, VM_AT_FDCWD, td2));
+    HXCHECK_EQ_INT(0, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, td, VM_AT_FDCWD, td2));
+    HXCHECK(invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, td, VM_O_RDONLY, 0) == -VM_ENOENT);
+    fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, td2, VM_O_RDONLY, 0);
+    HXCHECK(fd >= 3);
+    if (fd >= 3) invoke_syscall(SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
+    uint32_t dd = put_string("/td0/dd", 0), dd2 = put_string("/td0/dd/sub", 512);
+    HXREQUIRE_EQ_INT(0, invoke_syscall(SYS_MKDIRAT, VM_AT_FDCWD, dd, 0, 0));
+    HXCHECK_EQ_INT(-VM_EINVAL, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, dd, VM_AT_FDCWD, dd2));
+    HXCHECK_EQ_INT(-VM_EISDIR, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, td2, VM_AT_FDCWD, dd));
+    HXCHECK_EQ_INT(-VM_ENOTDIR, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, dd, VM_AT_FDCWD, td2));
+    uint32_t dd3 = put_string("/td0/dd/c.txt", 512);
+    HXCHECK_EQ_INT(0, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, td2, VM_AT_FDCWD, dd3));
+    td2 = put_string("/td0/c.txt", 256);
     HXCHECK_EQ_INT(-VM_EINVAL, invoke_syscall(SYS_RENAMEAT, 3, td, VM_AT_FDCWD, td2));
 
     remove(p);

@@ -224,5 +224,3 @@ RAM-disk `/sd0`.
 
 1. An SD card `BlockDev` over SPI, once the bus seam exists.
 2. A read-only build knob for bootloaders, and an fsck.
-3. Rename on trashfs, so `SYS_RENAMEAT` works on `/td0` too (it says
-   `-ENOSYS` there today, and the shell's `mv` copies instead).

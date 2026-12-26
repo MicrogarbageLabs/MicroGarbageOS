@@ -170,4 +170,124 @@ HXTEST(rmdir_reclaims) {
     HXREQUIRE_EQ_INT((int)free_inodes0, (int)trashfs_free_inodes(&vol));
 }
 
+/* ============================================================
+ *  rename
+ * ============================================================ */
+
+HXTEST(rename_file_same_dir) {
+    TrashfsVolume vol; fresh(&vol);
+    make_file(&vol, "/a.txt", "alpha");
+    uint32_t fi = trashfs_free_inodes(&vol), fb = trashfs_free_blocks(&vol);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_rename(&vol, "/a.txt", "/b.txt"));
+    check_file(&vol, "/b.txt", "alpha");
+    TrashfsFile f;
+    HXCHECK_EQ_INT(TRASHFS_ERR_NOT_FOUND, (int)trashfs_open(&vol, "/a.txt", TRASHFS_O_RDONLY, &f));
+    HXCHECK_EQ_INT(1, count_entries(&vol, "/"));
+    HXCHECK_EQ_INT((int)fi, (int)trashfs_free_inodes(&vol));
+    HXCHECK_EQ_INT((int)fb, (int)trashfs_free_blocks(&vol));
+    /* onto itself: nothing happens */
+    HXCHECK_EQ_INT(TRASHFS_OK, (int)trashfs_rename(&vol, "/b.txt", "/b.txt"));
+    check_file(&vol, "/b.txt", "alpha");
+    /* a 32-character name, the most a slot holds */
+    HXCHECK_EQ_INT(TRASHFS_OK, (int)trashfs_rename(&vol, "/b.txt", "/0123456789abcdef0123456789abcdef"));
+    check_file(&vol, "/0123456789abcdef0123456789abcdef", "alpha");
+    HXCHECK_EQ_INT(TRASHFS_ERR_INVALID_ARG,
+                   (int)trashfs_rename(&vol, "/0123456789abcdef0123456789abcdef", "/0123456789abcdef0123456789abcdefX"));
+}
+
+HXTEST(rename_moves_between_dirs) {
+    TrashfsVolume vol; fresh(&vol);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mkdir(&vol, "/x", 0));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mkdir(&vol, "/y", 0));
+    make_file(&vol, "/x/f", "data");
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_rename(&vol, "/x/f", "/y/g"));
+    check_file(&vol, "/y/g", "data");
+    HXCHECK_EQ_INT(0, count_entries(&vol, "/x"));
+    HXCHECK_EQ_INT(TRASHFS_OK, (int)trashfs_rmdir(&vol, "/x"));
+    /* ".." in either path */
+    HXCHECK_EQ_INT(TRASHFS_OK, (int)trashfs_rename(&vol, "/y/../y/g", "/y/../h"));
+    check_file(&vol, "/h", "data");
+}
+
+HXTEST(rename_directory_with_contents) {
+    TrashfsVolume vol; fresh(&vol);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mkdir(&vol, "/d", 0));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mkdir(&vol, "/d/e", 0));
+    make_file(&vol, "/d/e/deep.txt", "deep");
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mkdir(&vol, "/p", 0));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_rename(&vol, "/d", "/p/moved"));
+    check_file(&vol, "/p/moved/e/deep.txt", "deep");
+    HXCHECK_EQ_INT(1, count_entries(&vol, "/"));
+}
+
+HXTEST(rename_refuses_cycles_and_root) {
+    TrashfsVolume vol; fresh(&vol);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mkdir(&vol, "/a", 0));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mkdir(&vol, "/a/b", 0));
+    HXCHECK_EQ_INT(TRASHFS_ERR_INVALID_ARG, (int)trashfs_rename(&vol, "/a", "/a/c"));
+    HXCHECK_EQ_INT(TRASHFS_ERR_INVALID_ARG, (int)trashfs_rename(&vol, "/a", "/a/b/c"));
+    /* ".." that climbs back out is fine */
+    HXCHECK_EQ_INT(TRASHFS_OK, (int)trashfs_rename(&vol, "/a/b", "/a/b/../../b"));
+    HXCHECK_EQ_INT(TRASHFS_ERR_INVALID_ARG, (int)trashfs_rename(&vol, "/", "/z"));
+    HXCHECK_EQ_INT(TRASHFS_ERR_INVALID_ARG, (int)trashfs_rename(&vol, "/a", "/"));
+    HXCHECK_EQ_INT(TRASHFS_ERR_NOT_FOUND, (int)trashfs_rename(&vol, "/nope", "/z"));
+    HXCHECK_EQ_INT(TRASHFS_ERR_NOT_FOUND, (int)trashfs_rename(&vol, "/a", "/nope/z"));
+    HXCHECK_EQ_INT(2, count_entries(&vol, "/"));
+}
+
+HXTEST(rename_replaces) {
+    TrashfsVolume vol; fresh(&vol);
+    make_file(&vol, "/new", "new contents");
+    make_file(&vol, "/old", "old contents that use more than one block "
+                            "of a hundred and twenty-eight bytes, so that "
+                            "freeing them shows up in the free count......");
+    uint32_t fi = trashfs_free_inodes(&vol), fb = trashfs_free_blocks(&vol);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_rename(&vol, "/new", "/old"));
+    check_file(&vol, "/old", "new contents");
+    HXCHECK_EQ_INT(1, count_entries(&vol, "/"));
+    HXCHECK_EQ_INT((int)fi + 1, (int)trashfs_free_inodes(&vol));
+    HXCHECK(trashfs_free_blocks(&vol) > fb);
+
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mkdir(&vol, "/full", 0));
+    make_file(&vol, "/full/x", "x");
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mkdir(&vol, "/empty", 0));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mkdir(&vol, "/src", 0));
+    HXCHECK_EQ_INT(TRASHFS_ERR_IS_DIR, (int)trashfs_rename(&vol, "/old", "/empty"));
+    HXCHECK_EQ_INT(TRASHFS_ERR_NOT_DIR, (int)trashfs_rename(&vol, "/src", "/old"));
+    HXCHECK_EQ_INT(TRASHFS_ERR_NOT_EMPTY, (int)trashfs_rename(&vol, "/src", "/full"));
+    HXCHECK_EQ_INT(TRASHFS_OK, (int)trashfs_rename(&vol, "/src", "/empty"));
+    HXCHECK_EQ_INT(3, count_entries(&vol, "/"));   /* old, full, empty */
+}
+
+/* An open handle follows its file to the new name. */
+HXTEST(rename_keeps_open_handle) {
+    TrashfsVolume vol; fresh(&vol);
+    TrashfsFile f;
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_open(&vol, "/a", TRASHFS_O_CREAT, &f));
+    uint32_t w = 0;
+    trashfs_write(&f, "one", 3, &w, 0);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_rename(&vol, "/a", "/b"));
+    trashfs_write(&f, "two", 3, &w, 0);
+    trashfs_close(&f);
+    check_file(&vol, "/b", "onetwo");
+}
+
+/* Churn: renaming back and forth across directories leaks nothing. */
+HXTEST(rename_churn_reclaims) {
+    TrashfsVolume vol; fresh(&vol);
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mkdir(&vol, "/l", 0));
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_mkdir(&vol, "/r", 0));
+    make_file(&vol, "/l/f", "f");
+    make_file(&vol, "/r/f", "g");   /* the slot it will land on exists once */
+    HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_unlink(&vol, "/r/f"));
+    uint32_t fi = trashfs_free_inodes(&vol), fb = trashfs_free_blocks(&vol);
+    for (int i = 0; i < 100; i++) {
+        HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_rename(&vol, "/l/f", "/r/f"));
+        HXREQUIRE_EQ_INT(TRASHFS_OK, (int)trashfs_rename(&vol, "/r/f", "/l/f"));
+    }
+    check_file(&vol, "/l/f", "f");
+    HXCHECK_EQ_INT((int)fi, (int)trashfs_free_inodes(&vol));
+    HXCHECK_EQ_INT((int)fb, (int)trashfs_free_blocks(&vol));
+}
+
 HXTESTS_MAIN()

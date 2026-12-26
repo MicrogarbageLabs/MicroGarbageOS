@@ -108,6 +108,7 @@ typedef enum {
     TRASHFS_ERR_EXISTS,         /* target name already exists        */
     TRASHFS_ERR_NOT_EMPTY,      /* rmdir on a non-empty directory    */
     TRASHFS_ERR_NOT_DIR,        /* path component isn't a directory  */
+    TRASHFS_ERR_IS_DIR,         /* a file can't replace a directory  */
 } TrashfsResult;
 
 /* ---- On-disk structures ------------------------------------ *
@@ -321,6 +322,19 @@ TrashfsResult trashfs_close(TrashfsFile *f);
  * TRASHFS_ERR_NOT_FOUND if absent, TRASHFS_ERR_NOT_DIR if the path
  * resolves to a directory (use trashfs_rmdir for those). */
 TrashfsResult trashfs_unlink(TrashfsVolume *vol, const char *name);
+
+/* Rename or move `from` to `to`, a file or a directory (with
+ * everything in it), within the volume. An existing target is
+ * replaced as POSIX rename(2) does: a file by a file, an EMPTY
+ * directory by a directory. Returns TRASHFS_ERR_NOT_FOUND if `from`
+ * or `to`'s parent is absent, TRASHFS_ERR_NOT_DIR for a directory
+ * onto a file, TRASHFS_ERR_IS_DIR for a file onto a directory,
+ * TRASHFS_ERR_NOT_EMPTY for a non-empty target directory,
+ * TRASHFS_ERR_INVALID_ARG for the root or a directory moved into
+ * itself, TRASHFS_ERR_NO_SPACE if `to`'s directory can't grow.
+ * Open handles keep working (they hold the inode, not the name); a
+ * handle on a replaced file is left dangling, as after unlink. */
+TrashfsResult trashfs_rename(TrashfsVolume *vol, const char *from, const char *to);
 
 /* Open the directory at `path` for iteration ("/" or "" = root).
  * Returns TRASHFS_ERR_NOT_FOUND if absent, TRASHFS_ERR_NOT_DIR if the
