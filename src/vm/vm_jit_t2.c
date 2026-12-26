@@ -1,38 +1,46 @@
 /* ============================================================
  *  vm_jit_t2.c — the block translator for Thumb-2 (vm_jit_t2.h): a
- *  prototype. Each of the interpreter's blocks becomes a function, its
- *  instructions one after another with the guest's registers in memory
- *  (VmCpu's regs: r0 points at them) and no register allocation:
+ *  prototype. Each of the interpreter's hot blocks becomes code, its
+ *  instructions one after another:
  *
- *    r0  the guest's registers         r1  the regions and the count (VmJitCtx)
- *    r2, r3, r12, r4  scratch          r5-r11, lr  the block's register map
+ *    r0  the guest's registers (VmCpu's regs)
+ *    r1  the regions, the count, the flops and the jump table (VmJitCtx)
+ *    r2, r3, r12, lr  scratch           r4-r9  the block's register map
+ *    r10, r11  the data region's base and writable length, for the run
  *    (r4-r11 and lr saved by the block the interpreter called: PUSH.W)
+ *
+ *  The register map is each block's own: the guest registers it uses
+ *  most, loaded as it starts if it reads them first, stored at each exit
+ *  if it wrote them. Nothing stays in a register outside the translated
+ *  code, so VmCpu's regs are the guest's whenever the interpreter runs.
  *
  *  Blocks chain: one takes its instruction count off ctx->left as it
  *  starts (and returns, untouched, if that would go below 0), so an exit
- *  to a known PC can branch straight to that PC's block, past its PUSH.
- *  Each such exit returns to the interpreter at first, with its own
- *  address; the interpreter links it (vm_jit_link) once the block it
- *  goes to is translated.
+ *  to a known PC can branch straight to that PC's block, past its entry's
+ *  PUSH. Each such exit returns to the interpreter at first, with its own
+ *  address; the interpreter links it (vm_jit_link) once the block it goes
+ *  to is translated. An indirect jump looks its target up in a table.
  *
- *  A load or store checks its address as the interpreter's fast path
- *  does (alignment, then the region's length from its top two bits) and
- *  on a miss stops before it: the interpreter runs it, faults included.
- *  An operation this doesn't translate (DOP_SLOW, division, MULHSU, the
- *  single-precision ones, a rounding mode not round to nearest even)
- *  stops the block the same way.
+ *  A load or store checks its address as the interpreter does: inline,
+ *  against the data region (r10, r11), where nearly all of them go; on a
+ *  miss, out of line, by a call to the shared check for its kind, which
+ *  takes the region from the address's top two bits. Where that says no
+ *  (a fault, SHARED, its L2 half) the block stops before the access and
+ *  the interpreter runs it. An operation this doesn't translate (DOP_SLOW,
+ *  division, MULHSU, a rounding mode not round to nearest even) stops the
+ *  block the same way.
  *
- *  Double precision runs on the VFP (d0 to d2), as the interpreter's host
- *  path does: the same operation, so the same bits and the same flags in
- *  FPSCR (the interpreter sets FPSCR.DN, so a NaN result is RISC-V's
- *  canonical NaN, and takes the flags as it always does). Where the
- *  interpreter corrects the host (a multiply, divide or fused
- *  multiply-add result in the subnormal range, whose UF it takes from its
- *  software engine; a fused multiply-add's NaN, which it redoes) the code
- *  stops before writing the result, and the interpreter does it again:
- *  the host's flags it raised twice are the same flags. So every result
- *  and trap is the interpreter's own, and the code needs no knowledge of
- *  them.
+ *  The F and D extensions run on the VFP (d0 to d2, or s0, s2, s4), as
+ *  the interpreter's host path does: the same operation, so the same bits
+ *  and the same flags in FPSCR (the interpreter sets FPSCR.DN, so a NaN
+ *  result is RISC-V's canonical NaN, and takes the flags as it always
+ *  does). Where the interpreter corrects the host (a multiply, divide or
+ *  fused multiply-add result in the subnormal range, whose UF it takes
+ *  from its software engine; a fused multiply-add's NaN, which it redoes;
+ *  a single that isn't NaN-boxed) the code stops before writing the
+ *  result, and the interpreter does it again: the host's flags it raised
+ *  twice are the same flags. So every result and trap is the
+ *  interpreter's own, and the code needs no knowledge of them.
  *
  *  It's C that writes bytes, so it builds on any host (to look at its
  *  output there); only a Thumb-2 host can run them.
@@ -47,6 +55,10 @@
 
 static uint8_t *g_buf;
 static uint32_t g_size, g_used, g_epoch;
+/* A block the interpreter calls saves registers and loads the data
+ * region's base and length (PUSH.W, two LDR.W): a chained block comes in
+ * past those, as they stay put for the whole run. */
+#define CHAIN_ENTRY 12u
 static VmJitTarget g_targets[VM_JIT_TARGETS];
 
 VmJitTarget *vm_jit_targets(void) { return g_targets; }
@@ -56,7 +68,7 @@ void vm_jit_targets_clear(void) {              /* PC 1: no JALR's target (it cle
 void vm_jit_target(uint32_t pc, VmJitBlockFn to) {
     VmJitTarget *t = &g_targets[(pc >> 1) & (VM_JIT_TARGETS - 1u)];
     t->pc   = pc;
-    t->code = ((uintptr_t)to & ~(uintptr_t)1) + 4u + 1u;   /* past the PUSH.W, Thumb */
+    t->code = ((uintptr_t)to & ~(uintptr_t)1) + CHAIN_ENTRY + 1u;   /* a chained block's entry, Thumb */
 }
 
 static void emit_ret(void);
@@ -237,6 +249,7 @@ static void bw_encode(uint16_t *at, uintptr_t dst) {
  * what to do (VM_JIT_*), from r2 and r3, and the registers the block's
  * PUSH saved back. */
 static uint16_t *g_ret;
+static void emit_checks(void);
 static void emit_ret(void) {
     uint16_t *h = (uint16_t *)g_buf;
     h[0] = 0x4610u;                            /* MOV r0, r2 */
@@ -244,6 +257,7 @@ static void emit_ret(void) {
     h[2] = 0xE8BDu; h[3] = 0x8FF0u;            /* POP.W {r4-r11, pc} */
     g_ret  = h;
     g_used = 8;
+    emit_checks();
 }
 static void b_ret(Em *e) {
     uint16_t *at = e->p;
@@ -253,7 +267,7 @@ static void b_ret(Em *e) {
 #define LEFT ((uint32_t)offsetof(VmJitCtx, left))
 
 void vm_jit_link(uint32_t exit, VmJitBlockFn to) {
-    uintptr_t at = (uintptr_t)exit, dst = ((uintptr_t)to & ~(uintptr_t)1) + 4u;   /* past the PUSH.W */
+    uintptr_t at = (uintptr_t)exit, dst = ((uintptr_t)to & ~(uintptr_t)1) + CHAIN_ENTRY;
     if (!g_buf || at < (uintptr_t)g_buf || at + 4u > (uintptr_t)(g_buf + g_used) || (at & 1u)) return;
     bw_encode((uint16_t *)at, dst);
 #if defined(__thumb2__)
@@ -268,7 +282,7 @@ void vm_jit_link(uint32_t exit, VmJitBlockFn to) {
  * nothing stays in a register across blocks or outside the translated
  * code: VmCpu's regs are the guest's state there, as for the interpreter. */
 
-static const uint8_t k_hosts[8] = { 5, 6, 7, 8, 9, 10, 11, 14 };
+static const uint8_t k_hosts[6] = { 4, 5, 6, 7, 8, 9 };          /* r10, r11: the data region's; lr: the checks' calls */
 
 typedef struct {
     int8_t   host[33];                         /* the host register a guest one is in, or -1 */
@@ -404,25 +418,106 @@ static void box_reg(Em *e, int fr, int r) {
     str_imm(e, R2, XB, FOFF(fr) + 4u);
 }
 
-/* A load's or store's address into r3 (the region's base) and r12 (the
- * offset), the two checks branching to stops[]. */
-static int mem_check(Em *e, const Map *m, const Decoded *d, uint32_t n, uint32_t align, int store,
-                     Stop *stops, int ns) {
+/* Loads and stores. The fast path, inline: the data region (the stack,
+ * the globals, the heap: nearly every access), its base and writable
+ * length in r10 and r11 for the whole block. The address in r2, the
+ * offset in r12, one compare for the end; a miss (another region, a
+ * misaligned address, past the end) branches to the general path, out of
+ * line, which checks it as the interpreter does, stops if it must, and
+ * comes back. */
+#define RBASE 10                               /* the data region's base */
+#define RLIM  11                               /* and its writable length */
+#define DATA_R ((uint32_t)(offsetof(VmJitCtx, r) + 2u * sizeof(VmJitRegion)))
+
+typedef struct {
+    uint16_t      *br[2];                      /* the fast path's branches here */
+    int            cond[2], nbr;
+    uint16_t      *back;                       /* where it goes on */
+    const Decoded *d;
+    int            reg;                        /* a load's register, the fast path's */
+    uint8_t        k;
+    uint32_t       pc, mask, flops;            /* for its stops */
+} Slow;
+
+static void mem_fast(Em *e, const Map *m, const Decoded *d, uint32_t n, uint32_t align, Slow *sl) {
     int b = rsrc(e, m, d->rs1, R2);
     add_imm(e, R2, b, d->imm);
+    sl->nbr = 0;
     if (align > 1) {
-        tst_imm8(e, R2, align - 1u);                       /* misaligned: the interpreter traps */
-        stops[ns].br = bcond_later(e); stops[ns++].cond = C_NE;
+        tst_imm8(e, R2, align - 1u);
+        sl->br[sl->nbr] = bcond_later(e); sl->cond[sl->nbr++] = C_NE;
     }
-    shift_imm(e, R3, R2, SH_LSR, 30);                      /* the region */
-    dp_reg(e, DP_ADD, R3, MB, R3, SH_LSL, 4);              /* its VmJitRegion */
-    ubfx(e, R12, R2, 0, 30);                               /* the offset */
-    ldr_imm(e, R4, R3, store ? offsetof(VmJitRegion, wlen) : offsetof(VmJitRegion, len));
-    addsubw(e, 0xF200u, R2, R12, n);                       /* its end */
-    cmp_reg(e, R2, R4);
-    stops[ns].br = bcond_later(e); stops[ns++].cond = C_HI;   /* past the end, or none */
-    ldr_imm(e, R3, R3, offsetof(VmJitRegion, base));
+    h32(e, 0xF1A0u | R2, 0x4000u | (R12 << 8));           /* SUB.W r12, r2, #0x80000000 */
+    addsubw(e, 0xF200u, R3, R12, n);                       /* its end */
+    cmp_reg(e, R3, RLIM);
+    sl->br[sl->nbr] = bcond_later(e); sl->cond[sl->nbr++] = C_HI;
+}
+
+/* The general path: the address in r2 to r3 (its region's base) and
+ * r12 (the offset), by a call to the shared check for its size,
+ * alignment and kind (emit_checks), which comes back with NE where the
+ * interpreter must do it: the branch to stops[]. */
+static uint16_t *g_check[4][2][2];             /* [log2 size][alignment checked][store] */
+static int log2sz(uint32_t n) { return n == 8 ? 3 : n == 4 ? 2 : n == 2 ? 1 : 0; }
+static void bl_encode(uint16_t *at, uintptr_t dst) {
+    bw_encode(at, dst);
+    at[1] |= 0x4000u;                          /* BL: B.W's encoding with bit 14 */
+}
+static int mem_general(Em *e, uint32_t n, uint32_t align, int store, Stop *stops, int ns) {
+    uint16_t *at = e->p;
+    h32(e, 0, 0);
+    if (e->ok) bl_encode(at, (uintptr_t)g_check[log2sz(n)][align > 1][store]);
+    stops[ns].br = bcond_later(e); stops[ns++].cond = C_NE;
     return ns;
+}
+
+/* The shared checks, after the return at the buffer's start: the address
+ * in r2; EQ with r3 the region's base and r12 the offset, or NE (r2
+ * clobbered either way). One for each size, alignment and kind. */
+static void emit_checks(void) {
+    Em e = { (uint16_t *)(g_buf + g_used), (uint16_t *)(g_buf + g_size), 1 };
+    for (int sz = 0; sz < 4; sz++)
+        for (int al = 0; al < 2; al++)
+            for (int st = 0; st < 2; st++) {
+                const uint32_t n = 1u << sz, align = n > 4u ? 4u : n;
+                if (al && align == 1u) { g_check[sz][al][st] = g_check[sz][0][st]; continue; }
+                g_check[sz][al][st] = e.p;
+                uint16_t *misaligned = NULL;
+                if (al) { tst_imm8(&e, R2, align - 1u); misaligned = bcond_later(&e); }
+                shift_imm(&e, R3, R2, SH_LSR, 30);                 /* the region */
+                dp_reg(&e, DP_ADD, R3, MB, R3, SH_LSL, 4);         /* its VmJitRegion */
+                ubfx(&e, R12, R2, 0, 30);                          /* the offset */
+                ldr_imm(&e, R2, R3, st ? offsetof(VmJitRegion, wlen) : offsetof(VmJitRegion, len));
+                h32(&e, 0xF1B0u | R2, (R2 << 8) | n);              /* SUBS.W r2, r2, #n: the last start */
+                uint16_t *short_ = bcond_later(&e);                /* shorter than n, or none */
+                cmp_reg(&e, R12, R2);
+                uint16_t *past = bcond_later(&e);                  /* past the end */
+                ldr_imm(&e, R3, R3, offsetof(VmJitRegion, base));
+                cmp_reg(&e, R3, R3);                               /* EQ */
+                h16(&e, 0x4770u);                                  /* BX lr */
+                if (e.ok) {
+                    if (misaligned) bcond_patch(misaligned, C_NE, e.p);
+                    bcond_patch(short_, C_LO, e.p);
+                    bcond_patch(past, C_HI, e.p);
+                }
+                h16(&e, 0x2301u);                                  /* MOVS r3, #1: NE */
+                h16(&e, 0x4770u);                                  /* BX lr */
+            }
+    g_used = (uint32_t)(((uint8_t *)e.p - g_buf + 3u) & ~3u);
+}
+
+static uint32_t load_op(uint8_t op) {
+    return op == DOP_LW ? M_LDR : op == DOP_LH ? M_LDRSH : op == DOP_LHU ? M_LDRH : op == DOP_LB ? M_LDRSB : M_LDRB;
+}
+static uint32_t store_op(uint8_t op) { return op == DOP_SW ? M_STR : op == DOP_SH ? M_STRH : M_STRB; }
+/* A float load or store, its region's base in `base`, the offset in r12 */
+static void fmem(Em *e, const Decoded *d, int base) {
+    switch (d->op) {
+    case DOP_FLD: dp_reg(e, DP_ADD, R3, base, R12, SH_LSL, 0); ldrd(e, R2, R12, R3, 0); strd(e, R2, R12, XB, FOFF(d->rd)); break;
+    case DOP_FSD: dp_reg(e, DP_ADD, R3, base, R12, SH_LSL, 0); ldrd(e, R2, R12, XB, FOFF(d->rs2)); strd(e, R2, R12, R3, 0); break;
+    case DOP_FLW: mem_reg(e, M_LDR, R2, base, R12); box_reg(e, d->rd, R2); break;
+    default:      ldr_imm(e, R2, XB, FOFF(d->rs2)); mem_reg(e, M_STR, R2, base, R12); break;   /* FSW: the low word */
+    }
 }
 
 VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
@@ -454,7 +549,7 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
     Map map;
     memset(map.host, -1, sizeof map.host);
     map.written = 0;
-    for (int i = 0; i < 8; i++) {              /* the most used, twice or more */
+    for (int i = 0; i < 6; i++) {              /* the most used, twice or more */
         int best = 0;
         for (int g = 1; g < 32; g++)
             if (map.host[g] < 0 && uses[g] >= 2 && (!best || uses[g] > uses[best])) best = g;
@@ -471,7 +566,10 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
     int      ns = 0, ended = 0;
     uint32_t pc = pc0, flops_done = 0;
 
-    h32(&e, 0xE92Du, 0x4FF0u);                 /* PUSH.W {r4-r11, lr}; a chained block comes in after it */
+    h32(&e, 0xE92Du, 0x4FF0u);                 /* PUSH.W {r4-r11, lr} */
+    ldr_imm(&e, RBASE, R1, DATA_R + offsetof(VmJitRegion, base));   /* the data region, for the run */
+    ldr_imm(&e, RLIM, R1, DATA_R + offsetof(VmJitRegion, wlen));
+                                               /* a chained block comes in here: CHAIN_ENTRY */
     ldr_imm(&e, R2, R1, LEFT);                 /* its instructions off the count, */
     h32(&e, 0xF1B0u | R2, (R2 << 8) | n);      /* SUBS.W r2, r2, #n */
     uint16_t *const no_time = bcond_later(&e); /* or back, if there's not that much left */
@@ -489,6 +587,13 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
     }
     for (int g = 1; g < 32; g++)               /* the mapped registers it reads before writing */
         if (map.host[g] >= 0 && ((live_in >> g) & 1u)) ldr_imm(&e, map.host[g], XB, XOFF(g));
+    Slow     slows[32];
+    int      nsl = 0;
+    for (int i = 0; i < 32; i++) slows[i].d = NULL;
+    /* The integer registers whose values are known here (a LUI, an ADDI
+     * on one): a load or store through one outside the data region skips
+     * the fast path, which would only miss. */
+    uint32_t known = 1u, kval[32] = { 0 };     /* x0 is 0 */
 
     for (uint32_t k = 0; k < n && !ended; k++) {
         const Decoded *d = &ops[k];
@@ -577,18 +682,36 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
             break;
         case DOP_LB: case DOP_LBU: case DOP_LH: case DOP_LHU: case DOP_LW: {
             const uint32_t sz = d->op == DOP_LW ? 4u : (d->op == DOP_LH || d->op == DOP_LHU) ? 2u : 1u;
-            ns = mem_check(&e, &map, d, sz, sz, 0, stops, ns);
+            if (((known >> d->rs1) & 1u) && ((kval[d->rs1] + imm) >> 30) != 2u) {   /* not the data region */
+                mov32(&e, R2, kval[d->rs1] + imm);
+                ns = mem_general(&e, sz, ((kval[d->rs1] + imm) & (sz - 1u)) ? sz : 1u, 0, stops, ns);
+                r = rdst(&map, d->rd, R2);
+                mem_reg(&e, load_op(d->op), r, R3, R12);
+                rwb(&e, &map, d->rd, r);
+                break;
+            }
+            Slow *sl = &slows[nsl++];
+            mem_fast(&e, &map, d, sz, sz, sl);
             r = rdst(&map, d->rd, R2);
-            mem_reg(&e, d->op == DOP_LW ? M_LDR : d->op == DOP_LH ? M_LDRSH : d->op == DOP_LHU ? M_LDRH
-                        : d->op == DOP_LB ? M_LDRSB : M_LDRB, r, R3, R12);
+            mem_reg(&e, load_op(d->op), r, RBASE, R12);
+            sl->back = e.p;                                    /* the general path comes back here */
+            sl->reg = r;
             rwb(&e, &map, d->rd, r);
             break;
         }
         case DOP_SB: case DOP_SH: case DOP_SW: {
             const uint32_t sz = d->op == DOP_SW ? 4u : d->op == DOP_SH ? 2u : 1u;
-            ns = mem_check(&e, &map, d, sz, sz, 1, stops, ns);
-            b = rsrc(&e, &map, d->rs2, R2);
-            mem_reg(&e, d->op == DOP_SW ? M_STR : d->op == DOP_SH ? M_STRH : M_STRB, b, R3, R12);
+            if (((known >> d->rs1) & 1u) && ((kval[d->rs1] + imm) >> 30) != 2u) {
+                mov32(&e, R2, kval[d->rs1] + imm);
+                ns = mem_general(&e, sz, ((kval[d->rs1] + imm) & (sz - 1u)) ? sz : 1u, 1, stops, ns);
+                mem_reg(&e, store_op(d->op), rsrc(&e, &map, d->rs2, R2), R3, R12);
+                break;
+            }
+            Slow *sl = &slows[nsl++];
+            mem_fast(&e, &map, d, sz, sz, sl);
+            b = rsrc(&e, &map, d->rs2, R3);
+            mem_reg(&e, store_op(d->op), b, RBASE, R12);
+            sl->back = e.p;
             break;
         }
         case DOP_BEQ: case DOP_BNE: case DOP_BLT: case DOP_BGE: case DOP_BLTU: case DOP_BGEU: {
@@ -641,12 +764,20 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
             b_ret(&e);
             ended = 1;
             break;
-        case DOP_FLD: case DOP_FSD:                            /* 8 bytes, 4-aligned */
-            ns = mem_check(&e, &map, d, 8, 4, d->op == DOP_FSD, stops, ns);
-            dp_reg(&e, DP_ADD, R3, R3, R12, SH_LSL, 0);
-            if (d->op == DOP_FLD) { ldrd(&e, R2, R4, R3, 0); strd(&e, R2, R4, XB, FOFF(d->rd)); }
-            else                  { ldrd(&e, R2, R4, XB, FOFF(d->rs2)); strd(&e, R2, R4, R3, 0); }
+        case DOP_FLD: case DOP_FSD: case DOP_FLW: case DOP_FSW: {  /* 8 or 4 bytes, 4-aligned */
+            const uint32_t sz = (d->op == DOP_FLD || d->op == DOP_FSD) ? 8u : 4u;
+            if (((known >> d->rs1) & 1u) && ((kval[d->rs1] + imm) >> 30) != 2u) {   /* a constant's, say */
+                mov32(&e, R2, kval[d->rs1] + imm);
+                ns = mem_general(&e, sz, ((kval[d->rs1] + imm) & 3u) ? 4u : 1u, d->op == DOP_FSD || d->op == DOP_FSW, stops, ns);
+                fmem(&e, d, R3);
+                break;
+            }
+            Slow *sl = &slows[nsl++];
+            mem_fast(&e, &map, d, sz, 4, sl);
+            fmem(&e, d, RBASE);
+            sl->back = e.p;
             break;
+        }
         case DOP_FADD_D: case DOP_FSUB_D: case DOP_FMUL_D: case DOP_FDIV_D: {
             static const uint16_t k_hw1[] = { 0xEE30, 0xEE30, 0xEE20, 0xEE80 };
             const int o = d->op - DOP_FADD_D;
@@ -683,9 +814,9 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
         }
         case DOP_FSGNJ_D:                                      /* fmv.d, fneg.d, fabs.d: rs1 with a sign */
             ldrd(&e, R2, R3, XB, FOFF(d->rs1));
-            ldr_imm(&e, R4, XB, FOFF(d->rs2) + 4u);            /* rs2's high word */
-            if (imm == 1) mvn(&e, R4, R4);
-            shift_imm(&e, R12, R4, SH_LSR, 31);
+            ldr_imm(&e, R12, XB, FOFF(d->rs2) + 4u);           /* rs2's high word */
+            if (imm == 1) mvn(&e, R12, R12);
+            shift_imm(&e, R12, R12, SH_LSR, 31);
             if (imm == 2) dp_reg(&e, DP_EOR, R3, R3, R12, SH_LSL, 31);
             else          bfi_sign(&e, R3, R12);
             strd(&e, R2, R3, XB, FOFF(d->rd));
@@ -718,16 +849,6 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
             break;
         /* Single precision: the same, in s0, s2 and s4, each operand's
          * box checked and each result boxed. */
-        case DOP_FLW:
-            ns = mem_check(&e, &map, d, 4, 4, 0, stops, ns);
-            mem_reg(&e, M_LDR, R2, R3, R12);
-            box_reg(&e, d->rd, R2);
-            break;
-        case DOP_FSW:                                          /* the register's low word, boxed or not */
-            ns = mem_check(&e, &map, d, 4, 4, 1, stops, ns);
-            ldr_imm(&e, R2, XB, FOFF(d->rs2));
-            mem_reg(&e, M_STR, R2, R3, R12);
-            break;
         case DOP_FADD_S: case DOP_FSUB_S: case DOP_FMUL_S: case DOP_FDIV_S: {
             static const uint16_t k_hw1[] = { 0xEE30, 0xEE30, 0xEE20, 0xEE80 };
             const int o = d->op - DOP_FADD_S;
@@ -769,9 +890,9 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
             ns = unboxed_stop(&e, d->rs1, stops, ns);
             ns = unboxed_stop(&e, d->rs2, stops, ns);
             ldr_imm(&e, R3, XB, FOFF(d->rs1));
-            ldr_imm(&e, R4, XB, FOFF(d->rs2));
-            if (imm == 1) mvn(&e, R4, R4);
-            shift_imm(&e, R12, R4, SH_LSR, 31);
+            ldr_imm(&e, R12, XB, FOFF(d->rs2));
+            if (imm == 1) mvn(&e, R12, R12);
+            shift_imm(&e, R12, R12, SH_LSR, 31);
             if (imm == 2) dp_reg(&e, DP_EOR, R3, R3, R12, SH_LSL, 31);
             else          bfi_sign(&e, R3, R12);
             box_reg(&e, d->rd, R3);
@@ -798,13 +919,46 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0) {
             ended = 1;
             break;
         }
+        {                                                      /* what's known after it */
+            const int w = int_write(d);
+            if (w) {
+                if (d->op == DOP_LUI)                                   { known |= 1u << w; kval[w] = imm; }
+                else if (d->op == DOP_AUIPC)                            { known |= 1u << w; kval[w] = pc + imm; }
+                else if (d->op == DOP_ADDI && ((known >> d->rs1) & 1u)) { kval[w] = kval[d->rs1] + imm; known |= 1u << w; }
+                else                                                    known &= ~(1u << w);
+            }
+        }
         for (int i = ns0; i < ns; i++) {
             stop_k[i] = (uint8_t)k; stop_pc[i] = pc; stop_flops[i] = flops - flops_done; stop_mask[i] = mask0;
+        }
+        if (nsl && slows[nsl - 1].d == NULL) {                 /* this operation's general path, for later */
+            Slow *sl = &slows[nsl - 1];
+            sl->d = d; sl->k = (uint8_t)k; sl->pc = pc; sl->mask = mask0; sl->flops = flops - flops_done;
         }
         flops_done += flops_of(d->op);
         pc += d->len;
     }
     if (!ended) exit_link(&e, &map, map.written, pc);   /* a block cut short: on to the next */
+
+    for (int i = 0; i < nsl && e.ok; i++) {    /* the loads' and stores' general paths */
+        Slow *sl = &slows[i];
+        const Decoded *d = sl->d;
+        for (int j = 0; j < sl->nbr; j++) bcond_patch(sl->br[j], sl->cond[j], e.p);
+        const int ns0 = ns;
+        const int is_f = d->op >= DOP_FLW;
+        const int store = d->op == DOP_SB || d->op == DOP_SH || d->op == DOP_SW || d->op == DOP_FSD || d->op == DOP_FSW;
+        const uint32_t sz = (d->op == DOP_FLD || d->op == DOP_FSD) ? 8u : (d->op == DOP_LW || d->op == DOP_SW ||
+                            d->op == DOP_FLW || d->op == DOP_FSW) ? 4u : (d->op == DOP_LH || d->op == DOP_LHU ||
+                            d->op == DOP_SH) ? 2u : 1u;
+        ns = mem_general(&e, sz, is_f ? 4u : sz, store, stops, ns);
+        if (is_f)       fmem(&e, d, R3);
+        else if (store) mem_reg(&e, store_op(d->op), rsrc(&e, &map, d->rs2, R2), R3, R12);
+        else            mem_reg(&e, load_op(d->op), sl->reg, R3, R12);
+        { uint16_t *at = e.p; h32(&e, 0, 0); if (e.ok) bw_encode(at, (uintptr_t)sl->back); }   /* B.W back */
+        for (int j = ns0; j < ns; j++) {
+            stop_k[j] = sl->k; stop_pc[j] = sl->pc; stop_flops[j] = sl->flops; stop_mask[j] = sl->mask;
+        }
+    }
 
     if (e.ok) {                                /* out of time: back, nothing loaded or done */
         bcond_patch(no_time, C_MI, e.p);
