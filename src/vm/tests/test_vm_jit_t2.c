@@ -41,11 +41,12 @@ static uint8_t *buffer(void) {
 
 #define OP(o, d_, s1, s2, i) { .op = o, .rd = d_, .rs1 = s1, .rs2 = s2, .imm = i, .len = 4 }
 
-/* A block's linkable exit: its MOVW r2 (F240-F24F with Rd 2) */
-static uint16_t *find_exit(VmJitBlockFn f) {
+/* A block's linkable exit to pc: a BL, and pc in the word after it */
+static uint16_t *find_exit(VmJitBlockFn f, uint32_t pc) {
     uint16_t *h = (uint16_t *)((uintptr_t)f & ~(uintptr_t)1);
     for (int i = 0; i < 256; i++)
-        if ((h[i] & 0xFBF0u) == 0xF240u && (h[i + 1] & 0x0F00u) == 0x0200u) return &h[i];
+        if ((h[i] & 0xF800u) == 0xF000u && (h[i + 1] & 0xD000u) == 0xD000u &&
+            h[i + 2] == (pc & 0xFFFFu) && h[i + 3] == (pc >> 16)) return &h[i];
     return NULL;
 }
 
@@ -66,7 +67,7 @@ HXTEST(evicting_a_chunk_puts_back_the_exits_linked_into_it) {
     vm_jit_next_chunk(&lo, &hi);                                      /* chunk 1 */
     VmJitBlockFn b = vm_jit_translate(blk, 2, 0x200, &full);
     HXREQUIRE(b != NULL);
-    uint16_t *exit = find_exit(b);
+    uint16_t *exit = find_exit(b, 0x200);                             /* its JAL's, back to 0x200 */
     HXREQUIRE(exit != NULL);
     const uint16_t o0 = exit[0], o1 = exit[1];
     vm_jit_link((uint32_t)(uintptr_t)exit, a);

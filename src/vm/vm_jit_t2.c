@@ -6,10 +6,10 @@
  *    r0  the guest's registers (VmCpu's regs)
  *    r1  the instructions it may still retire (ctx->left), for the run
  *    r2, r3, r12, lr  scratch           r4-r9  the block's register map
- *    r10, r11  the data region's base and writable length, for the run
+ *    r10, r11  the data region's base and writable length less 8, for the run
  *    [sp]  the context (VmJitCtx: the regions), and at [sp, #4] the
- *          flops done, pushed with r4-r11 and lr by the block the
- *          interpreter called (PUSH.W)
+ *          flops done, pushed with r4-r11 and lr by the entry the
+ *          interpreter calls (vm_jit_run), which every block shares
  *
  *  The register map is each block's own: the guest registers it uses
  *  most, loaded as it starts if it reads them first, stored at each exit
@@ -18,10 +18,12 @@
  *
  *  Blocks chain: one takes its instruction count off r1 as it starts
  *  (and returns, the count put back, if that would go below 0), so an exit
- *  to a known PC can branch straight to that PC's block, past its entry's
- *  PUSH. Each such exit returns to the interpreter at first, with its own
- *  address; the interpreter links it (vm_jit_link) once the block it goes
- *  to is translated. An indirect jump looks its target up in a table.
+ *  to a known PC can branch straight to that PC's block (the registers
+ *  saved once, by the entry the interpreter calls, which every block
+ *  shares). Each such exit returns to the interpreter at first, a BL to a
+ *  shared stub with the PC in the word after it; the interpreter links it
+ *  (vm_jit_link writes a B.W over the BL) once the block it goes to is
+ *  translated. An indirect jump looks its target up in a table.
  *
  *  A load or store checks its address as the interpreter does: inline,
  *  against the data region (r10, r11), where nearly all of them go; on a
@@ -71,10 +73,6 @@ typedef struct {
 #define MAX_LINKS 2048u
 static Link     g_links[MAX_LINKS];
 static uint32_t g_nlinks;
-/* A block the interpreter calls saves registers and loads the data
- * region's base and length (PUSH.W, two LDR.W): a chained block comes in
- * past those, as they stay put for the whole run. */
-#define CHAIN_ENTRY 18u
 static VmJitTarget g_targets[VM_JIT_TARGETS];
 
 VmJitTarget *vm_jit_targets(void) { return g_targets; }
@@ -84,7 +82,7 @@ void vm_jit_targets_clear(void) {              /* PC 1: no JALR's target (it cle
 void vm_jit_target(uint32_t pc, VmJitBlockFn to) {
     VmJitTarget *t = &g_targets[(pc >> 1) & (VM_JIT_TARGETS - 1u)];
     t->pc   = pc;
-    t->code = ((uintptr_t)to & ~(uintptr_t)1) + CHAIN_ENTRY + 1u;   /* a chained block's entry, Thumb */
+    t->code = (uintptr_t)to | 1u;              /* Thumb */
 }
 
 static void emit_ret(void);
@@ -120,23 +118,32 @@ static void h32(Em *e, uint32_t hw1, uint32_t hw2) { h16(e, hw1); h16(e, hw2); }
 enum { R0 = 0, R1, R2, R3, R4, R12 = 12 };
 enum { XB = R0, CNT = R1, SP = 13 };          /* the guest's registers, the count, the stack */
 enum { C_EQ = 0, C_NE = 1, C_HS = 2, C_LO = 3, C_MI = 4, C_VS = 6, C_HI = 8, C_LS = 9, C_GE = 10, C_LT = 11 };
-enum { SH_LSL = 0, SH_LSR = 1, SH_ASR = 2 };
+enum { SH_LSL = 0, SH_LSR = 1, SH_ASR = 2, SH_ROR = 3 };
 #define XOFF(r) (4u * (r))                     /* a guest register's offset from r0 */
 #define XF      ((uint32_t)(offsetof(VmCpu, fregs) - offsetof(VmCpu, regs)))
 #define FOFF(r) (XF + 8u * (r))                /* a float register's */
 #define XFCSR   ((uint32_t)(offsetof(VmCpu, fcsr) - offsetof(VmCpu, regs)))
 _Static_assert(offsetof(VmCpu, fregs) - offsetof(VmCpu, regs) + 8 * 31 <= 1020, "VLDR's reach");
 
-/* LDR.W / STR.W Rt, [Rn, #imm12] (T3) */
-static void ldr_imm(Em *e, int rt, int rn, uint32_t off) { h32(e, 0xF8D0u | rn, ((uint32_t)rt << 12) | off); }
-static void str_imm(Em *e, int rt, int rn, uint32_t off) { h32(e, 0xF8C0u | rn, ((uint32_t)rt << 12) | off); }
+/* LDR / STR Rt, [Rn, #imm]: 16 bits where they reach (low registers, a
+ * word offset up to 124, or 1020 from sp), else LDR.W / STR.W (T3) */
+static void ldst_imm(Em *e, uint32_t t1, uint32_t t2, uint32_t t3, int rt, int rn, uint32_t off) {
+    if (rt < 8 && !(off & 3u) && rn < 8 && off <= 124u) h16(e, t1 | ((off >> 2) << 6) | ((uint32_t)rn << 3) | (uint32_t)rt);
+    else if (rt < 8 && !(off & 3u) && rn == 13 && off <= 1020u) h16(e, t2 | ((uint32_t)rt << 8) | (off >> 2));
+    else h32(e, t3 | (uint32_t)rn, ((uint32_t)rt << 12) | off);
+}
+static void ldr_imm(Em *e, int rt, int rn, uint32_t off) { ldst_imm(e, 0x6800u, 0x9800u, 0xF8D0u, rt, rn, off); }
+static void str_imm(Em *e, int rt, int rn, uint32_t off) { ldst_imm(e, 0x6000u, 0x9000u, 0xF8C0u, rt, rn, off); }
 
 /* MOVW / MOVT Rd, #imm16 (T3, T1) */
 static void mov16(Em *e, uint32_t base, int rd, uint32_t v) {
     h32(e, base | (((v >> 11) & 1u) << 10) | ((v >> 12) & 0xFu),
         (((v >> 8) & 7u) << 12) | ((uint32_t)rd << 8) | (v & 0xFFu));
 }
+/* (MOVS, 16 bits, for a low register and a byte: it sets the flags,
+ * which nothing keeps across an operation) */
 static void mov32(Em *e, int rd, uint32_t v) {
+    if (rd < 8 && v < 256u) { h16(e, 0x2000u | ((uint32_t)rd << 8) | v); return; }
     mov16(e, 0xF240u, rd, v & 0xFFFFu);                 /* MOVW */
     if (v >> 16) mov16(e, 0xF2C0u, rd, v >> 16);        /* MOVT */
 }
@@ -149,9 +156,13 @@ static void addsubw(Em *e, uint32_t base, int rd, int rn, uint32_t v) {
 static void mov_reg(Em *e, int rd, int rm) {
     h16(e, 0x4600u | ((uint32_t)(rd >> 3) << 7) | ((uint32_t)rm << 3) | (rd & 7));
 }
-/* Rd = Rn + imm, imm within ±4095 (an ADDI's is 12 bits, signed) */
+/* Rd = Rn + imm, imm within ±4095 (an ADDI's is 12 bits, signed);
+ * ADDS / SUBS, 16 bits, where they reach (they set the flags) */
 static void add_imm(Em *e, int rd, int rn, int32_t imm) {
-    if (imm > 0)      addsubw(e, 0xF200u, rd, rn, (uint32_t)imm);
+    const uint32_t m = (uint32_t)(imm < 0 ? -imm : imm);
+    if (imm && rd < 8 && rn < 8 && m < 8u)           h16(e, (imm > 0 ? 0x1C00u : 0x1E00u) | (m << 6) | ((uint32_t)rn << 3) | (uint32_t)rd);
+    else if (imm && rd < 8 && rd == rn && m < 256u)  h16(e, (imm > 0 ? 0x3000u : 0x3800u) | ((uint32_t)rd << 8) | m);
+    else if (imm > 0) addsubw(e, 0xF200u, rd, rn, (uint32_t)imm);
     else if (imm < 0) addsubw(e, 0xF2A0u, rd, rn, (uint32_t)-imm);
     else if (rd != rn) mov_reg(e, rd, rn);
 }
@@ -169,8 +180,15 @@ static void shift_imm(Em *e, int rd, int rm, int type, uint32_t amt) { dp_reg(e,
 static void shift_reg(Em *e, int type, int rd, int rn, int rm) {
     h32(e, 0xFA00u | ((uint32_t)type << 5) | (uint32_t)rn, 0xF000u | ((uint32_t)rd << 8) | (uint32_t)rm);
 }
-/* CMP.W Rn, Rm (T3) */
-static void cmp_reg(Em *e, int rn, int rm) { h32(e, 0xEBB0u | (uint32_t)rn, 0x0F00u | (uint32_t)rm); }
+/* CMP.W Rn, Rm, <shift> #amt (T3) */
+static void cmp_shift(Em *e, int rn, int rm, int type, uint32_t amt) {
+    h32(e, 0xEBB0u | (uint32_t)rn, (((amt >> 2) & 7u) << 12) | 0x0F00u | ((amt & 3u) << 6) | ((uint32_t)type << 4) | (uint32_t)rm);
+}
+/* CMP Rn, Rm: T1 for two low registers, else T2 (both 16 bits) */
+static void cmp_reg(Em *e, int rn, int rm) {
+    if (rn < 8 && rm < 8) h16(e, 0x4280u | ((uint32_t)rm << 3) | (uint32_t)rn);
+    else h16(e, 0x4500u | ((uint32_t)(rn >> 3) << 7) | ((uint32_t)rm << 3) | ((uint32_t)rn & 7u));
+}
 /* TST / AND / BIC with an immediate below 256 (T1, no rotation) */
 static void tst_imm8(Em *e, int rn, uint32_t v) { h32(e, 0xF010u | (uint32_t)rn, 0x0F00u | v); }
 static void and_imm8(Em *e, int rd, int rn, uint32_t v) { h32(e, 0xF000u | (uint32_t)rn, ((uint32_t)rd << 8) | v); }
@@ -252,11 +270,6 @@ static void bcond_patch(uint16_t *at, int c, const uint16_t *to) {
     at[1] = (uint16_t)(0x8000u | (((u >> 18) & 1u) << 13) | (((u >> 19) & 1u) << 11) | ((u >> 1) & 0x7FFu));
 }
 
-/* MOVW + MOVT, both: a fixed size, so an exit can be rewritten */
-static void mov32_fixed(Em *e, int rd, uint32_t v) {
-    mov16(e, 0xF240u, rd, v & 0xFFFFu);
-    mov16(e, 0xF2C0u, rd, v >> 16);
-}
 /* B.W (T4) at `at`, to dst */
 static void bw_encode(uint16_t *at, uintptr_t dst) {
     int32_t  off = (int32_t)(dst - ((uintptr_t)at + 4u));
@@ -266,27 +279,54 @@ static void bw_encode(uint16_t *at, uintptr_t dst) {
     at[1] = (uint16_t)(0x9000u | (j1 << 13) | (j2 << 11) | ((u >> 1) & 0x7FFu));
 }
 
-/* Every exit ends at the return, at the buffer's start: the count left
- * and the flops done (at [sp, #4] while the code runs) back in the
- * context, r0 the PC, r1 what to do (VM_JIT_*), from r2 and r3, and the
- * registers the block's PUSH saved back. */
+/* The buffer starts with what every block shares. The entry: the
+ * interpreter calls it (vm_jit_run) with a block's code in r2; it saves
+ * registers and the context, loads the data region and the count for the
+ * run, and goes to the block. Three ways back to the interpreter, each
+ * reached by a BL with the guest PC in the word after it: a stop (STEP),
+ * out of time (NEXT), and a linkable exit, which also returns its BL's
+ * address. And the return they all end at: the count left and the flops
+ * done (at [sp, #4] while the code runs) back in the context, r0 the PC,
+ * r1 what to do (VM_JIT_*), from r2 and r3, and the registers saved
+ * back. */
 #define LEFT  ((uint32_t)offsetof(VmJitCtx, left))
 #define FLOPS ((uint32_t)offsetof(VmJitCtx, flops))
-static uint16_t *g_ret;
+#define RBASE 10                               /* the data region's base */
+#define RLIM  11                               /* and its writable length less 8 (VmJitRegion's fast) */
+#define DATA_R ((uint32_t)(offsetof(VmJitCtx, r) + 2u * sizeof(VmJitRegion)))
+static uint16_t *g_enter, *g_step, *g_next, *g_link, *g_ret;
 static void emit_checks(void);
 static void emit_ret(void) {
     uint16_t *h = (uint16_t *)g_buf;
-    h[0]  = 0xF85Du; h[1] = 0xCB04u;           /* LDR.W r12, [sp], #4: the context */
-    h[2]  = 0xF8CCu; h[3] = (uint16_t)(0x1000u | LEFT);    /* STR.W r1, [r12, #left] */
-    h[4]  = 0xF85Du; h[5] = 0xEB04u;           /* LDR.W lr, [sp], #4: the flops */
-    h[6]  = 0xF8DCu; h[7] = (uint16_t)(0x1000u | FLOPS);   /* LDR.W r1, [r12, #flops] */
-    h[8]  = 0x4471u;                           /* ADD r1, lr */
-    h[9]  = 0xF8CCu; h[10] = (uint16_t)(0x1000u | FLOPS);  /* STR.W r1, [r12, #flops] */
-    h[11] = 0x4610u;                           /* MOV r0, r2 */
-    h[12] = 0x4619u;                           /* MOV r1, r3 */
-    h[13] = 0xE8BDu; h[14] = 0x8FF0u;          /* POP.W {r4-r11, pc} */
-    g_ret  = h;
-    g_used = 32;
+    g_enter = h;                               /* (x, ctx, code) */
+    h[0]  = 0x2300u;                           /* MOVS r3, #0: no flops yet */
+    h[1]  = 0xE92Du; h[2] = 0x4FFAu;           /* PUSH.W {r1, r3, r4-r11, lr}: the context at [sp], the flops at [sp, #4] */
+    h[3]  = 0xF8D1u; h[4] = (uint16_t)((RBASE << 12) | (DATA_R + offsetof(VmJitRegion, base)));   /* LDR.W r10, [r1, #] */
+    h[5]  = 0xF8D1u; h[6] = (uint16_t)((RLIM << 12) | (DATA_R + offsetof(VmJitRegion, fast)));    /* LDR.W r11, [r1, #] */
+    h[7]  = 0xF8D1u; h[8] = (uint16_t)(0x1000u | LEFT);    /* LDR.W r1, [r1, #left] */
+    h[9]  = 0x4710u;                           /* BX r2 */
+    g_step = &h[10];
+    h[10] = 0xF85Eu; h[11] = 0x2C01u;          /* LDR.W r2, [lr, #-1]: the PC after the BL */
+    h[12] = 0x2300u | VM_JIT_STEP;             /* MOVS r3, #VM_JIT_STEP */
+    h[13] = 0xE007u;                           /* B.N the return */
+    g_next = &h[14];
+    h[14] = 0xF85Eu; h[15] = 0x2C01u;          /* LDR.W r2, [lr, #-1] */
+    h[16] = 0x2300u | VM_JIT_NEXT;             /* MOVS r3, #VM_JIT_NEXT */
+    h[17] = 0xE003u;                           /* B.N the return */
+    g_link = &h[18];
+    h[18] = 0xF85Eu; h[19] = 0x2C01u;          /* LDR.W r2, [lr, #-1] */
+    h[20] = 0xF1AEu; h[21] = 0x0305u;          /* SUB.W r3, lr, #5: the BL's address */
+    g_ret = &h[22];                            /* the return */
+    h[22] = 0xF85Du; h[23] = 0xCB04u;          /* LDR.W r12, [sp], #4: the context */
+    h[24] = 0xF8CCu; h[25] = (uint16_t)(0x1000u | LEFT);   /* STR.W r1, [r12, #left] */
+    h[26] = 0xF85Du; h[27] = 0xEB04u;          /* LDR.W lr, [sp], #4: the flops */
+    h[28] = 0xF8DCu; h[29] = (uint16_t)(0x1000u | FLOPS);  /* LDR.W r1, [r12, #flops] */
+    h[30] = 0x4471u;                           /* ADD r1, lr */
+    h[31] = 0xF8CCu; h[32] = (uint16_t)(0x1000u | FLOPS);  /* STR.W r1, [r12, #flops] */
+    h[33] = 0x4610u;                           /* MOV r0, r2 */
+    h[34] = 0x4619u;                           /* MOV r1, r3 */
+    h[35] = 0xE8BDu; h[36] = 0x8FF0u;          /* POP.W {r4-r11, pc} */
+    g_used = 76;
     emit_checks();
     const uint32_t span = ((g_size - g_used) / CHUNKS) & ~3u;
     for (uint32_t i = 0; i < CHUNKS; i++) g_chunk[i] = g_used + i * span;
@@ -298,9 +338,26 @@ static void b_ret(Em *e) {
     h32(e, 0, 0);
     if (e->ok) bw_encode(at, (uintptr_t)g_ret);
 }
+static void bl_encode(uint16_t *at, uintptr_t dst);
+/* A BL to one of the ways back, the PC in the word after it (aligned:
+ * a NOP first if it wouldn't be). Its address, or NULL. */
+static uint16_t *bl_pc(Em *e, const uint16_t *stub, uint32_t pc) {
+    if ((uintptr_t)e->p & 2u) h16(e, 0xBF00u);
+    uint16_t *at = e->p;
+    h32(e, 0, 0);
+    h32(e, pc & 0xFFFFu, pc >> 16);
+    if (!e->ok) return NULL;
+    bl_encode(at, (uintptr_t)stub);
+    return at;
+}
+
+uint64_t vm_jit_run(VmJitBlockFn block, uint32_t *x, VmJitCtx *ctx) {
+    typedef uint64_t (*Enter)(uint32_t *, VmJitCtx *, VmJitBlockFn);
+    return ((Enter)((uintptr_t)g_enter | 1u))(x, ctx, block);
+}
 
 void vm_jit_link(uint32_t exit, VmJitBlockFn to) {
-    uintptr_t at = (uintptr_t)exit, dst = ((uintptr_t)to & ~(uintptr_t)1) + CHAIN_ENTRY;
+    uintptr_t at = (uintptr_t)exit, dst = (uintptr_t)to & ~(uintptr_t)1;
     if (!g_buf || at < (uintptr_t)(g_buf + g_chunk[0]) || at + 4u > (uintptr_t)(g_buf + g_size) || (at & 1u)) return;
     if (g_nlinks == MAX_LINKS) return;         /* no room to undo it: left as it is, to the interpreter */
     Link *l = &g_links[g_nlinks++];
@@ -385,19 +442,16 @@ static void rwb(Em *e, Map *m, int g, int h) {
 /* Returns to the interpreter with the mapped registers it wrote stored */
 static void exit_to(Em *e, const Map *m, uint32_t mask, uint32_t pc, uint32_t what) {
     flush(e, m, mask);
+    if (what == VM_JIT_STEP || what == VM_JIT_NEXT) { bl_pc(e, what == VM_JIT_STEP ? g_step : g_next, pc); return; }
     mov32(e, R2, pc);
     h16(e, 0x2300u | what);                    /* MOVS r3, #what */
     b_ret(e);
 }
 /* An exit to a known PC, linkable: until vm_jit_link writes a B.W over
- * its first four bytes (past the stores), it returns the PC and its own
- * address. */
+ * its BL (past the stores), it returns the PC and the BL's address. */
 static void exit_link(Em *e, const Map *m, uint32_t mask, uint32_t pc) {
     flush(e, m, mask);
-    uint32_t self = (uint32_t)(uintptr_t)e->p;
-    mov32_fixed(e, R2, pc);
-    mov32_fixed(e, R3, self);
-    b_ret(e);
+    bl_pc(e, g_link, pc);
 }
 
 /* ---- The translator ---- */
@@ -488,16 +542,15 @@ static void box_reg(Em *e, int fr, int r) {
 }
 
 /* Loads and stores. The fast path, inline: the data region (the stack,
- * the globals, the heap: nearly every access), its base and writable
- * length in r10 and r11 for the whole block. The address in r2, the
- * offset in r12, one compare for the end; a miss (another region, a
- * misaligned address, past the end) branches to the general path, out of
- * line, which checks it as the interpreter does, stops if it must, and
- * comes back. */
-#define RBASE 10                               /* the data region's base */
-#define RLIM  11                               /* and its writable length */
-#define DATA_R ((uint32_t)(offsetof(VmJitCtx, r) + 2u * sizeof(VmJitRegion)))
-
+ * the globals, the heap: nearly every access), its base in r10 and its
+ * writable length less 8 in r11 for the run. The address in r2, the
+ * offset in r12; one compare for the bounds and alignment both: the
+ * offset rotated right by log2 of the alignment (a misaligned one's low
+ * bits go to the top, too big) against r11 shifted as far, so an offset
+ * that's aligned and below r11 has room for 8 bytes. A miss (another
+ * region, misaligned, near or past the end) branches to the general path,
+ * out of line, which checks it as the interpreter does, stops if it must,
+ * and comes back. */
 typedef struct {
     uint16_t      *br[2];                      /* the fast path's branches here */
     int            cond[2], nbr;
@@ -511,15 +564,17 @@ typedef struct {
 static void mem_fast(Em *e, const Map *m, const Decoded *d, uint32_t n, uint32_t align, Slow *sl) {
     int b = rsrc(e, m, d->rs1, R2);
     add_imm(e, R2, b, d->imm);
-    sl->nbr = 0;
+    (void)n;                                   /* 8 at most: r11 leaves room */
+    h32(e, 0xF1A0u | R2, 0x4000u | (R12 << 8));           /* SUB.W r12, r2, #0x80000000: the offset */
     if (align > 1) {
-        tst_imm8(e, R2, align - 1u);
-        sl->br[sl->nbr] = bcond_later(e); sl->cond[sl->nbr++] = C_NE;
+        const uint32_t k = align == 2u ? 1u : 2u;
+        shift_imm(e, R3, R12, SH_ROR, k);
+        cmp_shift(e, R3, RLIM, SH_LSR, k);
+    } else {
+        cmp_reg(e, R12, RLIM);
     }
-    h32(e, 0xF1A0u | R2, 0x4000u | (R12 << 8));           /* SUB.W r12, r2, #0x80000000 */
-    addsubw(e, 0xF200u, R3, R12, n);                       /* its end */
-    cmp_reg(e, R3, RLIM);
-    sl->br[sl->nbr] = bcond_later(e); sl->cond[sl->nbr++] = C_HI;
+    sl->nbr = 1;
+    sl->br[0] = bcond_later(e); sl->cond[0] = C_HS;
 }
 
 /* The general path: the address in r2 to r3 (its region's base) and
@@ -636,12 +691,6 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc0, int 
     int      ns = 0, ended = 0;
     uint32_t pc = pc0, flops_done = 0;
 
-    h16(&e, 0x2200u);                          /* MOVS r2, #0: no flops yet */
-    h32(&e, 0xE92Du, 0x4FF6u);                 /* PUSH.W {r1, r2, r4-r11, lr}: the context at [sp], the flops at [sp, #4] */
-    ldr_imm(&e, RBASE, R1, DATA_R + offsetof(VmJitRegion, base));   /* the data region, for the run */
-    ldr_imm(&e, RLIM, R1, DATA_R + offsetof(VmJitRegion, wlen));
-    ldr_imm(&e, CNT, R1, LEFT);                /* and the count */
-                                               /* a chained block comes in here: CHAIN_ENTRY */
     h16(&e, 0x3900u | n);                      /* SUBS r1, #n: its instructions off the count, */
     uint16_t *const no_time = bcond_later(&e); /* or back, if there's not that much left */
     if (frm_used) {                            /* frm not round to nearest even: the interpreter */

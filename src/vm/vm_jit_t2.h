@@ -20,11 +20,11 @@ typedef struct {
     const uint8_t *base;
     uint32_t       len;                  /* a load must end within it */
     uint32_t       wlen;                 /* a store must: 0 if read-only */
-    uint32_t       pad;
+    uint32_t       fast;                 /* wlen less 8, or 0: the inline check's limit */
 } VmJitRegion;
 
 /* Where an indirect jump (JALR) finds its target's translation: a
- * guest PC and its block's code (past its PUSH, Thumb bit set), at
+ * guest PC and its block's code (Thumb bit set), at
  * (pc >> 1) & 255. Cleared whenever the translations or the VM's code
  * change; the interpreter fills it. */
 typedef struct {
@@ -43,20 +43,22 @@ typedef struct {
     uint32_t     flops;                  /* floating-point operations done, for VmCpu's flops_retired */
 } VmJitCtx;
 
-/* A translated block, and any it chains to: x, the guest's registers
- * (VmCpu's regs, 33 of them). Returns the next PC in the low half, and
- * in the high half what to do there:
+/* A translated block's code: run it, and any it chains to, with
+ * vm_jit_run (x, the guest's registers: VmCpu's regs, 33 of them). That
+ * returns the next PC in the low half, and in the high half what to do
+ * there:
  *   VM_JIT_NEXT   look it up and go on (or a link's address, below)
  *   VM_JIT_STEP   run that one instruction in the interpreter: an access
  *                 the translated checks turned down (it may fault)
  *   VM_JIT_STOP   an instruction it doesn't translate: look it up
  * An exit to a known PC returns the address of its exit instead (even,
  * 0x100 and up): vm_jit_link points it straight at that PC's block. */
-typedef uint64_t (*VmJitBlockFn)(uint32_t *x, VmJitCtx *ctx);
+typedef const struct VmJitCode *VmJitBlockFn;
 enum { VM_JIT_NEXT = 0, VM_JIT_STEP = 1, VM_JIT_STOP = 3, VM_JIT_JUMP = 5 };
 /* VM_JIT_JUMP: an indirect jump its table didn't know: look it up, and
  * put it in the table (vm_jit_target). */
 
+uint64_t     vm_jit_run(VmJitBlockFn block, uint32_t *x, VmJitCtx *ctx);
 uint32_t     vm_jit_room(void);          /* left in the current chunk; 0 without a buffer */
 int          vm_jit_enabled(void);       /* a buffer, so translations */
 void         vm_jit_reset(void);         /* forget every translation */

@@ -1941,7 +1941,7 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
     rlen[3]  = wlen[3] = 0;
 #if VM_JIT
     VmJitCtx jc;                         /* the same, for the translated blocks, and their count */
-    for (unsigned i = 0; i < 4; i++) jc.r[i] = (VmJitRegion){ rbase[i], rlen[i], wlen[i], 0 };
+    for (unsigned i = 0; i < 4; i++) jc.r[i] = (VmJitRegion){ rbase[i], rlen[i], wlen[i], wlen[i] >= 8u ? wlen[i] - 8u : 0u };
     jc.flops   = 0;
     {                                    /* the indirect jumps' table is one VM's code's at a time */
         static const uint8_t *table_code;
@@ -2047,7 +2047,7 @@ lookup:
             vmblk_translate(bk);
         if (bk->native) {                /* translated: it, and the blocks it chains to */
             jc.left = (int32_t)(budget - steps);
-            uint64_t r = bk->native(x, &jc);
+            uint64_t r = vm_jit_run(bk->native, x, &jc);
             uint32_t what = (uint32_t)(r >> 32);
             pc = (uint32_t)r;
             steps = budget - (uint32_t)jc.left;

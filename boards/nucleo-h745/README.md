@@ -76,9 +76,9 @@ as on Linux and Windows.
 
 | Benchmark | This board, in a VM | This board, native | A desktop PC, in a VM (x86-64, Linux) |
 |---|---|---|---|
-| CoreMark (integer) | 316 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (6x) | 795 CoreMark/s |
-| LINPACK n=32, double | 10.9 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (4x) | 20 MFLOPS |
-| LINPACK n=32, single | 11.5 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (7x) | 20 MFLOPS |
+| CoreMark (integer) | 337 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (6x) | 795 CoreMark/s |
+| LINPACK n=32, double | 11.4 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (4x) | 20 MFLOPS |
+| LINPACK n=32, single | 12.1 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (7x) | 20 MFLOPS |
 | Whetstone | 35.5 MWIPS (11.3 interpreted) | 353 MWIPS (10x) | 210 MWIPS |
 | fputest | hash cc41f685, the same | (RISC-V only) | cc41f685 |
 
@@ -125,6 +125,7 @@ What got it there from 1.9 million (measured with fire.elf):
 | Its blocks keep their busiest guest registers in M7 registers; indirect jumps through a table | 23.0 million |
 | Its loads and stores checked inline against the data region, the rest by shared checks | 25.3 million |
 | When its code fills the ITCM, only the oldest quarter goes | 26.0 million |
+| Its code a third smaller: a shared entry, exits a BL and a word, 16-bit forms, one compare a check | 26.2 million |
 
 The blocks took CoreMark from 36.1 to 49.6, Linpack from 1.04 to 1.21
 MFLOPS and Whetstone from 9.3 to 11.1 MWIPS. Their cache holds 1024
@@ -155,7 +156,9 @@ to six, in r4-r9, loading those it reads first and storing at each exit
 those it wrote: outside the translated code VmCpu's registers are the
 guest's, so a task switch costs nothing more. A load or store checks
 its address inline against the data region (the stack, globals and
-heap), whose base and length stay in r10 and r11 for the run; anything
+heap), whose base and length (less 8) stay in r10 and r11 for the run,
+in one compare for the bounds and the alignment both (the offset rotated
+right by the alignment's log2, against the length shifted as far); anything
 else (a constant in RODATA, the shared region) goes through a check
 shared by every access of its size and kind. Integer instructions, and the F and D extensions' common ones
 on the VFP (loads and stores, arithmetic, fused multiply-adds, sign
@@ -168,13 +171,18 @@ NaN, an operand not boxed) the block stops and the interpreter does
 that instruction again. Anything else (an access its check turns down,
 a division, another rounding mode, a system call) goes on in the
 interpreter from that instruction, so every result, flag and trap is
-the interpreter's. Its code fills the ITCM's 63 KB in four chunks, in
+the interpreter's. What blocks share is in one place: the entry the
+interpreter calls, which saves registers and loads the run's, and the
+ways back, each a BL with the guest PC in the word after it (linking
+an exit writes a B.W over its BL); and the code uses 16-bit forms
+where the registers allow, so a CoreMark block is about 130 bytes, not
+190. Its code fills the ITCM's 63 KB in four chunks, in
 turn: when the next block won't fit, only the oldest chunk's
 translations go (the exits elsewhere linked into it put back, the jump
 table's entries into it forgotten), so what's hot now, soon translated
-again, stays in the newer three. In a VM: CoreMark 56.7 to 316, a sixth
-of native; Linpack 1.24 to 10.9 MFLOPS in double precision and 1.23 to
-11.5 in single; Whetstone 11.3 to 35.5 MWIPS; fputest 6.8 s to 6.8. The M7's library turns it on (`VM_JIT=1`,
+again, stays in the newer three. In a VM: CoreMark 56.7 to 337, a sixth
+of native; Linpack 1.24 to 11.4 MFLOPS in double precision and 1.23 to
+12.1 in single; Whetstone 11.3 to 35.5 MWIPS; fputest 6.8 s to 6.8. The M7's library turns it on (`VM_JIT=1`,
 with a block cache of 4096 instructions, 80 KB of DTCM), and every hash
 is the same.
 
