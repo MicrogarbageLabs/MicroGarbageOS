@@ -624,7 +624,7 @@ typedef struct {
 
 static const char *g_builtins[] = {
     "help", "pwd", "ls", "cd", "mkdir", "rmdir", "rm", "touch",
-    "cat", "write", "cp", "mv", "find", "run", "history", "meminfo",
+    "cat", "write", "cp", "mv", "find", "grep", "run", "history", "meminfo",
     "exit", "quit",
     /* NULL terminator */
     (const char *)0
@@ -1256,6 +1256,8 @@ static void cmd_help(void) {
     putln("  mv <src> <dst>       move/rename file or dir");
     putln("  find [path] [-name|-iname <pat>] [-type f|d]");
     putln("                       list paths under path that match");
+    putln("  grep [-rinl] <text> <path>...");
+    putln("                       print lines containing text (-r: in dirs)");
     putln("  run <path>           explicitly load and execute an ELF");
     putln("  <path>               same as run; e.g. /host/snake.elf");
     putln("  /builtin/<name>      explicit builtin form; ls /builtin lists them");
@@ -1916,6 +1918,157 @@ static void cmd_find(int argc, char **argv) {
     find_report(path, last_name(path), 0, &o);
 }
 
+/* ---- grep --------------------------------------------------- */
+
+#define GREP_LINE_CAP 256
+
+typedef struct {
+    const char *pat;
+    unsigned plen;
+    int fold, number, names, prefix;
+} GrepOpts;
+
+static char g_gline[GREP_LINE_CAP], g_gshow[GREP_LINE_CAP];
+static char g_gbuf[512];
+
+static int has_text(const char *h, unsigned n, const GrepOpts *o) {
+    if (o->plen > n) return 0;
+    for (unsigned i = 0; i + o->plen <= n; i++) {
+        unsigned j = 0;
+        while (j < o->plen &&
+               (o->fold ? lower_c(h[i + j]) == lower_c(o->pat[j])
+                        : h[i + j] == o->pat[j])) j++;
+        if (j == o->plen) return 1;
+    }
+    return 0;
+}
+
+/* Search one file. Lines longer than GREP_LINE_CAP are still searched
+ * end to end (a window keeps the pattern's length of overlap) but
+ * printed cut, with "...". A NUL in the first block marks the file
+ * binary: one "matches" line instead of its lines. */
+static void grep_file(const char *path, GrepOpts *o) {
+    int fd = sys_openat(AT_FDCWD, path, O_RDONLY, 0);
+    if (fd < 0) { puts_("grep: "); perror_(path, fd); return; }
+
+    unsigned len = 0, lineno = 1;
+    int long_line = 0, hit = 0, binary = -1, any = 0;
+    for (;;) {
+        int n = sys_read(fd, g_gbuf, sizeof g_gbuf);
+        if (n < 0) { puts_("grep: "); perror_(path, n); break; }
+        if (binary < 0) {
+            binary = 0;
+            for (int i = 0; i < n; i++) if (g_gbuf[i] == '\0') binary = 1;
+        }
+        int eof = (n == 0);
+        for (int i = 0; i <= n; i++) {
+            int end = (i == n) ? (eof && (len > 0 || long_line)) : (g_gbuf[i] == '\n');
+            if (i == n && !end) break;
+            if (!end) {
+                if (len == GREP_LINE_CAP) {          /* window the overflow */
+                    if (!long_line) {
+                        for (unsigned k = 0; k < len; k++) g_gshow[k] = g_gline[k];
+                        long_line = 1;
+                    }
+                    if (!hit) hit = has_text(g_gline, len, o);
+                    unsigned keep = o->plen > 1 ? o->plen - 1 : 0;
+                    for (unsigned k = 0; k < keep; k++) g_gline[k] = g_gline[len - keep + k];
+                    len = keep;
+                }
+                g_gline[len++] = g_gbuf[i];
+                continue;
+            }
+            if (!hit) hit = has_text(g_gline, len, o);
+            if (hit) {
+                any = 1;
+                if (o->names || binary) break;
+                if (o->prefix) { puts_(path); puts_(":"); }
+                if (o->number) {
+                    char num[16];
+                    puts_(fmt_u32(lineno, num + sizeof num));
+                    puts_(":");
+                }
+                if (long_line) { sys_write(1, g_gshow, GREP_LINE_CAP); puts_("..."); }
+                else sys_write(1, g_gline, len);
+                puts_("\n");
+            }
+            len = 0; long_line = 0; hit = 0; lineno++;
+        }
+        if (eof || (any && (o->names || binary))) break;
+    }
+    sys_close(fd);
+    if (any && o->names) putln(path);
+    else if (any && binary) { puts_("Binary file "); puts_(path); putln(" matches"); }
+}
+
+/* Every file under g_tsrc, depth first. */
+static void grep_tree(unsigned depth, GrepOpts *o) {
+    if (depth >= TREE_DEPTH_MAX) {
+        puts_("grep: too deep, skipping "); putln(g_tsrc);
+        return;
+    }
+    Dirent de;
+    for (unsigned i = 0; ; i++) {
+        int r = nth_entry(g_tsrc, i, &de);
+        if (r != 0) {
+            if (r < 0) { puts_("grep: "); perror_(g_tsrc, r); }
+            return;
+        }
+        int l = path_push(g_tsrc, de.name);
+        if (l < 0) { puts_("grep: path too long under "); putln(g_tsrc); continue; }
+        if (de.type == DT_DIR) grep_tree(depth + 1, o);
+        else                   grep_file(g_tsrc, o);
+        g_tsrc[l] = '\0';
+    }
+}
+
+/* grep [-r] [-i] [-n] [-l] <text> <path>...
+ *
+ * Prints the lines of each file that contain text (plain text, not a
+ * regular expression): -i ignoring ASCII case, -n with line numbers,
+ * -l only the names of files that match. With -r a path may be a
+ * directory, searched with everything under it (the current one if no
+ * path is given). Lines are prefixed with their file's path when more
+ * than one file may be searched. Flags combine (-rn). */
+static void cmd_grep(int argc, char **argv) {
+    GrepOpts o = { 0, 0, 0, 0, 0, 0 };
+    int recursive = 0, i = 1;
+    for (; i < argc && argv[i][0] == '-' && argv[i][1] != '\0'; i++) {
+        for (const char *f = argv[i] + 1; *f; f++) {
+            if      (*f == 'r' || *f == 'R') recursive = 1;
+            else if (*f == 'i') o.fold = 1;
+            else if (*f == 'n') o.number = 1;
+            else if (*f == 'l') o.names = 1;
+            else { putln("grep: usage: grep [-rinl] <text> <path>..."); return; }
+        }
+    }
+    if (i >= argc) { putln("grep: usage: grep [-rinl] <text> <path>..."); return; }
+    o.pat = argv[i++];
+    o.plen = slen(o.pat);
+    if (o.plen == 0) { putln("grep: empty text"); return; }
+
+    int npaths = argc - i;
+    static char *const dot[] = { (char *)"." };
+    char *const *paths = (npaths > 0) ? argv + i : dot;
+    if (npaths == 0) {
+        if (!recursive) { putln("grep: usage: grep [-rinl] <text> <path>..."); return; }
+        npaths = 1;
+    }
+    o.prefix = recursive || npaths > 1;
+
+    for (int k = 0; k < npaths; k++) {
+        char path[PATH_CAP];
+        if (resolve_path(paths[k], path) != 0) { putln("grep: path too long"); continue; }
+        if (is_dir_path(path)) {
+            if (!recursive) { puts_("grep: "); puts_(path); putln(": is a directory (use -r)"); continue; }
+            scpy(g_tsrc, path, PATH_CAP);
+            grep_tree(0, &o);
+        } else {
+            grep_file(path, &o);
+        }
+    }
+}
+
 /* rm -r: remove directory path as a tree; says what failed. */
 static int remove_tree_report(const char *path) {
     if (path[0] == '/' && path[1] == '\0') {
@@ -2237,6 +2390,7 @@ static void dispatch(char *line) {
     else if (scmp(argv[0], "cp")    == 0) cmd_cp(argc, argv);
     else if (scmp(argv[0], "mv")    == 0) cmd_mv(argc, argv);
     else if (scmp(argv[0], "find")  == 0) cmd_find(argc, argv);
+    else if (scmp(argv[0], "grep")  == 0) cmd_grep(argc, argv);
     else if (scmp(argv[0], "run")   == 0) cmd_run(argc, argv);
     else if (scmp(argv[0], "history") == 0) cmd_history();
     else if (scmp(argv[0], "meminfo") == 0) cmd_meminfo();
