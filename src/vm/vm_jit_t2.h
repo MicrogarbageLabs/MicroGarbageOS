@@ -57,14 +57,16 @@ enum { VM_JIT_NEXT = 0, VM_JIT_STEP = 1, VM_JIT_STOP = 3, VM_JIT_JUMP = 5 };
 /* VM_JIT_JUMP: an indirect jump its table didn't know: look it up, and
  * put it in the table (vm_jit_target). */
 
-/* The most code one block can need: room for it, or vm_jit_translate
- * says no. */
-#define VM_JIT_BLOCK_MAX 6144u
-
-uint32_t     vm_jit_room(void);          /* 0 without a buffer */
+uint32_t     vm_jit_room(void);          /* left in the current chunk; 0 without a buffer */
+int          vm_jit_enabled(void);       /* a buffer, so translations */
 void         vm_jit_reset(void);         /* forget every translation */
 uint32_t     vm_jit_epoch(void);         /* changes at each reset */
-VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc);
+/* The block's translation, or NULL: *full says if only because what's
+ * left of the current chunk is too little (vm_jit_next_chunk, and again) */
+VmJitBlockFn vm_jit_translate(const Decoded *ops, uint32_t n, uint32_t pc, int *full);
+/* The oldest chunk's translations forgotten, and the next blocks put
+ * there: the blocks whose code was in *lo .. *hi must forget it too. */
+void         vm_jit_next_chunk(uintptr_t *lo, uintptr_t *hi);
 /* Points the exit at `exit` (a VM_JIT_NEXT link) at `to`, its PC's block. */
 void         vm_jit_link(uint32_t exit, VmJitBlockFn to);
 /* The indirect jumps' table; an entry for pc; all of it forgotten (as

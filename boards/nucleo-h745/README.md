@@ -76,7 +76,7 @@ as on Linux and Windows.
 
 | Benchmark | This board, in a VM | This board, native | A desktop PC, in a VM (x86-64, Linux) |
 |---|---|---|---|
-| CoreMark (integer) | 274 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (7x) | 795 CoreMark/s |
+| CoreMark (integer) | 299 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (6x) | 795 CoreMark/s |
 | LINPACK n=32, double | 10.7 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (4x) | 20 MFLOPS |
 | LINPACK n=32, single | 11.3 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (7x) | 20 MFLOPS |
 | Whetstone | 35.7 MWIPS (11.3 interpreted) | 353 MWIPS (10x) | 210 MWIPS |
@@ -124,6 +124,7 @@ What got it there from 1.9 million (measured with fire.elf):
 | The translator, a prototype: hot blocks as Thumb-2 in the ITCM, chained | 21.4 million |
 | Its blocks keep their busiest guest registers in M7 registers; indirect jumps through a table | 23.0 million |
 | Its loads and stores checked inline against the data region, the rest by shared checks | 25.3 million |
+| When its code fills the ITCM, only the oldest quarter goes | 26.0 million |
 
 The blocks took CoreMark from 36.1 to 49.6, Linpack from 1.04 to 1.21
 MFLOPS and Whetstone from 9.3 to 11.1 MWIPS. Their cache holds 1024
@@ -167,11 +168,13 @@ NaN, an operand not boxed) the block stops and the interpreter does
 that instruction again. Anything else (an access its check turns down,
 a division, another rounding mode, a system call) goes on in the
 interpreter from that instruction, so every result, flag and trap is
-the interpreter's. In a VM: CoreMark 56.7 to 274, a seventh of
-native; Linpack 1.24 to 10.7 MFLOPS in double precision and 1.23 to 11.3
-in single; Whetstone 11.3 to 35.7 MWIPS; fputest 6.8 s to 6.7. CoreMark's
-translated code is near the ITCM's 63 KB, and translating it again when
-that fills is still about a tenth of its time. The M7's library turns it on (`VM_JIT=1`,
+the interpreter's. Its code fills the ITCM's 63 KB in four chunks, in
+turn: when the next block won't fit, only the oldest chunk's
+translations go (the exits elsewhere linked into it put back, the jump
+table's entries into it forgotten), so what's hot now, soon translated
+again, stays in the newer three. In a VM: CoreMark 56.7 to 299, a sixth
+of native; Linpack 1.24 to 10.7 MFLOPS in double precision and 1.23 to
+11.3 in single; Whetstone 11.3 to 35.6 MWIPS; fputest 6.8 s to 6.8. The M7's library turns it on (`VM_JIT=1`,
 with a block cache of 4096 instructions, 80 KB of DTCM), and every hash
 is the same.
 

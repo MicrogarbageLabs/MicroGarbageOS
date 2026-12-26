@@ -1840,23 +1840,26 @@ static int fp_dop_(VmCpu *cpu, const Decoded *d, uint32_t a) {
 #endif
 
 #if VM_JIT
-/* Translates bk, now that it's hot. When the code buffer is full, every
- * translation goes (the blocks stay, and are translated again as they
- * heat up): straight-line code that outgrows it then costs translations,
- * not a block cache decoded again. */
+/* Translates bk, now that it's hot. When the current chunk of the code
+ * buffer is too full for it, the oldest chunk's translations go (the
+ * blocks stay, and are translated again if they heat up again), and the
+ * code goes there: what's hot now is soon in the newer chunks. */
 #  if defined(__GNUC__)
 __attribute__((noinline))
 #  endif
 static void vmblk_translate(Block *bk) {
-    if (vm_jit_room() < VM_JIT_BLOCK_MAX) {
+    int full;
+    bk->native = vm_jit_translate(&g_vmblk_ops[bk->start], bk->n, bk->pc, &full);
+    if (!bk->native && full) {
+        uintptr_t lo, hi;
+        vm_jit_next_chunk(&lo, &hi);
         for (uint32_t i = 0; i < VMBLK_IDX; i++) {
-            g_vmblk_index[i].native = NULL;
-            g_vmblk_index[i].runs   = 0;
+            Block *b = &g_vmblk_index[i];
+            if ((uintptr_t)b->native >= lo && (uintptr_t)b->native < hi) { b->native = NULL; b->runs = 0; }
         }
-        vm_jit_reset();
+        bk->native = vm_jit_translate(&g_vmblk_ops[bk->start], bk->n, bk->pc, &full);
     }
-    bk->native = vm_jit_translate(&g_vmblk_ops[bk->start], bk->n, bk->pc);
-    bk->runs   = VMBLK_HOT;              /* tried: not again until a reset */
+    bk->runs = VMBLK_HOT;                /* tried: not again until its code goes */
 }
 #endif
 
@@ -2041,7 +2044,7 @@ lookup:
         if (budget - steps < bk->n) goto single;    /* the budget's end comes inside it */
         b0 = d = &g_vmblk_ops[bk->start];
 #if VM_JIT
-        if (!bk->native && bk->runs < VMBLK_HOT && ++bk->runs == VMBLK_HOT && vm_jit_room())
+        if (!bk->native && bk->runs < VMBLK_HOT && ++bk->runs == VMBLK_HOT && vm_jit_enabled())
             vmblk_translate(bk);
         if (bk->native) {                /* translated: it, and the blocks it chains to */
             jc.left = (int32_t)(budget - steps);

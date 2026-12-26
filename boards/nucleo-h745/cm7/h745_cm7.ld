@@ -5,7 +5,8 @@
  * in AXI SRAM, the library's bss and the VMs' memory (.axibss), then
  * the heap. In D2's SRAM, the VMs' RAM disks (.d2bss: not zeroed, and
  * its clocks are off until vmhost.c turns them on). ITCM (64 KB at 0) is
- * unused: the interpreter ran no faster from it, with the caches on.
+ * the translator's code (vmhost.c gives it to vm_jit_set_code_buffer):
+ * nothing is linked there.
  * DMA can't reach DTCM: buffers for USB, Ethernet or SAI go in SRAM.
  * Public domain (CC0). No warranty. */
 
