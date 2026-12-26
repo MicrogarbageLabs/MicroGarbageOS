@@ -42,7 +42,7 @@ static void vm_task(void *arg) {
     VmCpu *cpu = (VmCpu *)arg;
     for (;;) {
         uint32_t steps = 0;
-        VmStepResult r = vm_step(cpu, 50000, &steps);
+        VmStepResult r = vm_step_slice(cpu, 50000, &steps);
         if (r == VM_STEP_ECALL) {
             uint32_t a7 = cpu->regs[17];
             if (a7 == SYS_WRITE) {

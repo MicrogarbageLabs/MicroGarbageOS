@@ -76,10 +76,10 @@ as on Linux and Windows.
 
 | Benchmark | This board, in a VM | This board, native | A desktop PC, in a VM (x86-64, Linux) |
 |---|---|---|---|
-| CoreMark (integer) | 337 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (6x) | 795 CoreMark/s |
-| LINPACK n=32, double | 11.4 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (4x) | 20 MFLOPS |
-| LINPACK n=32, single | 12.1 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (7x) | 20 MFLOPS |
-| Whetstone | 35.5 MWIPS (11.3 interpreted) | 353 MWIPS (10x) | 210 MWIPS |
+| CoreMark (integer) | 435 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (4x) | 795 CoreMark/s |
+| LINPACK n=32, double | 11.9 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (4x) | 20 MFLOPS |
+| LINPACK n=32, single | 12.6 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (7x) | 20 MFLOPS |
+| Whetstone | 55.7 MWIPS (11.3 interpreted) | 353 MWIPS (6x) | 210 MWIPS |
 | fputest | hash cc41f685, the same | (RISC-V only) | cc41f685 |
 
 **Native:** the board's command line runs the same benchmarks compiled
@@ -180,9 +180,14 @@ where the registers allow, so a CoreMark block is about 130 bytes, not
 turn: when the next block won't fit, only the oldest chunk's
 translations go (the exits elsewhere linked into it put back, the jump
 table's entries into it forgotten), so what's hot now, soon translated
-again, stays in the newer three. In a VM: CoreMark 56.7 to 337, a sixth
-of native; Linpack 1.24 to 11.4 MFLOPS in double precision and 1.23 to
-12.1 in single; Whetstone 11.3 to 35.5 MWIPS; fputest 6.8 s to 6.8. The M7's library turns it on (`VM_JIT=1`,
+again, stays in the newer three. A VM's turn (`cm7/vmhost.c`) is
+20,000 instructions, ending at a block's start rather than partway in
+(`vm_step_slice`): ended partway, the next turn began at a PC that
+starts no block, so each turn built a new one, filling the block cache,
+whose flush took every translation with it (CoreMark 337 to 409; the
+longer turn, 409 to 435). In a VM: CoreMark 56.7 to 435, a quarter of
+native; Linpack 1.24 to 11.9 MFLOPS in double precision and 1.23 to
+12.6 in single; Whetstone 11.3 to 55.7 MWIPS; fputest 6.8 s to 6.4. The M7's library turns it on (`VM_JIT=1`,
 with a block cache of 4096 instructions, 80 KB of DTCM), and every hash
 is the same.
 

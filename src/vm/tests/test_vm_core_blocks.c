@@ -91,6 +91,33 @@ HXTEST(budget_exact_around_a_loop) {
     HXREQUIRE_EQ_INT(4, (int)f.cpu.pc);
 }
 
+/* A slice (vm_step_slice) whose end would come partway into a block
+ * stops at the block's start instead, so the next one starts there too:
+ * the 3-instruction loop body, a 1000-instruction slice, 999 run. One
+ * shorter than its first block steps an instruction, then stops at the
+ * next block's start (a block from there, here). */
+HXTEST(slice_ends_at_a_blocks_start) {
+    Fx f;
+    fx_init(&f);
+    const uint32_t p[] = { addi(1, 1, 1), addi(2, 2, 1), jal(0, -8) };
+    prog(&f, p, 3);
+    uint32_t steps = 0;
+    HXREQUIRE_EQ_INT(VM_STEP_QUANTUM_EXPIRED, vm_step_slice(&f.cpu, 1000, &steps));
+    HXREQUIRE_EQ_INT(999, (int)steps);            /* 333 loops */
+    HXREQUIRE_EQ_INT(333, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(999, (int)f.cpu.instructions_retired);
+    HXREQUIRE_EQ_INT(VM_STEP_QUANTUM_EXPIRED, vm_step_slice(&f.cpu, 2, &steps));
+    HXREQUIRE_EQ_INT(1, (int)steps);              /* the first ADDI, stepped */
+    HXREQUIRE_EQ_INT(4, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(VM_STEP_QUANTUM_EXPIRED, vm_step_slice(&f.cpu, 7, &steps));
+    HXREQUIRE_EQ_INT(5, (int)steps);              /* the ADDI and JAL from 4, a loop, and stop */
+    HXREQUIRE_EQ_INT(335, (int)f.cpu.regs[1]);
+    HXREQUIRE_EQ_INT(335, (int)f.cpu.regs[2]);
+    HXREQUIRE_EQ_INT(0, (int)f.cpu.pc);
+    HXREQUIRE_EQ_INT(1005, (int)f.cpu.instructions_retired);
+}
+
 HXTEST(trap_inside_a_block_retires_those_before) {
     Fx f;
     fx_init(&f);

@@ -680,6 +680,16 @@ void vm_code_changed(void);
  * VM_STEP_QUANTUM_EXPIRED with zero steps consumed). */
 VmStepResult vm_step(VmCpu *cpu, uint32_t budget, uint32_t *out_steps);
 
+/* vm_step for a scheduler's time slice: the same, except that where the
+ * budget's end would come partway into a decoded block it stops at that
+ * block's start instead, short by less than a block (32 instructions at
+ * most), still VM_STEP_QUANTUM_EXPIRED. Stepping into the block would
+ * start the next slice partway in, at a PC that begins no block: a new
+ * one for every slice, filling the block cache (and, flushed, losing
+ * every translation). A budget shorter than the first block steps as
+ * vm_step does. */
+VmStepResult vm_step_slice(VmCpu *cpu, uint32_t budget, uint32_t *out_steps);
+
 /* ============================================================
  *  Memory access helpers (public — for ECALL handlers, debuggers,
  *  and tests; the dispatcher uses internal inlined versions)

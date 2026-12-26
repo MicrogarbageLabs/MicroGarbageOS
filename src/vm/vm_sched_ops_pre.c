@@ -50,7 +50,7 @@ static void vm_pre_task_body(void *arg) {
 
     for (;;) {
         uint32_t steps = 0;
-        VmStepResult r = vm_step(cpu, VM_PRE_STEP_BUDGET, &steps);
+        VmStepResult r = vm_step_slice(cpu, VM_PRE_STEP_BUDGET, &steps);
         if (r == VM_STEP_HALTED || r == VM_STEP_TRAPPED) break;
         if (r == VM_STEP_ECALL) {
             vm_ecall_dispatch(sys->ecall_router, cpu, sys);

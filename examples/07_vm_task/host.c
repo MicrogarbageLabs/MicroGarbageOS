@@ -40,7 +40,7 @@ static void vm_task(void *arg) {
     VmCpu *cpu = (VmCpu *)arg;
     for (;;) {
         uint32_t steps = 0;
-        VmStepResult r = vm_step(cpu, 50000, &steps);
+        VmStepResult r = vm_step_slice(cpu, 50000, &steps);
         if (r == VM_STEP_HALTED) { atomic_store(&g_vm_done, 1); return; }
         if (r == VM_STEP_TRAPPED) {
             printf("  [vm] trapped cause=%d\n", (int)cpu->trap_cause);

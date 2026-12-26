@@ -1817,7 +1817,8 @@ static int fp_dop_(VmCpu *cpu, const Decoded *d, uint32_t a) {
 
 /* vm_step's loop with the block cache: execute_one's semantics, traps
  * included, for the decoded instructions, and execute_one itself for
- * the rest. Runs up to budget instructions; *out_steps says how many
+ * the rest. Runs up to budget instructions (or, not exact, to the last
+ * block's start that fits, a few short); *out_steps says how many
  * retired. True if the budget ran out, false at a trap (ECALL
  * included), with cpu->trap_cause set.
  *
@@ -1919,7 +1920,7 @@ static Block *vmblk_build(Block *set, const uint8_t *code, uint32_t fetch_max,
     return bk;
 }
 
-static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
+static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps, bool exact) {
     uint32_t *const x = cpu->regs;
     const uint8_t *const code = cpu->regions[VM_REGION_CODE].base;
     const uint32_t code_len   = cpu->regions[VM_REGION_CODE].length;
@@ -2040,7 +2041,17 @@ lookup:
             jump = false;
         }
 #endif
-        if (budget - steps < bk->n) goto single;    /* the budget's end comes inside it */
+        /* The budget's end comes inside it: one instruction at a time
+         * to the end (vm_step's exact count), or, for a scheduler's slice
+         * (vm_step_slice), stop here, at the block's start, a few short.
+         * Stepping into it would start the next slice partway in, at a PC
+         * that's no block's start: a new block from there for each slice,
+         * filling the cache, whose flush takes every translation with it.
+         * A slice shorter than its first block steps. */
+        if (budget - steps < bk->n) {
+            if (!exact && steps) goto out;
+            goto single;
+        }
         b0 = d = &g_vmblk_ops[bk->start];
 #if VM_JIT
         if (!bk->native && bk->runs < VMBLK_HOT && ++bk->runs == VMBLK_HOT && vm_jit_enabled())
@@ -2368,7 +2379,7 @@ static inline bool step_once(VmCpu *cpu) {
  *  vm_step — main dispatch loop
  * ============================================================ */
 
-VmStepResult vm_step(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
+static VmStepResult step(VmCpu *cpu, uint32_t budget, uint32_t *out_steps, bool exact) {
     uint32_t steps = 0;
 
     if (!cpu) {
@@ -2392,8 +2403,9 @@ VmStepResult vm_step(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
     /* The host FPU's flags accrue to this VM's fcsr while it steps. */
     vm_fpu_host_clear();
 #if VM_DECODE_CACHE_BITS > 0
-    bool expired = run_cached(cpu, budget, &steps);
+    bool expired = run_cached(cpu, budget, &steps, exact);
 #else
+    (void)exact;
     bool expired = true;
     while (steps < budget) {
         if (!step_once(cpu)) { expired = false; break; }
@@ -2414,4 +2426,11 @@ VmStepResult vm_step(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
         default:
             return VM_STEP_TRAPPED;
     }
+}
+
+VmStepResult vm_step(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
+    return step(cpu, budget, out_steps, true);
+}
+VmStepResult vm_step_slice(VmCpu *cpu, uint32_t budget, uint32_t *out_steps) {
+    return step(cpu, budget, out_steps, false);
 }

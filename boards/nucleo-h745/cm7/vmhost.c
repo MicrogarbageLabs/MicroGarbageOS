@@ -108,6 +108,11 @@ const char *vmhost_init(void) {
         .spawn_data_kb       = SPAWN_DATA_KB,
         .tick_source         = host_platform_monotonic_ms,
         .ticks_per_second    = 1000,
+        /* A VM's turn: 20,000 instructions, about 0.2 ms translated (2
+         * interpreted), not the default 5,000. Each turn costs the
+         * scheduler about a thousand cycles: CoreMark 409 to 435. */
+        .baseline_quantum     = 20000,
+        .max_critical_overrun = 200000,
     };
     if (!vm_system_init(&g_sys, &cfg)) {
         static char why[96];

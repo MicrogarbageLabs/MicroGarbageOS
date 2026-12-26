@@ -441,7 +441,7 @@ VmSchedStepResult vm_sched_step(VmSched *s) {
 
     for (;;) {
         uint32_t used = 0;
-        VmStepResult r = vm_step(cpu, budget, &used);
+        VmStepResult r = vm_step_slice(cpu, budget, &used);
         s->total_quanta_run++;
         s->total_instructions += used;
 
