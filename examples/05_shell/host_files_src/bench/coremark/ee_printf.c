@@ -659,8 +659,13 @@ ee_vsprintf(char *buf, const char *fmt, va_list args)
     return str - buf;
 }
 
-/* Microgarbage OS: a line at a time to the VM's standard output. */
-#include "vm_runtime.h"
+/* Microgarbage OS: a line at a time to the VM's standard output (or,
+ * natively, to stdout). */
+#ifdef BENCH_NATIVE
+#  include <stdio.h>
+#else
+#  include "vm_runtime.h"
+#endif
 
 void
 uart_send_char(char c)
@@ -670,7 +675,11 @@ uart_send_char(char c)
     line[n++] = c;
     if (c == '\n' || n == sizeof line)
     {
+#ifdef BENCH_NATIVE
+        fwrite(line, 1, n, stdout);
+#else
         _vm_sys3(SYS_WRITE, 1, (uint32_t)(uintptr_t)line, n);
+#endif
         n = 0;
     }
 }

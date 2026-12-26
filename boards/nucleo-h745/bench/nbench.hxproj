@@ -1,0 +1,60 @@
+# The benchmarks of the OS shell's /host disk (examples/05_shell/
+# host_files_src/bench/), built natively for the Nucleo-H745ZI-Q's
+# Cortex-M7, for the board's bench command: the same sources the VM runs,
+# so a native run and a VM run compare. A library each, at -O2 (the
+# board's own code is built at -Os), linked into blink-cm7.elf.
+#
+#   hxide build release --all-targets      first, then the board (..)
+#
+# fputest isn't here: it's RISC-V assembly, each instruction in every
+# rounding mode, with no native equivalent.
+
+name    = nbench
+kind    = lib
+std.c   = c11
+cflags  = --target=arm-none-eabi -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard
+cflags  = -ffunction-sections -fdata-sections
+defines = BENCH_NATIVE
+
+[release]
+cflags  = -O2
+
+[target coremark]
+name    = nbench-coremark
+incdir  = ../../../examples/05_shell/host_files_src/bench/coremark
+source  = ../../../examples/05_shell/host_files_src/bench/coremark/core_list_join.c
+source  = ../../../examples/05_shell/host_files_src/bench/coremark/core_main.c
+source  = ../../../examples/05_shell/host_files_src/bench/coremark/core_matrix.c
+source  = ../../../examples/05_shell/host_files_src/bench/coremark/core_state.c
+source  = ../../../examples/05_shell/host_files_src/bench/coremark/core_util.c
+source  = ../../../examples/05_shell/host_files_src/bench/coremark/core_portme.c
+source  = ../../../examples/05_shell/host_files_src/bench/coremark/ee_printf.c
+source  = ../../../examples/05_shell/host_files_src/bench/coremark/cvt.c
+defines = MAIN_FUNC_NAME=bench_coremark_main
+cflags  = -w                          # CoreMark's code as it is
+
+[target linpack]
+name    = nbench-linpack
+incdir  = ../../../examples/05_shell/host_files_src/bench
+source  = ../../../examples/05_shell/host_files_src/bench/linpack.c
+defines = main=bench_linpack_main
+
+[target linpacks]
+name    = nbench-linpacks
+incdir  = ../../../examples/05_shell/host_files_src/bench
+source  = ../../../examples/05_shell/host_files_src/bench/linpack.c
+defines = main=bench_linpacks_main LINPACK_SINGLE
+
+[target whetstone]                    # its sin, cos, atan, exp and log are mg_math's, as in the VM
+name    = nbench-whetstone
+incdir  = ../../../examples/05_shell/host_files_src/bench
+source  = ../../../examples/05_shell/host_files_src/bench/whetstone.c
+defines = main=bench_whetstone_main
+# Not -fno-math-errno, as the guest isn't: with it, clang takes sin, cos
+# and atan for pure functions and lifts module 7 out of the timed loop
+# (each pass starts from the same values), so it measures nothing.
+
+[target mgmath]                       # the guest's math library (examples/common/guest/mg_math.c)
+name    = nbench-mgmath
+source  = ../../../examples/common/guest/mg_math.c
+cflags  = -fno-math-errno             # its sqrt is __builtin_sqrt: VSQRT, not a call to itself

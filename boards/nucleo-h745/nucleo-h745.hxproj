@@ -6,7 +6,7 @@
 #   hxide build release
 #
 # It links Microgarbage OS's library for the M7 and runs guests built into
-# it: build both first (README.md). Flash it with OpenOCD through an
+# it: build both first (README.md), and the native benchmarks (bench/). Flash it with OpenOCD through an
 # ST-LINK (README.md). common/ is for both cores; cm7/ is the M7's
 # program. The M4's comes later, in cm4/.
 
@@ -30,3 +30,7 @@ ldflags = --target=arm-none-eabi -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard
 ldflags = -nostartfiles -T cm7/h745_cm7.ld -Wl,--gc-sections -Wl,-Map=build/blink-cm7.map
 ldflags = -L../../dist/cm7/release   # the library: hxide build release -t cm7, in the top folder
 libs    = microgarbage-cm7
+ldflags = -Lbench/dist/coremark/release -Lbench/dist/linpack/release   # the native benchmarks:
+ldflags = -Lbench/dist/linpacks/release -Lbench/dist/whetstone/release # hxide build release --all-targets, in bench/
+ldflags = -Lbench/dist/mgmath/release
+libs    = nbench-coremark nbench-linpack nbench-linpacks nbench-whetstone nbench-mgmath

@@ -20,7 +20,9 @@ Original Author: Shay Gal-on
  * timer is the VM's tick counter, at the rate SYS_TICK_HZ gives. */
 #include "coremark.h"
 #include "core_portme.h"
-#include "vm_runtime.h"
+#ifndef BENCH_NATIVE
+#  include "vm_runtime.h"
+#endif
 
 #if VALIDATION_RUN
 volatile ee_s32 seed1_volatile = 0x3415;
@@ -42,13 +44,22 @@ volatile ee_s32 seed5_volatile = 0;
 
 static CORETIMETYPE start_time_val, stop_time_val;
 
+#ifdef BENCH_NATIVE
+/* Natively (the Nucleo-H745ZI-Q's bench command): the board's milliseconds. */
+uint32_t host_platform_monotonic_ms(void *userdata);
+void start_time(void) { start_time_val = host_platform_monotonic_ms(NULL); }
+void stop_time(void)  { stop_time_val = host_platform_monotonic_ms(NULL); }
+static ee_u32 tick_hz(void) { return 1000u; }
+#else
 void start_time(void) { start_time_val = _vm_sys0(SYS_TICKS_NOW); }
 void stop_time(void)  { stop_time_val = _vm_sys0(SYS_TICKS_NOW); }
+static ee_u32 tick_hz(void) { return _vm_sys0(SYS_TICK_HZ); }
+#endif
 
 CORE_TICKS get_time(void) { return (CORE_TICKS)(stop_time_val - start_time_val); }
 
 secs_ret time_in_secs(CORE_TICKS ticks) {
-    ee_u32 hz = _vm_sys0(SYS_TICK_HZ);
+    ee_u32 hz = tick_hz();
     return (secs_ret)ticks / (secs_ret)(hz ? hz : 1000u);
 }
 

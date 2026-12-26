@@ -50,6 +50,8 @@ build_examples() {
     (cd examples/05_shell/host_files_src && "$HXIDE" dist)
     for d in $BOARDS; do
         echo "== $d ($config)"
+        # The native benchmarks it links (release in either config: -O2).
+        if [ -d "$d/bench" ]; then (cd "$d/bench" && "$HXIDE" build release --all-targets); fi
         (cd "$d" && "$HXIDE" build "$config" --all-targets)
     done
     bash examples/common/package-guest-sdk.sh build/guest-sdk-check > /dev/null

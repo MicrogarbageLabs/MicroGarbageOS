@@ -38,7 +38,11 @@ Original Author: Shay Gal-on
 #  endif
 #endif
 #ifndef COMPILER_FLAGS
-#  define COMPILER_FLAGS "-O2 -march=rv32imfdc -mabi=ilp32d (a Microgarbage OS VM)"
+#  ifdef BENCH_NATIVE
+#    define COMPILER_FLAGS "-O2 -mcpu=cortex-m7 -mfpu=fpv5-d16 (native, no VM)"
+#  else
+#    define COMPILER_FLAGS "-O2 -march=rv32imfdc -mabi=ilp32d (a Microgarbage OS VM)"
+#  endif
 #endif
 #define MEM_LOCATION "STATIC"
 

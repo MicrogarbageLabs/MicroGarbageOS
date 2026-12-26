@@ -2,6 +2,10 @@
  * counters, and printing a number with decimals (the guest's printf
  * has no %f, and no 64-bit division without a runtime library).
  *
+ * BENCH_NATIVE builds them for a microcontroller itself, not a VM (the
+ * Nucleo-H745ZI-Q's bench command, boards/nucleo-h745/bench/): the time
+ * from the board's millisecond count, and no VM counters (0).
+ *
  * The counters are RISC-V CSRs the VM keeps: instret, the guest
  * instructions retired, and hpmcounter3, the floating-point operations
  * (an add, multiply, divide or square root counts 1, a fused
@@ -13,6 +17,17 @@
 
 #include <stdint.h>
 #include <stdio.h>
+
+#ifdef BENCH_NATIVE
+
+uint32_t host_platform_monotonic_ms(void *userdata);   /* vm/host_platform.h: the board's */
+
+static inline double bench_ms(void) { return (double)host_platform_monotonic_ms((void *)0); }
+static inline uint64_t bench_instret(void) { return 0; }
+static inline uint64_t bench_flops(void)   { return 0; }
+
+#else
+
 #include "vm_runtime.h"
 
 /* Milliseconds, as a double: ticks at the VM's tick rate. */
@@ -23,10 +38,6 @@ static inline double bench_ms(void) {
         ms_per_tick = 1000.0 / (double)(hz ? hz : 1000u);
     }
     return (double)_vm_sys0(SYS_TICKS_NOW) * ms_per_tick;
-}
-
-static inline double u64_to_double(uint64_t v) {
-    return (double)(uint32_t)(v >> 32) * 4294967296.0 + (double)(uint32_t)v;
 }
 
 #define BENCH_CSR64(lo, hi)                                                   \
@@ -40,6 +51,13 @@ static inline double u64_to_double(uint64_t v) {
 
 static inline uint64_t bench_instret(void) { return BENCH_CSR64(0xC02, 0xC82); }
 static inline uint64_t bench_flops(void)   { return BENCH_CSR64(0xC03, 0xC83); }
+
+#endif /* BENCH_NATIVE */
+
+static inline double u64_to_double(uint64_t v) {
+    return (double)(uint32_t)(v >> 32) * 4294967296.0 + (double)(uint32_t)v;
+}
+
 
 /* v with 3 decimals, rounded: "12.345" */
 static inline void bench_print3(double v) {

@@ -86,6 +86,33 @@ static void cmd_vm(int argc, char **argv) {
     else printf("%s is running, on the USB serial port (CN13)\n", argv[1]);
 }
 
+/* The OS shell's benchmarks, built natively (bench/nbench.hxproj) from
+ * the sources its /host disk's VM programs are built from: the same
+ * work, without the VM. */
+int bench_coremark_main(void);
+int bench_linpack_main(void);
+int bench_linpacks_main(void);
+int bench_whetstone_main(void);
+
+static void cmd_bench(int argc, char **argv) {
+    static const struct { const char *name; int (*run)(void); } k[] = {
+        { "coremark",  bench_coremark_main },
+        { "linpack",   bench_linpack_main },
+        { "linpacks",  bench_linpacks_main },
+        { "whetstone", bench_whetstone_main },
+    };
+    const size_t n = sizeof k / sizeof k[0];
+    bool all = argc == 2 && !strcmp(argv[1], "all"), any = false;
+    for (size_t i = 0; i < n; i++) {
+        if (!all && (argc != 2 || strcmp(argv[1], k[i].name))) continue;
+        printf("%s natively on the Cortex-M7 at %u MHz (-O2), no VM:\n", k[i].name,
+               (unsigned)(board_clock()->sys_hz / 1000000u));
+        k[i].run();
+        any = true;
+    }
+    if (!any) printf("usage: bench coremark|linpack|linpacks|whetstone|all\n");
+}
+
 static void cmd_mem(int argc, char **argv) {
     (void)argc; (void)argv;
     vmhost_print_memory();
@@ -98,6 +125,8 @@ static const Command k_commands[] = {
     { "usb",   "",                        "the USB serial link",             cmd_usb },
     { "vm",    "NAME",                    "run a built-in guest in a VM",    cmd_vm },
     { "mem",   "",                        "the memory, and the VMs' share",  cmd_mem },
+    { "bench", "coremark|linpack|linpacks|whetstone|all",
+                                          "a benchmark natively, to compare with the VM's", cmd_bench },
     { "reset", "",                        "restart the chip",                cmd_reset },
 };
 

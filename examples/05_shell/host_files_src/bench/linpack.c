@@ -146,9 +146,14 @@ int main(void) {
     bench_print3(tgen / 1000.0);
     printf(" s taken out)\n" TAG ": ");
     bench_print3(ops * solves / ms / 1000.0);
+#ifdef BENCH_NATIVE
+    (void)flops;
+    printf(" MFLOPS by 2/3 n^3 + 2 n^2\n");
+#else
     printf(" MFLOPS by 2/3 n^3 + 2 n^2; the VM counted ");
     bench_print3(u64_to_double(flops) / ms / 1000.0);
     printf("\n");
+#endif
 
     /* Check the last solve: x should be all ones. */
     REAL norma = matgen();

@@ -132,11 +132,16 @@ int main(void) {
     bench_print3(ms / 1000.0);
     printf(" s\nwhetstone: ");
     bench_print3(100.0 * loops / ms);
+#ifdef BENCH_NATIVE
+    (void)flops; (void)insns;
+    printf(" MWIPS\n");
+#else
     printf(" MWIPS; ");
     bench_print3(u64_to_double(flops) / ms / 1000.0);
     printf(" MFLOPS and ");
     bench_print3(u64_to_double(insns) / ms / 1000.0);
     printf(" million guest instructions a second\n");
+#endif
 
     uint32_t h = BENCH_HASH_INIT;
     for (int i = 1; i <= 4; i++) h = hash_double(h, E1[i]);

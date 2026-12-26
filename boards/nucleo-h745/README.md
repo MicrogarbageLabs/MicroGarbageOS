@@ -53,7 +53,8 @@ up 16.376 s
 ```
 
 The commands: `help`, `info`, `led green|yellow|red on|off|toggle`,
-`usb` (the link's state), `vm NAME`, `mem` and `reset`.
+`usb` (the link's state), `vm NAME`, `mem`, `bench NAME` (a benchmark
+natively, below) and `reset`.
 
 **The VMs:** the firmware links the library (`microgarbage-cm7`) and
 builds the guests into flash (`cm7/vmhost.c`, `cm7/guests.c`). `vm NAME`
@@ -73,18 +74,32 @@ other rounding modes in software, so the results are the same bits as
 on a PC: fputest's hash and Linpack's and Whetstone's are the same here
 as on Linux and Windows.
 
-| Benchmark | This board | A desktop PC (x86-64, Linux) |
-|---|---|---|
-| CoreMark (integer) | 56.7 CoreMark/s | 795 CoreMark/s |
-| LINPACK n=32, double | 1.24 MFLOPS | 20 MFLOPS |
-| LINPACK n=32, single | 1.23 MFLOPS | 20 MFLOPS |
-| Whetstone | 11.3 MWIPS | 210 MWIPS |
-| fputest | hash cc41f685, the same | cc41f685 |
+| Benchmark | This board, in a VM | This board, native | A desktop PC, in a VM (x86-64, Linux) |
+|---|---|---|---|
+| CoreMark (integer) | 56.7 CoreMark/s | 1867 CoreMark/s (33x) | 795 CoreMark/s |
+| LINPACK n=32, double | 1.24 MFLOPS | 43.7 MFLOPS (35x) | 20 MFLOPS |
+| LINPACK n=32, single | 1.23 MFLOPS | 84.1 MFLOPS (68x) | 20 MFLOPS |
+| Whetstone | 11.3 MWIPS | 353 MWIPS (31x) | 210 MWIPS |
+| fputest | hash cc41f685, the same | (RISC-V only) | cc41f685 |
 
-The M7 itself, compiled, scores about 2,000 CoreMark at 400 MHz (ST
-quotes 2,400 at 480), so interpreted code runs some 35 times slower than
-native. Floating-point instructions run less than half as fast as integer
-ones (4.9 million a second in Whetstone, against 11.9): they take the
+**Native:** the board's command line runs the same benchmarks compiled
+for the M7 itself, at -O2: `bench coremark`, `bench linpack`, `bench
+linpacks`, `bench whetstone` or `bench all` (`exit` the OS shell first,
+or use the ST-LINK's serial port or RTT). They're built from the same
+sources as the VM's programs (`bench/nbench.hxproj`), Whetstone with the
+same math library, and print the same hashes: the M7's FPU and the VM's
+floating point agree to the bit. fputest has no native build: it's
+RISC-V assembly.
+
+Interpreted code runs about 33 times slower than native, floating point
+in double precision no worse than integer: a native double operation
+takes the M7's FPU several cycles too, where the VM's cost is mostly
+the same per instruction whatever it does. Single precision is the
+exception, 68 times: natively it's twice as fast as double (the M7's
+FPU, and half the memory), and in the VM no faster.
+
+In the VM, floating-point instructions run less than half as fast as
+integer ones (4.9 million a second in Whetstone, against 11.9): they take the
 interpreter's slower path, through a call (`fp_dop` in
 `src/vm/vm_core.c`), because their own handlers in its loop slowed the
 integer ones by a tenth.
@@ -185,6 +200,7 @@ from examples/05_shell, so build those first:
 hxide build release -t cm7                                   # in the top folder
 (cd examples/05_shell && hxide build release -t shell)
 (cd examples/05_shell/host_files_src && hxide build release --all-targets)
+(cd boards/nucleo-h745/bench && hxide build release --all-targets)   # the native benchmarks
 ```
 
 The compiler doesn't notice when a guest ELF changes: touch
@@ -261,4 +277,5 @@ nc localhost 9090            # in another terminal
 nucleo-h745.hxproj   the hxide project: a target per core (cm7 so far)
 common/              for both cores: the registers (h745.h), RTT
 cm7/                 the M7's program: startup, clocks, board, USB serial, shell, the VMs and their console, newlib's syscalls, main, linker script
+bench/               the OS shell's benchmarks built natively for the M7, for the bench command (a library each, at -O2)
 ```
