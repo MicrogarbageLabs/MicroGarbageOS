@@ -1252,8 +1252,8 @@ static void cmd_help(void) {
     putln("  touch <path>         create empty file");
     putln("  cat <path>           print file contents");
     putln("  write <path> <text>  write text to file (truncating)");
-    putln("  cp <src> <dst>       copy file");
-    putln("  mv <src> <dst>       move/rename file");
+    putln("  cp <src> <dst|dir>   copy file (into dir)");
+    putln("  mv <src> <dst|dir>   move/rename (into dir)");
     putln("  run <path>           explicitly load and execute an ELF");
     putln("  <path>               same as run; e.g. /host/snake.elf");
     putln("  /builtin/<name>      explicit builtin form; ls /builtin lists them");
@@ -1603,9 +1603,33 @@ static int copy_fd_to_fd(int src_fd, int dst_fd) {
     }
 }
 
+/* If dst names an existing directory, point it at src's last name
+ * inside that directory, as cp and mv do ("mv a.txt docs" makes
+ * docs/a.txt). Returns 0, or -1 if the result won't fit. */
+static int into_dir(const char *src, char *dst) {
+    int fd = sys_openat(AT_FDCWD, dst, O_RDONLY | O_DIRECTORY, 0);
+    if (fd < 0) return 0;                    /* not a directory: as given */
+    sys_close(fd);
+
+    char leaf[PATH_CAP];
+    unsigned end = slen(src);
+    while (end > 1 && src[end - 1] == '/') end--;
+    unsigned start = end;
+    while (start > 0 && src[start - 1] != '/') start--;
+    unsigned n = end - start;
+    if (n == 0) return 0;                    /* src is "/": nothing to name */
+    for (unsigned i = 0; i < n; i++) leaf[i] = src[start + i];
+    leaf[n] = '\0';
+
+    char base[PATH_CAP];
+    scpy(base, dst, PATH_CAP);
+    return join_paths(base, leaf, dst);
+}
+
 /* cp src dst
  *
- * Copies one file to another. Truncates dst if it exists.
+ * Copies one file to another. Truncates dst if it exists; if dst is
+ * a directory the copy goes inside it, under src's name.
  * Works across mounts (e.g., cp /host/foo.elf /td0/foo.elf)
  * since the read/write loop is backend-agnostic. */
 static void cmd_cp(int argc, char **argv) {
@@ -1620,6 +1644,7 @@ static void cmd_cp(int argc, char **argv) {
         return;
     }
     if (reject_if_builtin("cp", src, BLTN_READ)) return;
+    if (into_dir(src, dst) != 0) { putln("cp: dst path too long"); return; }
     if (reject_if_builtin("cp", dst, BLTN_WRITE)) return;
 
     int sfd = sys_openat(AT_FDCWD, src, O_RDONLY, 0);
@@ -1636,7 +1661,8 @@ static void cmd_cp(int argc, char **argv) {
 
 /* mv src dst
  *
- * Moves (renames) a file or a directory. Within one mount that
+ * Moves (renames) a file or a directory; if dst is an existing
+ * directory, src moves inside it under its own name. Within one mount that
  * supports it (/td0, /sd0, a writable /host) it's SYS_RENAMEAT: in
  * place, nothing copied, and directories move too. Across mounts
  * (-EXDEV), or where a host has no rename (-ENOSYS), it falls back to copying a file to dst and
@@ -1654,6 +1680,7 @@ static void cmd_mv(int argc, char **argv) {
         return;
     }
     if (reject_if_builtin("mv", src, BLTN_BOTH)) return;
+    if (into_dir(src, dst) != 0) { putln("mv: dst path too long"); return; }
     if (reject_if_builtin("mv", dst, BLTN_WRITE)) return;
 
     int rr = sys_renameat(AT_FDCWD, src, AT_FDCWD, dst);
